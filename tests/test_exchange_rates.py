@@ -2,6 +2,7 @@ from copy import deepcopy
 import unittest
 
 from steam_price_polisher.exchange_rates import ExchangeRateError, NbpExchangeRateProvider
+from steam_price_polisher.http_client import HttpClientError
 
 
 class FakeHttpClient:
@@ -43,14 +44,16 @@ class ExchangeRateTests(unittest.TestCase):
         for failed, requested, expected in (("B", "USD", 4), ("A", "AED", 1)):
             with self.subTest(failed=failed):
                 responses = {"A": table_payload(USD=4), "B": table_payload("B", AED=1)}
-                responses[failed] = RuntimeError("offline")
+                responses[failed] = HttpClientError("offline")
                 http = FakeHttpClient(responses)
                 self.assertEqual(NbpExchangeRateProvider(http).get_rates_to_pln([requested]),
                                  {requested: expected})
                 self.assertEqual(len(http.urls), 2)
 
     def test_rejects_malformed_response(self):
-        provider = NbpExchangeRateProvider(FakeHttpClient({"A": {"rates": []}}))
+        provider = NbpExchangeRateProvider(FakeHttpClient({
+            "A": {"rates": []}, "B": table_payload("B", AED=1),
+        }))
 
         with self.assertRaises(ExchangeRateError):
             provider.get_rates_to_pln(("USD",))
