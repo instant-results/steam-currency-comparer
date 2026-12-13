@@ -214,6 +214,54 @@ class NbpTableCacheTests(unittest.TestCase):
         with closing(sqlite3.connect(legacy)) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 9)
 
+    def test_cancellation_during_required_rate_fetch_stops_the_job(self):
+        for table, region in (("A", "us"), ("B", "ae")):
+            with self.subTest(table=table), tempfile.TemporaryDirectory() as directory:
+                manager = JobManager(directory, start_worker=False)
+                job = manager.submit("example", ComparisonConfig.from_regions([region]), "test")
+                self.http.urls.clear()
+
+                def cancel_on_response(url, headers=None):
+                    result = self.http.get_json(url, headers)
+                    if f"/tables/{table.lower()}/" in url:
+                        manager.cancel_job(job)
+                    return result
+
+                with patch("steam_price_polisher.web_app.UrllibJsonHttpClient.get_json",
+                           side_effect=cancel_on_response):
+                    manager.execute(job)
+
+                result = job.snapshot()
+                self.assertEqual(result["state"], "cancelled")
+                self.assertIsNone(result["error"])
+                self.assertEqual(result["items"], [])
+                self.assertEqual(len(self.http.urls), 1 if table == "A" else 2)
+                cache = SQLiteCache(Path(directory) / "cache.sqlite3")
+                self.assertIsNone(cache.get_exchange_rate_table_fetched_at(table))
+                if table == "B":
+                    self.assertIsNotNone(cache.get_exchange_rate("USD"))
+
+    def test_cancel_during_rate_retry_does_not_use_stale_rates(self):
+        self.cache.put_exchange_rate("USD", 4, "2026-10-20")
+        manager = JobManager(self.temp.name, start_worker=False)
+        job = manager.submit("example", ComparisonConfig.from_regions(["us"]), "test")
+
+        def cancel_retry(seconds):
+            manager.cancel_job(job)
+            return True
+
+        with patch("steam_price_polisher.web_app.UrllibJsonHttpClient.get_json",
+                   side_effect=HttpClientError("offline", transient=True)) as fetch, patch.object(
+            job.cancel, "wait", side_effect=cancel_retry
+        ) as wait:
+            manager.execute(job)
+
+        wait.assert_called_once()
+        fetch.assert_called_once()
+        self.assertEqual(job.snapshot()["state"], "cancelled")
+        self.assertIsNone(job.snapshot()["error"])
+        self.assertEqual(self.cache.get_exchange_rate("USD").fetched_at, self.now)
+
     def test_web_jobs_only_expose_selected_rates_but_reuse_other_table_rates(self):
         manager = JobManager(self.temp.name, start_worker=False)
         with patch("steam_price_polisher.web_app.UrllibJsonHttpClient", return_value=self.http), patch(
