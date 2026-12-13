@@ -566,13 +566,19 @@ test("historical catalog orphans cannot remove overlapping titles from a newly a
   assert.deepEqual(replay.body, {catalog_ids:["studio"],app_ids:[]});
 });
 
+test("comparison sections use descriptive labels without step numbers", () => {
+  const html = fs.readFileSync("web/index.html", "utf8");
+  assert.doesNotMatch(html, />0[123] \/ /);
+  assert.match(html, /<section class="setup" aria-labelledby="currency-selection-summary">/);
+  assert.match(html, /<h2 id="currency-selection-summary">/);
+});
+
 test("both catalog workflows show discovery ahead of shared currencies and retain independent queries", async () => {
   const ctx = creatorSetup();
   ctx.get("creators-tab").listeners.click(); await settle();
   ctx.get("creator-query").value = "Developer query";
   assert.equal(ctx.get("developer-discovery").hidden, false);
   assert.equal(ctx.get("publisher-discovery").hidden, true);
-  assert.equal(ctx.get("currencies-step").textContent, "02 / CURRENCIES");
   ctx.get("publishers-tab").listeners.click(); await settle();
   assert.equal(ctx.get("developer-discovery").hidden, true);
   assert.equal(ctx.get("publisher-discovery").hidden, false);
