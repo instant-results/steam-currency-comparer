@@ -43,6 +43,7 @@ TERMINAL = {"complete", "partial", "cancelled", "failed"}
 # TODO: Enable only after authenticated owned-library live QA is complete.
 OWNED_LIBRARY_ENABLED = False
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/money.js": ("money.js", "text/javascript; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
           "/favicon.svg": ("favicon.svg", "image/svg+xml"),
@@ -223,7 +224,7 @@ class Job:
         self.data = {"state": "queued", "message": "Queued — waiting for the current comparison.",
                      "profile": identifier, "home": config.home.region, "regions": [r.region for r in config.alternatives], "order": order,
                      "total": 0, "items": [], "rates": [], "warnings": [], "error": None, "offer_basis": offer_basis,
-                     "methodology": asdict(ComparisonMethodology(rule="FAIR means the baseline price is no higher than every selected price converted to the baseline currency."))}
+                     "methodology": asdict(ComparisonMethodology())}
         if creator_request:
             self.data.update(profile="", source="creators", creator_request=self.creator_request, catalogs={})
         elif library:
