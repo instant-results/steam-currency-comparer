@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
@@ -42,7 +43,7 @@ class NbpTableCacheTests(unittest.TestCase):
         self.assertEqual(later["GBP"].cache_status, "cache")
         self.assertEqual(self.cache.get_exchange_rate("GBP").fetched_at, 1000)
         self.assertEqual(later["PLN"].cache_status, "identity")
-        self.assertEqual(rates_to_baseline(later, "GBP"), {"GBP": 1, "NOK": 0.08, "PLN": 0.2})
+        self.assertEqual(rates_to_baseline(later, "GBP"), {"GBP": 1, "NOK": Fraction(2, 25), "PLN": Fraction(1, 5)})
 
     def test_table_b_is_preloaded_and_its_rates_are_reused(self):
         self.provider.get_rate_details(["USD"])

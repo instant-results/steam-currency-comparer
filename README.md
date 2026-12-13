@@ -225,6 +225,9 @@ installation if the project's dependencies change.
   labeled when available.
 
 The comparison uses final prices, including sales, and NBP currency conversion.
+Prices that match at the displayed precision of the baseline currency count as
+equal. For example, a converted price of 9.379 PLN displays as 9.38 PLN and
+ties a Polish price of 9.38 PLN.
 It does not adjust for tax differences or payment-provider fees. Germany is the
 selected EUR storefront, not a guarantee of prices across the euro area.
 See the [comparison methodology](docs/USAGE.md#rates-and-comparison-methodology)
@@ -328,6 +331,7 @@ Frontend checks require Node.js with its built-in test runner:
 
 ```sh
 node --test tests/test_web_render.cjs
+node --check web/money.js
 node --check web/app.js
 node --check web/creators.js
 node --check web/library.js

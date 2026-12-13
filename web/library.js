@@ -62,7 +62,7 @@
         : filter === "skipped" ? !item.comparison : item.comparison && item.comparison.is_fair === (filter === "fair"))));
     const value = item => sort === "home" ? item.comparison?.home_price.amount
       : sort === "percentage" ? (item.comparison ? percentageDifference(item.comparison) : null)
-      : item.comparison ? item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(price => price.amount_in_home)) : null;
+      : priceDifference(item.comparison);
     if (sort !== "arrival") visible.sort((a,b) => {
       if (sort === "name") return direction * a.name.localeCompare(b.name);
       const av = value(a), bv = value(b);
@@ -154,6 +154,7 @@
         && new Set(body.regions).size === body.regions.length && body.regions.every(region => Object.hasOwn(storefronts,region) && region !== body.home)
         && Array.isArray(saved.items) && saved.items.every(item => /^[0-9]{1,12}$/.test(item.app_id) && typeof item.name === "string")) {
       lastRequest = body; items = saved.items; rates = Array.isArray(saved.rates) ? saved.rates : []; home = body.home;
+      pricesInCurrency.restore(items, home, rates);
       state = terminal.has(saved.state) ? saved.state : "ready"; message = saved.message || "Restored library comparison.";
       filter = ["all","fair","expensive","discounts","skipped"].includes(saved.filter) ? saved.filter : "all";
       sort = ["arrival","name","home","difference","percentage"].includes(saved.sort) ? saved.sort : "arrival";

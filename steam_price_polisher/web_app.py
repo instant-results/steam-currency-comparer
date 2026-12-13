@@ -25,6 +25,7 @@ from .cache import SQLiteCache
 from .configuration import ComparisonConfig, MAX_COMPARISONS, STOREFRONTS
 from .exchange_rates import CachedExchangeRateProvider, NbpExchangeRateProvider
 from .games import GameSearch
+from .money import exact
 from .http_client import HttpClientError, UrllibJsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .models import ComparisonMethodology, WishlistFailure, WishlistItem, SkipCategory
 from .batching import BatchPolicy, CachedBatchPriceService, SteamBatchProvider
@@ -42,6 +43,7 @@ TERMINAL = {"complete", "partial", "cancelled", "failed"}
 # TODO: Enable only after authenticated owned-library live QA is complete.
 OWNED_LIBRARY_ENABLED = False
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/money.js": ("money.js", "text/javascript; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
           "/favicon.svg": ("favicon.svg", "image/svg+xml"),
@@ -132,9 +134,9 @@ def validate_exclusions(values):
 
 
 def rates_to_baseline(rates, currency):
-    """NBP quotes PLN per unit; divide both legs for a non-PLN baseline."""
-    baseline = rates[currency].rate_to_pln
-    return {key: rate.rate_to_pln / baseline for key, rate in rates.items()}
+    """Keep the ratio exact until each converted price is rounded for display."""
+    baseline = exact(rates[currency].rate_to_pln)
+    return {key: exact(rate.rate_to_pln) / baseline for key, rate in rates.items()}
 
 
 def validate_library_request(payload):
@@ -222,7 +224,7 @@ class Job:
         self.data = {"state": "queued", "message": "Queued — waiting for the current comparison.",
                      "profile": identifier, "home": config.home.region, "regions": [r.region for r in config.alternatives], "order": order,
                      "total": 0, "items": [], "rates": [], "warnings": [], "error": None, "offer_basis": offer_basis,
-                     "methodology": asdict(ComparisonMethodology(rule="FAIR means the baseline price is no higher than every selected price converted to the baseline currency."))}
+                     "methodology": asdict(ComparisonMethodology())}
         if creator_request:
             self.data.update(profile="", source="creators", creator_request=self.creator_request, catalogs={})
         elif library:
