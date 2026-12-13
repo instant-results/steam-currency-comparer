@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Report cancellations during exchange-rate retrieval as cancelled comparisons
+  instead of service failures.
+
 ## 0.11.0 — 2026-10-25
 
 - Add Price and Discount loading by the chosen primary offer, preparing and
