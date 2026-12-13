@@ -584,7 +584,7 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
     pendingCurrency = null;
     setBusy(false); status("UPDATE COULD NOT START");
     notice(`${error.message} Displayed results are unchanged. Retry the currency update.`, true);
-    $("retry").textContent = "Retry currency update ↻"; saveWishlist();
+    saveWishlist();
   }
 }
 async function pollWishlistCurrencies() {
@@ -605,19 +605,24 @@ async function pollWishlistCurrencies() {
         notice(data.state === "partial" ? "Currencies updated. Some games could not be compared; retry to check missing prices." : (data.warnings || []).join(" "));
       } else notice(`${data.error || (data.state === "cancelled" ? "Currency update cancelled." : "Currency update failed.")} Displayed results are unchanged. Retry the currency update.`, data.state === "failed");
       setBusy(false); status(data.state.toUpperCase());
-      $("retry").textContent = retryCurrency ? "Retry currency update ↻" : "Retry comparison ↻";
       saveWishlist();
     });
   } catch (error) {
     if (error.status === 404) {
       pendingCurrency = null; setBusy(false); status("UPDATE EXPIRED");
       notice("The currency update expired. Displayed results are unchanged. Retry the currency update.", true);
-      $("retry").textContent = "Retry currency update ↻"; saveWishlist();
+      saveWishlist();
     } else { notice("Connection interrupted. Reconnecting to the currency update; displayed results remain available…", true); timer = setTimeout(pollWishlistCurrencies, 4000); }
   }
 }
 function notice(text, error = false) { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("error", error); }
-function setBusy(value) { running = value; $("analyze").hidden = value; $("cancel").hidden = !value; $("cancel-label").textContent = "Cancel comparison"; $("identifier").disabled = value; $("wishlist-order").disabled = value; comparisonCoordinator.setBusy("wishlist", value); $("progress").hidden = !value; $("progress-label").hidden = !value; $("cancel").disabled = false; $("retry").hidden = value || !lastRequest; window.gameAdditions?.refreshControls(); }
+function setBusy(value) {
+  if (!value) {
+    const refresh = displayedWishlist?.data.state === "complete" && !wishlistExpired;
+    $("retry").textContent = retryCurrency ? "Retry currency update ↻"
+      : refresh ? "Refresh prices ↻" : "Retry comparison ↻";
+  }
+  running = value; $("analyze").hidden = value; $("cancel").hidden = !value; $("cancel-label").textContent = "Cancel comparison"; $("identifier").disabled = value; $("wishlist-order").disabled = value; comparisonCoordinator.setBusy("wishlist", value); $("progress").hidden = !value; $("progress-label").hidden = !value; $("cancel").disabled = false; $("retry").hidden = value || !lastRequest; window.gameAdditions?.refreshControls(); }
 function nextTableSort(sort, direction, column) {
   if (sort !== column) return {sort: column, direction: 1};
   return direction === 1 ? {sort: column, direction: -1} : {sort: "arrival", direction: 1};
@@ -729,6 +734,7 @@ function offerPriceBlock(offer, converted, currency, originalPrice = null, label
   else block.append(saleNote(offer.price, offer.price.currency));
   return block;
 }
+const cheapestAlternativeLabel = "Cheapest alternative storefront:";
 function appendBestOffers(tr, item, home, regions) {
   if (!showBestOffers || item.pending) return;
   const raw = item.originalItem || item;
@@ -768,7 +774,7 @@ function appendBestOffers(tr, item, home, regions) {
       const amount = comparison.home_price.amount - cheapest.amount_in_home;
       block.append(node("span", `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount))} ${currency}`, "offer-value"),
         node("small", percentageLabel(percentageDifference(comparison))),
-        node("small", `Cheapest: ${storefronts[cheapest.region].name}`, "offer-name"));
+        node("small", `${cheapestAlternativeLabel} ${storefronts[cheapest.region].name}`, "offer-name"));
     } else block.append(node("small", "Not all storefront offers could be compared", "offer-value offer-unavailable"));
     return block;
   };
@@ -889,7 +895,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     percentage.title = percentageDifference(c) == null ? "Cannot calculate a percentage against a zero reference price." : `Compared with the cheapest selected foreign price, converted to ${baseline().currency}.`;
     difference.append(percentage); difference.append(node("small", c.is_fair ? "Cheaper / equal" : `Pricier in ${baseline().name}`)); tr.append(difference);
     const cheapest = c.alternatives.reduce((best, value) => value.amount_in_home < best.amount_in_home ? value : best);
-    const cheapestCaption = node("small", "Cheapest:", "cheapest-storefront");
+    const cheapestCaption = node("small", cheapestAlternativeLabel, "cheapest-storefront");
     cheapestCaption.append(node("span", `${cheapest.currency} · ${storefronts[cheapest.region]?.name || cheapest.region.toUpperCase()}`, "cheapest-storefront-name"));
     difference.append(cheapestCaption);
   } else {
@@ -994,7 +1000,7 @@ async function start(body, preserveRemovals = false) {
     removalNotices.commitOwner("wishlist"); wishlistRemovals = newWishlistRemovals(); wishlistArrivalOrder.clear();
   }
   displayedWishlist = null; pendingCurrency = null; retryCurrency = null; wishlistExpired = false;
-  $("wishlist-currencies").hidden = true; $("retry").textContent = "Retry comparison ↻";
+  $("wishlist-currencies").hidden = true;
   clearTimeout(timer); sort = "arrival"; job = null; saveJob(null); demoMode = body.identifier === "example"; items = []; lastRequest = body; showBaseline(body.home || "pl"); showProfile(body.identifier); $("search").value = ""; notice(""); setBusy(true); $("cancel").disabled = true; $("cancel-label").textContent = "Connecting…"; status("CONNECTING", true); $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison"; $("progress-label").textContent = "Loading wishlist…"; $("progress").value = 0; showRates([]); render();
   try {
     const excluded = wishlistRemovals.exclusions();
@@ -1304,7 +1310,7 @@ try {
         preferredComparisons = [...pendingCurrency.request.regions];
         document.querySelectorAll('[name="home"]').forEach(el => el.checked = el.value === pendingCurrency.request.home);
         setBusy(true); status("RECONNECTING", true); saveWishlist(); pollWishlistCurrencies();
-      } else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); $("retry").textContent = retryCurrency ? "Retry currency update ↻" : "Retry comparison ↻"; saveWishlist(); }
+      } else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); saveWishlist(); }
     } else { if (!restoreRequest(saved)) showProfile(null); setBusy(true); status("RECONNECTING", true); poll(); }
   }
 } catch (_) { saveJob(null); }

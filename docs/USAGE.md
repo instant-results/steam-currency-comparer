@@ -73,6 +73,9 @@ If another comparison is running, the example waits until work finishes and the
 wishlist tab is visible. Typing a profile dismisses a pending example; submit
 **Compare regional prices** to compare your own wishlist. A failed or cancelled
 example is retried only with **Retry comparison**.
+A successful wishlist comparison offers **Refresh prices** using the usual cache
+rules. Partial results offer **Retry comparison**. The **Cheapest alternative
+storefront** label excludes the baseline storefront, even when it costs less.
 
 All comparison tabs use one frontend coordinator for job starts, shared control
 locking and automatic work that waits for idle. User-started work reserves the
@@ -182,7 +185,7 @@ numeric IDs. The browser applies the Undo window before invoking cleanup.
 
 Removal history retains up to 10,000 App IDs per comparison tab. Additional
 removal at the limit is refused with an explanation. Cleanup uses batches of
-1,000 IDs; fetched-product limits remain unchanged. **Retry comparison** starts
+1,000 IDs; fetched-product limits remain unchanged. **Refresh prices** or **Retry comparison** starts
 a fresh wishlist comparison, clears removals and ends pending Undo notices.
 **Update currencies** and **Retry currency update** retain removals.
 
@@ -221,7 +224,7 @@ for seven seconds. No action modifies the actual Steam wishlist.
 CSV schema 1 appends `manually_added` (true/false). Manual rows have no wishlist-profile
 attribution, even when profile export is enabled, and are not labeled example data.
 Saved comparisons with explicit selections recreate those IDs after server expiry,
-including manual additions; they do not need to rediscover the wishlist. Retry comparison
+including manual additions; they do not need to rediscover the wishlist. Refreshing or retrying
 rechecks the retained selection. Submitting a profile again loads its current wishlist.
 
 ### Backend game search and explicit selections
