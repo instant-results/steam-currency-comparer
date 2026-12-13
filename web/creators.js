@@ -902,7 +902,6 @@
     closeRoleWarning();
     if (tab === "library" && !libraryEnabled) tab = "wishlist";
     selectedTab = tab;
-    document.getElementById("currencies-step").textContent = "02 / CURRENCIES";
     document.getElementById("wishlist-panel").hidden = tab !== "wishlist";
     document.getElementById("compare-form").hidden = tab !== "wishlist";
     document.getElementById("game-discovery").hidden = tab !== "wishlist";

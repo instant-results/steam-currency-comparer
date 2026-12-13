@@ -450,7 +450,7 @@ The arrow is shallow, has a flat top and no visible border, and fades most stron
 at its top center; its white label remains accessible to keyboard and screen-reader
 users. The introduction keeps the free-product note, progress status, and statistics
 explanation with consistent text sizing. The exclusion note sits on its own line.
-Currency choices appear in the shared currency panel above the comparison, numbered **02 / CURRENCIES** in every visible tab.
+Currency choices appear in the shared currency panel above the comparison in every visible tab.
 
 Currency selections are shared between tabs. Existing results keep the currencies
 used for that comparison; **Refresh comparisons** applies the current currency-panel

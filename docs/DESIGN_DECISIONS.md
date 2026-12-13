@@ -126,7 +126,9 @@ header line even when the baseline label wraps.
 Replace permanent best-offer explanatory panels with a small blue circular i
 button after the label and a blue, rounded popup. The button is independent from
 the checkbox. The popup appears near it, stays inside viewport bounds, and keeps
-its position if loading changes page height. Center the i with the label text.
+its position if loading changes page height. Center the outlined information icon
+beside the label text and keep a 24px button target. Use a solid blue background
+while help is open. Align the checkbox with the first line when the label wraps.
 Outside clicks and focus changes leave help open. Center the bubble on its i
 button, adjusting at viewport edges when opened or resized. Use document positioning
 so it scrolls away with the control instead of sticking to the screen. Use a pale-blue
@@ -314,7 +316,7 @@ membership, statistics and CSV intact. Keep a separate saved filter per role.
 Use discovery/addition, currencies, then comparison results in all three visible
 tabs. Catalog search sections occupy the workspace above shared currency setup;
 show only the active role's section. Keep queries, matches, labels and keyboard
-behavior independent, and number currencies 02 consistently.
+behavior independent. Use descriptive labels without numbered steps.
 
 ## Organization URL input
 
