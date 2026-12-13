@@ -25,6 +25,7 @@ from .cache import SQLiteCache
 from .configuration import ComparisonConfig, MAX_COMPARISONS, STOREFRONTS
 from .exchange_rates import CachedExchangeRateProvider, NbpExchangeRateProvider
 from .games import GameSearch
+from .money import exact
 from .http_client import HttpClientError, UrllibJsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .models import ComparisonMethodology, WishlistFailure, WishlistItem, SkipCategory
 from .batching import BatchPolicy, CachedBatchPriceService, SteamBatchProvider
@@ -132,9 +133,9 @@ def validate_exclusions(values):
 
 
 def rates_to_baseline(rates, currency):
-    """NBP quotes PLN per unit; divide both legs for a non-PLN baseline."""
-    baseline = rates[currency].rate_to_pln
-    return {key: rate.rate_to_pln / baseline for key, rate in rates.items()}
+    """Keep the ratio exact until each converted price is rounded for display."""
+    baseline = exact(rates[currency].rate_to_pln)
+    return {key: exact(rate.rate_to_pln) / baseline for key, rate in rates.items()}
 
 
 def validate_library_request(payload):

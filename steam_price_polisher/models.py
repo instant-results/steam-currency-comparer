@@ -7,6 +7,8 @@ from enum import Enum
 from datetime import date
 from math import isfinite
 
+from .money import difference
+
 
 @dataclass(frozen=True)
 class WishlistItem:
@@ -117,11 +119,11 @@ class GameComparison:
 
     @property
     def savings(self) -> float:
-        return max(0.0, self.cheapest_alternative.amount_in_home - self.home_price.amount)
+        return max(0.0, difference(self.cheapest_alternative.amount_in_home, self.home_price.amount))
 
     @property
     def overpayment(self) -> float:
-        return max(0.0, self.home_price.amount - self.cheapest_alternative.amount_in_home)
+        return max(0.0, difference(self.home_price.amount, self.cheapest_alternative.amount_in_home))
 
 
 @dataclass(frozen=True)
