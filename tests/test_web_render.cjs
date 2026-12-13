@@ -2474,6 +2474,18 @@ async function loadedWishlist(snapshot = wishlistSnapshot()) {
 const switchedWishlist = (state = "complete", extra = {}) => wishlistSnapshot(state, {
   home:"gb", regions:["us"], items:[game("1", "Updated game")], rates:[{currency:"GBP",rate_to_pln:5,cache_status:"cache"}], ...extra});
 
+test("wishlist refresh is reserved for successful comparisons, including restored results", async () => {
+  for (const state of ["complete", "partial", "failed", "cancelled"]) {
+    const ctx = await loadedWishlist(wishlistSnapshot(state));
+    const label = state === "complete" ? "Refresh prices ↻" : "Retry comparison ↻";
+    assert.equal(ctx.get("retry").textContent, label, state);
+    if (state === "complete" || state === "partial") {
+      const restored = creatorSetup(Object.fromEntries(ctx.storage)); await settle();
+      assert.equal(restored.get("retry").textContent, label, state);
+    }
+  }
+});
+
 test("currency action is explicit, follows the active tab, and requires a valid changed selection", async () => {
   const ctx = await loadedWishlist();
   assert.equal(ctx.get("update-currencies").hidden, true);
@@ -2654,11 +2666,13 @@ test("known-expired snapshots still allow currency updates after refresh and rec
   assert.equal(ctx.run("items[0].name"),"Example game");
   assert.match(ctx.get("notice").textContent,/unchanged.*Retry/);
   const restored = creatorSetup(Object.fromEntries(ctx.storage)); await settle();
+  assert.equal(restored.get("retry").textContent, "Retry currency update ↻");
   chooseCurrencies(restored,"no",["de"]);
   restored.snapshots.push(wishlistSnapshot());
   restored.get("retry").listeners.click(); await settle();
   assert.deepEqual(restored.calls.find(c=>c.path==="/api/jobs").body,{identifier:"example",home:"pl",regions:["gb"],order:"name"});
   assert.equal(restored.run("wishlistExpired"),false);
+  assert.equal(restored.get("retry").textContent, "Refresh prices ↻");
 });
 
 test("recreated currency comparisons reconnect after refresh and cancel their own job", async () => {
@@ -3114,7 +3128,9 @@ test("regional slots and best-offer placeholders keep all headers aligned even w
   assert.match(rendered.children[0].className,/pinned-game/);
   assert.match(rendered.children[1].className,/pinned-home/);
   assert.match(rendered.children[3].className,/pinned-difference/);
-  assert.match(contentText(rendered.children[3]),/Cheapest: United States/);
+  assert.match(contentText(rendered.children[3]),/Cheapest alternative storefront: United States/);
+  ctx.run("showBestOffers = false; render();");
+  assert.match(contentText(ctx.get("rows").children[0].children[3]), /Cheapest alternative storefront:/);
   const csv = parseCsv(ctx.run("buildCsv(false)"));
   assert.equal(csv.rows.length,37);
   assert.equal(csv.rows[0].comparison_storefronts,regions.join("; "));
