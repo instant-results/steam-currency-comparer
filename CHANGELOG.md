@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare game prices and purchase offers at the displayed precision of the
+  baseline currency. Matching prices count as equal in results, filters,
+  sorting, catalog statistics and CSV exports.
 - Report cancellations during exchange-rate retrieval as cancelled comparisons
   instead of service failures.
 

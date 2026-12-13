@@ -136,6 +136,10 @@ pricing groups (CIS, LATAM, MENA, South Asia) are excluded from this stage.
   used normal 1.5-second pacing and retries, with no user profile or wishlist.
   Local aggregate results are ignored in .steam-price-polisher/qa/storefront-validation.json.
 
+The [display precision](USAGE.md#displayed-price-equality) of the baseline
+currency determines comparison rounding. The storefront registry specifies
+`display_digits` for exceptions to the two-decimal default.
+
 Steam appdetails and StoreBrowse amounts continue to use hundredths, including
 JPY, KRW and KWD. Do not substitute native ISO minor-unit rules (for example,
 KWD thousandths) for Steam's protocol units. Explicit appdetails currency mismatches
