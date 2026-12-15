@@ -2312,6 +2312,47 @@ test("regional headings identify the country while rows retain converted and ori
   assert.equal(ctx.get("rows").children[0].children[2].children[0].children[0].children[0].children[1].children[0].textContent, "0.00");
 });
 
+test("phone conclusions identify the baseline and cheapest alternative without reversing the signed amount", () => {
+  const ctx = setup();
+  const cases = [
+    [90, 100, "−10.00 zł", "10.0% cheaper in Poland vs DE"],
+    [130, 100, "+30.00 zł", "30.0% pricier in Poland vs DE"],
+    [100, 100, "0.00 zł", "Same price in Poland vs DE"],
+    [1, 0, "+1.00 zł", "pricier in Poland vs DE"],
+    [99.99, 100, "−0.01 zł", "<0.1% cheaper in Poland vs DE"],
+  ];
+  for (const [home, price, amount, description] of cases) {
+    const cheapest = {region:"de", amount_in_home:price};
+    const comparison = {home_price:{amount:home}, is_fair:home <= price,
+      alternatives:[{region:"us", amount_in_home:200}, cheapest]};
+    const caption = ctx.run(`cardConclusion(${JSON.stringify(comparison)}, "pl", ${JSON.stringify(cheapest)}, "${amount}")`);
+    assert.equal(caption.children[0].textContent, amount);
+    assert.equal(caption.children[1].textContent, description);
+  }
+});
+
+test("phone storefront navigation advances by one price column and follows manual scrolling", () => {
+  const ctx = setup(), wrap = ctx.get("card-wrap"), shell = ctx.get("card-shell");
+  wrap.clientWidth = 360;
+  wrap.querySelector("table").style.setProperty("--region-count", "5");
+  const refresh = ctx.run('cardNavigation($("card-wrap"), $("card-shell"))');
+  const bar = shell.firstElementChild, [previous, range, next] = bar.children;
+  refresh(0);
+  assert.equal(bar.hidden, true);
+  refresh(360);
+  assert.equal(bar.hidden, false);
+  assert.equal(previous.disabled, true);
+  assert.equal(range.textContent, "Alternatives 1–2 of 5");
+  next.listeners.click();
+  assert.equal(wrap.scrollLeft, 120);
+  wrap.scrollLeft = 360;
+  refresh(360);
+  assert.equal(range.textContent, "Alternatives 4–5 of 5");
+  assert.equal(next.disabled, true);
+  previous.listeners.click();
+  assert.equal(wrap.scrollLeft, 240);
+});
+
 test("best offers show their own original price and omit country-code prefixes", () => {
   const ctx = setup(), item = offerFixture();
   ctx.run(`showBestOffers = true; items = ${JSON.stringify([item])}; render();`);
