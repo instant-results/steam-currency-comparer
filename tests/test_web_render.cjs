@@ -5,12 +5,24 @@ const {test} = require("node:test");
 
 // Minimal DOM contract for rendering tests; no browser or network required.
 class Element {
-  constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.scrollLeft = 0; this.value = ""; this.checked = false; this.parent = null; this.classList = {toggle() {}}; this.style = {values:{},setProperty(key,value) {this.values[key]=value;},getPropertyValue(key) {return this.values[key];}}; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.scrollLeft = 0; this.value = ""; this.checked = false; this.parent = null; this.style = {values:{},setProperty(key,value) {this.values[key]=value;},getPropertyValue(key) {return this.values[key];}}; }
+  classList = {
+    contains: name => (this.className || "").split(/\s+/).includes(name),
+    toggle: (name, force = !this.classList.contains(name)) => {
+      const classes = new Set((this.className || "").split(/\s+/).filter(Boolean));
+      if (force) classes.add(name); else classes.delete(name);
+      this.className = [...classes].join(" ");
+      return force;
+    },
+    add: name => this.classList.toggle(name, true)
+  };
   get parentElement() { return this.parent; }
   get firstElementChild() { return this.children[0] || null; }
   closest(selector) { return this.tagName === selector ? this : this.parent?.closest(selector) || null; }
   contains(element) { return this === element || this.children.some(child => child.contains(element)); }
   append(...children) { for (const child of children) this.insertBefore(child, null); }
+  prepend(child) { this.insertBefore(child, this.firstElementChild); }
+  before(child) { this.parent.insertBefore(child, this); }
   insertBefore(child, target) { child.remove(); const index = target ? this.children.indexOf(target) : this.children.length; this.children.splice(index, 0, child); child.parent = this; this.insertions = (this.insertions || 0) + 1; }
   remove() { if(this.parent) { const list = this.parent.children; list.splice(list.indexOf(this), 1); this.parent = null; } }
   replaceChildren(...children) { for (const child of [...this.children]) child.remove(); this.append(...children); }
@@ -18,7 +30,12 @@ class Element {
   scrollBy({left}) { this.scrollLeft += left; this.listeners?.scroll?.(); }
   setAttribute(name, value) { this.attributes[name] = value; }
   removeAttribute(name) { delete this.attributes[name]; }
-  querySelector(selector) { return (this.queries ||= {})[selector] ||= new Element("p"); }
+  querySelector(selector) {
+    if (/^\.[\w-]+$/.test(selector)) {
+      return this.children.flatMap(descendants).find(child => child.classList.contains(selector.slice(1))) || null;
+    }
+    return (this.queries ||= {})[selector] ||= new Element("p");
+  }
   focus() { this.focused = true; }
   showModal() { this.open = true; }
   close() { this.open = false; this.listeners?.close?.(); }
@@ -29,6 +46,11 @@ function setup(selectors = {}, extras = {}, ownedLibraryEnabled = false) {
   const get = id => { if(!elements.has(id)) { const el = new Element("div"); el.id = id; elements.set(id, el); } return elements.get(id); };
   const context = vm.createContext({Intl, Event, console, queueMicrotask, setTimeout, clearTimeout, document: {addEventListener:(name, callback) => documentEvents.set(name, callback),documentElement:{dataset:{ownedLibraryEnabled:String(ownedLibraryEnabled),storefronts:fs.readFileSync("steam_price_polisher/storefronts.json","utf8")}},getElementById: get, createElement: tag => new Element(tag), querySelectorAll: query => selectors[query] || []}, sessionStorage: {getItem: () => null}, window: {}, ...extras});
   context.document.createElementNS = (namespace, tag) => { const element = new Element(tag); element.namespaceURI = namespace; return element; };
+  if (context.window.matchMedia) {
+    for (const prefix of ["wishlist", "library"]) {
+      new Element("div").append(get(prefix + "-scrollbar"));
+    }
+  }
   vm.runInContext(fs.readFileSync("web/app.js", "utf8"), context);
   return {get, dispatchDocument: (name, event) => documentEvents.get(name)?.(event), ready: () => { const callback = documentEvents.get("DOMContentLoaded"); documentEvents.delete("DOMContentLoaded"); callback?.(); }, run: source => vm.runInContext(source, context)};
 }
@@ -416,20 +438,41 @@ test("catalog filtering follows new default-price results through expansion and 
   const ctx = creatorSetup({"polisher-developer-job":JSON.stringify(saved)});
   ctx.get("creators-tab").listeners.click(); await settle();
   ctx.get("creator-filter-expensive").listeners.click();
-  const added = game("7","New pricier title"); added.comparison.is_fair = false;
-  added.best_offer_comparison = {...added.comparison, is_fair:true};
+  // The game is pricier in Poland (79.99 vs 60 PLN), the bundle is cheaper (19.99 vs 20 PLN).
+  const added = offerFixture();
+  added.app_id = "7";
+  Object.assign(added.comparison.alternatives[0], {original_amount:15, amount_in_home:60});
+  added.comparison.is_fair = false;
   ctx.snapshots.push({state:"complete",message:"Done",catalogs:{studio:{products:[{app_id:"7",name:added.name}],next_start:50,has_more:false,total:25}},items:[added],rates:[],warnings:[]});
   ctx.group().children[1].children[1].children[1].listeners.click(); await settle();
   assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["2","7"]);
   ctx.get("developers-show-best-offers").checked = true; ctx.get("developers-show-best-offers").listeners.change();
   assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["2","7"]);
-  const repriced = saved.results.map(item => JSON.parse(JSON.stringify(item)));
-  repriced[0].comparison.is_fair = false; repriced[1].comparison.is_fair = true;
-  ctx.radios.forEach(radio => radio.checked = radio.value === "gb");
-  ctx.snapshots.push({state:"complete",message:"Updated",catalogs:{},items:[...repriced,added],rates:[],warnings:[]});
+  const paired = contentText(ctx.body().children[1]);
+  assert.match(paired, /Primary · game/);
+  assert.match(paired, /Steam best offer/);
+  assert.match(paired, /19\.99/);
+  const best = ctx.get("developers-show-best-offers-best");
+  best.checked = true; best.listeners.change();
+  assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["2"]);
+  const primaryGame = ctx.get("developers-show-best-offers-game");
+  primaryGame.checked = true; primaryGame.listeners.change();
+  assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["2","7"]);
+  const gbPrices = {"1":5, "2":3, "4":4, "7":15};
+  const repriced = [...saved.results, added].map(({app_id, name, comparison, skipped}) => {
+    if (!comparison) return {app_id, name, skipped};
+    const home_price = {region:"gb", currency:"GBP", amount:gbPrices[app_id]};
+    const {original_amount} = comparison.alternatives[0];
+    const us = {region:"us", currency:"USD", original_amount, rate_to_home:0.8, amount_in_home:original_amount * 0.8};
+    return {app_id, name, comparison:{home_price, alternatives:[us], is_fair:home_price.amount <= us.amount_in_home}};
+  });
+  chooseCurrencies(ctx, "gb", ["us"]);
+  ctx.snapshots.push({state:"complete",message:"Updated",catalogs:{},items:repriced,rates:[],warnings:[]});
   ctx.get("creators-refresh").listeners.click(); await settle();
   assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["1","7"]);
-  assert.equal(JSON.parse(ctx.storage.get("polisher-developer-job")).catalogFilter,"expensive");
+  const updated = JSON.parse(ctx.storage.get("polisher-developer-job"));
+  assert.equal(updated.home, "gb");
+  assert.equal(updated.catalogFilter, "expensive");
 });
 
 test("invalid saved catalog filters fall back to All games", async () => {
@@ -574,6 +617,12 @@ test("comparison sections use descriptive labels without step numbers", () => {
 });
 
 test("both catalog workflows show discovery ahead of shared currencies and retain independent queries", async () => {
+  const html = fs.readFileSync("web/index.html", "utf8");
+  const currencies = html.indexOf('id="currency-selection-summary"');
+  for (const kind of ["developer", "publisher"]) {
+    const discovery = html.indexOf(`id="${kind}-discovery"`);
+    assert.ok(discovery >= 0 && discovery < currencies, `${kind} discovery precedes currency selection`);
+  }
   const ctx = creatorSetup();
   ctx.get("creators-tab").listeners.click(); await settle();
   ctx.get("creator-query").value = "Developer query";
@@ -582,14 +631,39 @@ test("both catalog workflows show discovery ahead of shared currencies and retai
   ctx.get("publishers-tab").listeners.click(); await settle();
   assert.equal(ctx.get("developer-discovery").hidden, true);
   assert.equal(ctx.get("publisher-discovery").hidden, false);
+  ctx.get("publisher-query").value = "Publisher query";
   ctx.get("wishlist-tab").listeners.click();
   assert.equal(ctx.get("publisher-discovery").hidden, true);
+  ctx.get("developers-tab").listeners.click();
   assert.equal(ctx.get("creator-query").value, "Developer query");
+  ctx.get("publishers-tab").listeners.click();
+  assert.equal(ctx.get("publisher-query").value, "Publisher query");
 });
+
+// Signed differences are +5, +8, -5, +10. Relative differences are +100%, +36%, -20%, +33%.
+function sortingGames() {
+  return [["Zebra",10,5], ["Alpha",30,22], ["Beta",20,25], ["Gamma",40,30]].map(([name,home,foreign], index) => {
+    const item = game(String(index + 1), name);
+    item.comparison.home_price.amount = home;
+    item.comparison.is_fair = home <= foreign;
+    Object.assign(item.comparison.alternatives[0], {original_amount:foreign / 4, amount_in_home:foreign});
+    return item;
+  });
+}
+const ascendingIds = {
+  name:["2","3","4","1"], home:["1","3","2","4"],
+  difference:["3","1","2","4"], percentage:["3","4","2","1"]
+};
+function sortedIdsWithSkipped(column, descending = false) {
+  const ids = [...ascendingIds[column]];
+  if (descending) ids.reverse();
+  // The skipped game's name is "5", but it has no numeric values.
+  return column === "name" && !descending ? ["5", ...ids] : [...ids, "5"];
+}
+
 for (const kind of ["developer", "publisher"]) for (const column of ["name","home","difference","percentage"]) {
   test(`${kind} ${column} sorting cycles within groups, keeps missing values last and restores without requests`, async () => {
-    const data = [game("1","Zebra"),game("2","Alpha"),game("3","Beta"),skipped("4","request_failure")];
-    data[1].comparison.home_price.amount = 30; data[2].comparison.home_price.amount = 20;
+    const data = [...sortingGames(), skipped("5","request_failure")];
     const second = {id:kind+'-'+'f'.repeat(24),name:"Second studio",selector:{kind,name:"Second studio"}};
     const saved = {home:"pl",regions:["us"],request:{mode:"products"},featuredIds:["studio"],creators:[second],
       catalogs:[{id:"studio",products:data,nextStart:25,hasMore:false},{id:second.id,products:[data[2],data[0]],nextStart:25,hasMore:false}],results:data,rates:[]};
@@ -598,14 +672,14 @@ for (const kind of ["developer", "publisher"]) for (const column of ["name","hom
     const count = ctx.calls.length, click = () => catalogSortButtons(ctx).find(button => button.dataset.sort === column).listeners.click();
     const ids = () => ctx.body().children.map(row => row.dataset.appId);
     click();
-    assert.deepEqual(ids(), column === "name" ? ["4","2","3","1"] : ["1","3","2","4"]);
+    assert.deepEqual(ids(), sortedIdsWithSkipped(column));
     assert.equal(catalogSortButtons(ctx).find(button => button.dataset.sort === column).attributes["data-sort-direction"], "ascending");
     click();
-    assert.deepEqual(ids(), column === "name" ? ["1","3","2","4"] : ["2","3","1","4"]);
+    assert.deepEqual(ids(), sortedIdsWithSkipped(column, true));
     const restored = creatorSetup({[`polisher-${kind}-job`]:ctx.storage.get(`polisher-${kind}-job`)}, kind);
     restored.get("creators-tab").listeners.click(); await settle();
     assert.deepEqual(restored.body().children.map(row => row.dataset.appId), ids());
-    click(); assert.deepEqual(ids(), ["1","2","3","4"]);
+    click(); assert.deepEqual(ids(), ["1","2","3","4","5"]);
     assert.equal(ctx.calls.length, count);
     assert.deepEqual(JSON.parse(ctx.storage.get(`polisher-${kind}-job`)).catalogs[1].products.map(item => item.app_id), ["3","1"]);
   });
@@ -774,21 +848,20 @@ for (const column of ["name","home","difference","percentage"]) test(`wishlist $
     const button = new Element("button"), head = ["difference","percentage"].includes(key) ? differenceHead : new Element("th");
     button.dataset.sort = key; button.closest = () => head; return button;
   });
-  const data = [game("1","Zebra"),game("2","Alpha"),game("3","Beta"),skipped("4","request_failure")];
-  data[1].comparison.home_price.amount = 30; data[2].comparison.home_price.amount = 20;
+  const data = [...sortingGames(), skipped("5","request_failure")];
   const ctx = setup({'.sort:not(.library-sort):not(.catalog-sort)':sorts});
   ctx.run(`items = ${JSON.stringify(data)}; render()`);
   const button = sorts.find(value => value.dataset.sort === column), ids = () => ctx.get("rows").children.map(row => row.dataset.appId);
   button.listeners.click();
-  assert.deepEqual(ids(), column === "name" ? ["4","2","3","1"] : ["1","3","2","4"]);
+  assert.deepEqual(ids(), sortedIdsWithSkipped(column));
   assert.equal(button.attributes["data-sort-direction"],"ascending");
   assert.equal(button.closest().attributes["aria-sort"],"ascending");
   button.listeners.click();
-  assert.deepEqual(ids(), column === "name" ? ["1","3","2","4"] : ["2","3","1","4"]);
+  assert.deepEqual(ids(), sortedIdsWithSkipped(column, true));
   assert.equal(button.attributes["data-sort-direction"],"descending");
   assert.equal(button.closest().attributes["aria-sort"],"descending");
   button.listeners.click();
-  assert.deepEqual(ids(),["1","2","3","4"]);
+  assert.deepEqual(ids(), ["1","2","3","4","5"]);
   assert.equal(button.attributes["data-sort-direction"],"none");
   assert.ok(sorts.every(value => value.attributes["aria-pressed"] === "false" && value.attributes["data-sort-direction"] === "none"));
   assert.equal(button.closest().attributes["aria-sort"],undefined);
@@ -802,18 +875,17 @@ for (const column of ["name","home","difference","percentage"]) test(`wishlist $
 });
 
 for (const column of ["name","home","difference","percentage"]) test(`library ${column} sorting restores loading order and persists the unsorted state`, () => {
-  const data = [game("1","Zebra"),game("2","Alpha"),game("3","Beta")];
-  data[1].comparison.home_price.amount = 30; data[2].comparison.home_price.amount = 20;
+  const data = sortingGames();
   const ctx = creatorSetup({"polisher-library-job":JSON.stringify(savedLibrary(data))},"developer",true);
   const button = ctx.librarySorts.find(value => value.dataset.sort === column), ids = () => ctx.get("library-rows").children.map(row => row.dataset.appId);
   button.listeners.click();
-  assert.deepEqual(ids(),column === "name" ? ["2","3","1"] : ["1","3","2"]);
+  assert.deepEqual(ids(), ascendingIds[column]);
   assert.equal(button.attributes["data-sort-direction"],"ascending");
   button.listeners.click();
-  assert.deepEqual(ids(),column === "name" ? ["1","3","2"] : ["2","3","1"]);
+  assert.deepEqual(ids(), [...ascendingIds[column]].reverse());
   assert.equal(button.attributes["data-sort-direction"],"descending");
   button.listeners.click();
-  assert.deepEqual(ids(),["1","2","3"]);
+  assert.deepEqual(ids(),["1","2","3","4"]);
   assert.equal(button.attributes["data-sort-direction"],"none");
   const saved = JSON.parse(ctx.storage.get("polisher-library-job"));
   assert.equal(saved.sort,"arrival"); assert.equal(saved.direction,1);
@@ -956,13 +1028,20 @@ test("typing a profile dismisses a queued example even if the input is later cle
 });
 
 test("a user comparison submitted before startup finishes cannot be replaced by the example", async () => {
+  assert.match(fs.readFileSync("web/index.html", "utf8"), /<script\b[^>]*\ssrc=["']\/games\.js["']/);
   const ctx = creatorSetup();
-  ctx.snapshots.push(wishlistSnapshot("complete", {profile:"76561198000000000"}));
-  ctx.get("identifier").value = "76561198000000000";
-  ctx.get("wishlist-order").value = "priority";
+  ctx.run(fs.readFileSync("web/games.js", "utf8"));
+  const profile = "76561198000000000";
+  chooseCurrencies(ctx, "pl", ["us"]);
+  ctx.snapshots.push(wishlistSnapshot("complete", {profile, home:"pl", regions:["us"]}));
+  ctx.get("identifier").value = profile;
+  ctx.get("wishlist-order").value = "discount";
   ctx.get("compare-form").listeners.submit({preventDefault(){}});
   ctx.ready(); await settle();
-  assert.deepEqual(ctx.calls.filter(call => call.path === "/api/jobs").map(call => call.body.identifier), ["76561198000000000"]);
+  assert.deepEqual(ctx.calls.filter(call => call.path === "/api/jobs").map(call => call.body), [
+    {identifier:profile, home:"pl", regions:["us"], order:"discount", offer_basis:"game"}
+  ]);
+  assert.equal(ctx.get("results-title").textContent, "Your price comparison");
 });
 
 test("hidden saved catalog work reconnects before the example and releases it on completion", async () => {
@@ -1916,6 +1995,9 @@ test("explicit replacement takes precedence over hidden preferences without a tw
   assert.deepEqual(ui.selected(), ["de","gb"]);
   ui.chooseHome("pl"); assert.deepEqual(ui.selected(), ["de","gb"]);
   assert.equal(ui.inputs.find(el => el.value === "us").disabled, false);
+  ui.chooseRegion("us", true);
+  assert.deepEqual(ui.selected(), ["us","de","gb"]);
+  ui.chooseRegion("us", false);
   ui.chooseRegion("de", false); ui.chooseHome("no");
   assert.deepEqual(ui.selected(), ["gb"]);
   ui.chooseRegion("gb", false); ui.chooseHome("pl");
@@ -2312,6 +2394,42 @@ test("regional headings identify the country while rows retain converted and ori
   assert.equal(ctx.get("rows").children[0].children[2].children[0].children[0].children[0].children[1].children[0].textContent, "0.00");
 });
 
+test("wishlist rows switch to interactive price cards on phones and back to desktop rows", () => {
+  const media = new Element("media");
+  media.matches = false;
+  const ctx = setup({}, {window:{matchMedia: () => media}});
+  const item = game("1", "Portal 2");
+  item.comparison.alternatives.push({region:"de", currency:"EUR", original_amount:2, rate_to_home:4, amount_in_home:8});
+  item.comparison.is_fair = false;
+  ctx.run(`items = [${JSON.stringify(item)}]; render()`);
+  const row = () => ctx.get("rows").firstElementChild;
+  assert.equal(row().querySelector(".card-details"), null);
+
+  media.matches = true;
+  media.dispatchEvent({type:"change"});
+  const card = row(), toggle = card.querySelector(".card-details");
+  assert.equal(toggle.attributes["aria-label"], "Details for Portal 2");
+  assert.equal(toggle.attributes["aria-expanded"], "false");
+  assert.equal(card.querySelector(".card-developer").textContent, "Test developer");
+  assert.equal(card.querySelector(".card-currency").textContent, "PLN");
+  assert.deepEqual(descendants(card).filter(el => el.classList.contains("card-storefront")).map(el => el.textContent),
+    ["Poland", "United States", "Germany"]);
+  const conclusion = card.querySelector(".card-conclusion");
+  assert.equal(conclusion.children[0].textContent, "+2.00 zł");
+  assert.equal(conclusion.children[1].textContent, "25.0% pricier in Poland vs DE");
+  for (const expanded of [true, false]) {
+    toggle.listeners.click();
+    assert.equal(card.classList.contains("expanded"), expanded);
+    assert.equal(toggle.attributes["aria-expanded"], String(expanded));
+  }
+
+  media.matches = false;
+  media.dispatchEvent({type:"change"});
+  assert.equal(row().querySelector(".card-details"), null);
+  assert.equal(row().querySelector(".card-conclusion"), null);
+  assert.equal(row().querySelector(".difference-percent").textContent, "+25.0%");
+});
+
 test("phone conclusions identify the baseline and cheapest alternative without reversing the signed amount", () => {
   const ctx = setup();
   const cases = [
@@ -2522,6 +2640,7 @@ const switchedWishlist = (state = "complete", extra = {}) => wishlistSnapshot(st
   home:"gb", regions:["us"], items:[game("1", "Updated game")], rates:[{currency:"GBP",rate_to_pln:5,cache_status:"cache"}], ...extra});
 
 test("wishlist refresh is reserved for successful comparisons, including restored results", async () => {
+  assert.match(fs.readFileSync("web/index.html", "utf8"), /<button\b[^>]*\sid=["']retry["']/);
   for (const state of ["complete", "partial", "failed", "cancelled"]) {
     const ctx = await loadedWishlist(wishlistSnapshot(state));
     const label = state === "complete" ? "Refresh prices ↻" : "Retry comparison ↻";
