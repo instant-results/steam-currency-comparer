@@ -57,30 +57,11 @@ button, input, select { border-radius: 7px; }
   gap: 13px;
   align-items: center;
   font-size: 25px;
-  font-weight: 750;
-  letter-spacing: -1.2px;
+  font-weight: 600;
+  letter-spacing: -0.75px;
   line-height: 1.15;
 }
-.brand-light { font-weight: 350; }
-.brandmark {
-  flex-shrink: 0;
-  background: var(--blue);
-  color: #ffffff;
-  width: 43px;
-  height: 44px;
-  border-radius: 11px;
-  font-size: 40px;
-  font-weight: 800;
-  position: relative;
-  padding-left: 8px;
-  line-height: 1;
-}
-.brandmark span {
-  font-size: 24px;
-  position: absolute;
-  top: -6px;
-  right: -4px;
-}
+.brandmark { flex-shrink: 0; }
 .toplinks {
   display: flex;
   align-items: center;
@@ -823,10 +804,16 @@ progress::-webkit-progress-value {
   .toplinks { gap: 15px; }
   .toplinks a { font-size: 12px; }
   .brand { font-size: 22px; }
-  .brandmark { width: 37px; height: 39px; font-size: 35px; }
+  .brandmark { width: 36px; height: 36px; }
   .lead { font-size: 14px; }
   th { font-size: 12px; }
   th small { font-size: 7px; }
+}
+@media (min-width: 481px) and (max-width: 560px) {
+  .brand { font-size: 18px; letter-spacing: -0.5px; gap: 8px; }
+  .brandmark { width: 30px; height: 30px; }
+  .toplinks { gap: 10px; white-space: nowrap; }
+  .toplinks a span { margin-left: 2px; }
 }
 @media (max-width: 480px) {
   main { padding: 0 15px; }

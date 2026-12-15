@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#3b82f6"/><text x="15" y="48" font-family="sans-serif" font-size="49" font-weight="bold" fill="#ffffff">c</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <path id="tag" fill-rule="evenodd" d="M5 3h26q2 0 3.5 1.5l6 6a2.1 2.1 0 0 1 0 3l-6 6Q33 21 31 21H5a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4ZM34 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z"/>
+  </defs>
+  <use href="#tag" fill="#4a91ff"/>
+  <use href="#tag" fill="#9adfff" transform="rotate(180 24 24)"/>
+</svg>
