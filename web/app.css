@@ -1490,6 +1490,19 @@ td:first-child { min-width: 0; }
 @media (max-width: 1000px) {
   .comparison-matrix .foreign .regional-price-line { font-size: 12px; }
 }
+@media (min-width: 1001px) {
+  .comparison-matrix .price,
+  .comparison-matrix .offer-price.offer-value,
+  .comparison-matrix .foreign .regional-price-line {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .comparison-matrix .price > .sale-note { font-weight: 400; }
+  .comparison-matrix .regional-price-line .original-price {
+    font-size: 13px;
+    color: #a6b6cc;
+  }
+}
 
 /* Shared offer bands keep each game's best prices level across all storefronts. */
 .comparison-matrix .best-offer { margin-top: calc(1rem + var(--offer-align-offset, 0px)); }

@@ -170,8 +170,10 @@ to reduce its height without shrinking either text line.
 Country codes now follow country names in both normal and sticky titles,
 separated by a middle dot with a space on either side (United States · US).
 Remove the country-code prefix from default and best-offer price rows. Keep the
-converted price at the start and show the original price in the existing muted
-12px country-code styling at the end. Keep the original currency code at the
+converted price at the start and the original price at the end. On desktop,
+use 16px semibold for baseline and converted prices and 13px regular in a
+muted blue-grey for original prices. At widths up to 1000px, retain the
+compact styling with 12px original prices. Keep the original currency code at the
 same right edge across rows. Original amount and code form one unit that can
 wrap together below the converted price when space is limited. Do not change
 comparison arithmetic, sale-note currencies, or CSV values.
