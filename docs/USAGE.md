@@ -707,11 +707,17 @@ with console diagnostics and a fixed warning.
 python -m unittest discover -v
 ```
 
-Frontend rendering regression checks (Node.js):
+Run the complete frontend suite from the repository root with Node.js.
 
 ```powershell
 node --test tests/test_web_render.cjs
 ```
+
+The runner discovers `*.test.cjs` files directly under `tests/frontend/`.
+Each module can also run independently. For example, to check phone cards
+and touch interactions, run `node --test tests/frontend/mobile.test.cjs`.
+Shared DOM utilities, sample data and app setup live in
+[`tests/frontend/helpers/`](../tests/frontend/helpers/).
 
 Repeatable preview lifecycle checks (included in the Python suite):
 

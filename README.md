@@ -324,7 +324,9 @@ Run the Python suite with your virtual environment's interpreter:
 .venv/bin/python -m unittest discover -v
 ```
 
-Frontend checks require Node.js with its built-in test runner:
+Frontend checks use the built-in Node.js test runner. The first command runs
+all [frontend test modules](tests/frontend/). To run a single module, use
+`node --test tests/frontend/sorting.test.cjs`, for example.
 
 ```sh
 node --test tests/test_web_render.cjs
