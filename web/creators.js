@@ -417,6 +417,7 @@
         button.classList.toggle("active", catalogFilter === name);
         button.setAttribute("aria-pressed", String(catalogFilter === name));
       }
+      syncCardFilter($("creators-panel"), catalogFilter);
       $("creators-filter-help").hidden = catalogFilter !== "skipped";
       $("creators-currencies").hidden = !results.size;
       $("creators-currencies").textContent = `Displayed: ${currencyLabel({home: creatorHome, regions: creatorRegions})}`;
@@ -455,7 +456,7 @@
           const product = sortedProducts[index];
           const item = displayItem(results.get(product.app_id), creatorHome, creatorRegions) || {...product, pending: true};
           const showCredits = $("creator-show-credits").checked;
-          const signature = creatorHome + creatorRegions.join(",") + showCredits + showBestOffers + primaryOfferMode + JSON.stringify(item);
+          const signature = creatorHome + creatorRegions.join(",") + showCredits + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
           let cached = group.rowCache.get(product.app_id);
           if (!cached || cached.signature !== signature) {
             const row = comparisonRow(item, creatorHome, false, creatorRegions, removeTitle);
@@ -463,7 +464,7 @@
             const role = kind === "developer" ? "Publisher" : "Developer";
             const names = item[kind === "developer" ? "publishers" : "developers"];
             const credit = Array.isArray(names) && names.length ? names.join(", ") : item.pending ? "Loading…" : "Unavailable";
-            if (showCredits) row.insertBefore(node("td", credit, "catalog-credit-cell"), row.children[1]);
+            if (showCredits) row.insertBefore(node("td", cardLayout?.matches ? `${role}: ${credit}` : credit, "catalog-credit-cell"), row.children[1]);
             else row.children[0].append(node("small", `${role}: ${credit}`, "catalog-credit"));
             if (cached) cached.row.remove();
             cached = {row, signature}; group.rowCache.set(product.app_id, cached);

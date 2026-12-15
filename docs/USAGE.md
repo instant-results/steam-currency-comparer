@@ -137,11 +137,29 @@ matches. The current tab's **Refresh comparisons** also preserves displayed resu
 until its loaded-product update finishes; after a failed update it retries that
 selection. Adding or expanding catalogs continues using their displayed currencies.
 
+## Compare prices on a phone
+
+At widths up to 700px each game has a card. The first price is the baseline.
+The other storefronts show converted prices with original amounts underneath.
+The conclusion compares the baseline against the cheapest selected alternative,
+including alternatives outside the current view.
+
+Swipe across the cards or use the arrow buttons to see more storefronts.
+The baseline stays visible and all games scroll together. Tap the chevron
+beside a title for details, including regular prices and credits. To compare
+purchase options, enable Steam’s best offers under **Display options** and
+expand a card to see available purchase links and secondary prices.
+
+Choose a filter from **All games**. Tap **Name**, **Price**, **Difference**
+or **%** to sort by title, baseline price, signed difference or percentage.
+Repeated taps cycle through ascending, descending and original order.
+
 ## Remove titles from a comparison
 
 Hover over a game's thumbnail to reveal the circular × overlapping its top-right
 corner. Keyboard focus within the thumbnail reveals it too; on touch devices, hold the thumbnail for half a second, release, then tap ×.
-Scrolling or tapping elsewhere hides it. Ordinary taps still open Steam. A hint
+On phones, expanding the card also reveals × until you collapse it. Outside
+expanded cards, scrolling or tapping elsewhere hides ×. Ordinary taps open Steam. A hint
 appears until the first successful hold in the browser tab. The button removes the entire title, including its default and best
 offers, from the current comparison. Rows, counts, catalog statistics and CSV
 update immediately. This differs from search and display filters: removed titles
@@ -444,8 +462,8 @@ prices align in fixed-width slots and scroll together; game/title, baseline and
 DIFFERENCE stay pinned. Per-currency statistics are a separate overview, expandable
 when more than four alternatives are selected; expansion survives display changes
 and reload. Dividers mark the pinned baseline and DIFFERENCE boundaries.
-Narrow screens place identity above the price row, keeping the baseline and
-DIFFERENCE at its edges. Catalog tables use synchronized horizontal scrolling.
+Medium screens place identity above the price row. Phone cards show the
+comparison below the prices. Catalog tables use synchronized horizontal scrolling.
 The arrow is shallow, has a flat top and no visible border, and fades most strongly
 at its top center; its white label remains accessible to keyboard and screen-reader
 users. The introduction keeps the free-product note, progress status, and statistics
@@ -869,7 +887,7 @@ screens. It filters loaded titles without fetching more data; clear it to restor
 matching results under the current filters and sorting. Name sorting remains a
 separate button above search.
 
-Foreign final prices use 16px text. Column headings identify Game name and
+Desktop final prices use 16px text. Phone cards use 14px or 15px text. Column headings identify Game name and
 the baseline storefront. Difference offers independent absolute and percentage sort buttons;
 repeated clicks cycle lowest to highest (A–Z), highest to lowest (Z–A), then
 original loading order. Switching to another column starts ascending. Missing
@@ -984,7 +1002,7 @@ changing wishlist retrieval or adding Steam-compatible loading orders.
 ### Product credits
 
 Your wishlist shows both **Developer:** and **Publisher:** beneath each game's
-artwork/title, using the same small, muted text as the catalog tabs. Role labels
+artwork/title. On phones, expand the card to see both credits. Role labels
 and names share a fluid grid, so both name lists align and wrapped names stay in
 their own column. See [text and localization decisions](TEXT_AND_LOCALIZATION.md)
 for wording and future translation guidance. All reported
@@ -1013,7 +1031,8 @@ selected purchase option. Each request has one country context. The existing
 selection limit is now one to 36 alternatives, using one representative country
 for each of the 37 supported live currencies.
 
-The checkbox sits directly above the comparison table in each tab. Wishlist
+On phones, open **Display options** to find the checkbox. On wider screens,
+the checkbox sits directly above the comparison table in each tab. Wishlist
 groups it with Show unavailable products in a wrapping row above the game
 filters. Catalog display checkboxes also appear above their filters. The blue
 circular i button after its label opens an explanation without

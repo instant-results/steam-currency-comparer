@@ -27,7 +27,12 @@ EUR uses the EU flag as a currency cue; Germany remains its price source and
 visible country label. Other flags identify the representative country.
 Currency/country text remains available independently of the decorative flags.
 
-Game/title and baseline stay pinned on the left, and DIFFERENCE stays pinned on
+On phones up to 700px wide, each game card keeps its baseline in view beside
+up to two alternatives. The original amount appears below the converted price.
+Swipe or use the arrows to move all cards through the same ordered storefronts.
+The comparison below each card considers every selected alternative.
+
+On wider screens, game/title and baseline stay pinned on the left, and DIFFERENCE stays pinned on
 the right. The comparison uses the workspace's full width. Desktop identity
 columns normally adapt between 300px and 480px, growing further when needed to
 fill unused space if all selected storefronts fit. Narrow screens keep identity
@@ -57,7 +62,7 @@ Catalog currency headings and all catalog tables synchronize their horizontal
 position. Filters, sorts,
 per-tab completed/pending snapshots and CSV keep their existing behavior.
 
-At narrow widths the pinned game/title occupies a full-width row above prices;
+From 701px to 1000px the pinned game/title occupies a full-width row above prices;
 baseline and DIFFERENCE remain at the left/right edges of the price row. Optional
 catalog credits occupy another identity row. This leaves space for regional prices
 without compressing text or widening the page. Desktop optional credit columns
@@ -73,7 +78,7 @@ best offers use the existing rules. More countries do not change that arithmetic
 With one or two comparison currencies, the desktop regional area keeps a 510px
 minimum. A single currency uses a centered 255px content slot; two use 255px each.
 With three or more, each slot is 170px. Labels, prices and both offer sets share
-these positions. The existing narrow layout uses 125px regional slots.
+these positions. The 701px to 1000px layout uses 125px regional slots.
 
 ## Registry
 

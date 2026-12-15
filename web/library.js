@@ -73,7 +73,7 @@
     const allIds = new Set(items.map(item => item.app_id));
     for (const id of rows.keys()) if (!allIds.has(id)) rows.delete(id);
     visible.forEach((item, index) => {
-      const signature = home + showBestOffers + primaryOfferMode + JSON.stringify(item);
+      const signature = home + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
       let cached = rows.get(item.app_id);
       if (!cached || cached.signature !== signature) {
         cached?.row.remove(); cached = {signature, row:comparisonRow(item, home, true, regions)}; rows.set(item.app_id, cached);
@@ -88,6 +88,7 @@
     const hiddenCount = showUnavailable ? 0 : items.filter(unavailable).length;
     $("row-count").textContent = `${visible.length} of ${items.length} games${hiddenCount ? ` · ${hiddenCount} unavailable hidden` : ""}`;
     updateSortIndicators(buttons(".library-sort"), sort, direction);
+    syncCardFilter($("panel"), filter);
     buttons(".library-filter").forEach(button => { button.classList.toggle("active", button.dataset.filter === filter); button.setAttribute("aria-pressed", String(button.dataset.filter === filter)); });
     refreshControls();
   }

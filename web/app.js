@@ -328,9 +328,10 @@ function regionalHeadings(regions) {
     label.append(node("small", `${storefronts[region].name} · ${region.toUpperCase()}`)); return label;
   });
 }
+const cardLayout = window.matchMedia?.("(max-width: 700px)");
 const offerAlignmentFrames = new WeakMap(), offerAlignmentObservers = new WeakMap();
 function alignBestOffers(table) {
-  if (!showBestOffers || !table.getBoundingClientRect().width) return;
+  if (cardLayout?.matches || !showBestOffers || !table.getBoundingClientRect().width) return;
   // Align the primary bands first; their wrapping establishes the secondary start.
   for (const row of table.querySelectorAll("tbody tr")) {
     if (!row.classList.contains?.("paired-offers")) continue;
@@ -388,13 +389,44 @@ function setComparisonLayout(table, regions, credits = false) {
   table.parentElement?.refreshScrollControls?.();
   scheduleOfferAlignment(table);
 }
+function cardNavigation(wrap, shell) {
+  const bar = node("div", undefined, "card-navigation");
+  const range = node("span");
+  range.setAttribute("aria-live", "polite");
+  function arrow(text, label, step) {
+    const button = node("button", text);
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", () => {
+      const width = wrap.clientWidth / 3;
+      wrap.scrollLeft = (Math.round(wrap.scrollLeft / width) + step) * width;
+    });
+    return button;
+  }
+  const previous = arrow("←", "Previous storefront", -1);
+  const next = arrow("→", "Next storefront", 1);
+  bar.append(previous, range, next);
+  shell.append(bar);
+  return overflow => {
+    bar.hidden = !wrap.clientWidth || overflow < 2;
+    if (bar.hidden) return;
+    const count = Number(wrap.querySelector("table").style.getPropertyValue("--region-count"));
+    const first = Math.max(1, Math.min(count - 1, 1 + Math.round(wrap.scrollLeft * 3 / wrap.clientWidth)));
+    const text = `Alternatives ${first}–${first + 1} of ${count}`;
+    if (range.textContent !== text) range.textContent = text;
+    previous.disabled = wrap.scrollLeft < 1;
+    next.disabled = wrap.scrollLeft >= overflow - 1;
+  };
+}
+
 function bindComparisonScroll(prefix, wrap) {
   const rail = $(prefix + "-scrollbar"), extent = $(prefix + "-scrollbar-extent");
   let synchronizedLeft, stickyTitles, headingSignature;
+  const navigation = cardLayout && cardNavigation(wrap, rail.parentElement);
   const refreshStickyTitles = () => {
     // The original headings stay in the table for layout and accessibility.
     // Show a visual copy beneath the sticky scrollbar only after reaching it.
-    if (typeof wrap.getBoundingClientRect !== "function") return;
+    if (cardLayout?.matches || typeof wrap.getBoundingClientRect !== "function") return;
     const table = wrap.querySelector("table"), source = table.querySelector(".storefront-label-cell .storefront-headings");
     const area = wrap.closest(".comparison-area"), shell = rail.parentElement;
     if (!source || !area) return;
@@ -430,6 +462,11 @@ function bindComparisonScroll(prefix, wrap) {
   const refresh = () => {
     const overflow = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
     if (!Number.isFinite(overflow)) return;
+    if (cardLayout?.matches) {
+      rail.parentElement.hidden = false;
+      navigation(overflow);
+      return;
+    }
     rail.hidden = overflow < 1;
     rail.parentElement.hidden = false;
     rail.parentElement.classList.toggle("without-scrollbar", overflow < 1);
@@ -443,6 +480,7 @@ function bindComparisonScroll(prefix, wrap) {
     refreshStickyTitles();
   };
   rail.addEventListener("scroll", () => {
+    if (cardLayout?.matches) return;
     // A delayed event from a programmatic update must not rewind a newer drag.
     if (synchronizedLeft !== undefined && Math.abs(rail.scrollLeft - synchronizedLeft) < .5) return;
     synchronizedLeft = undefined;
@@ -521,7 +559,7 @@ function saleNote(price, currency) {
       ? "Calculated by this app from the regular and current prices, rounded down to a whole percentage point."
       : "Discount percentage provided by Steam.";
     note.append(badge, node("s", `${money(price.base_amount)} ${currency}`));
-  } else { note.append(node("small", "Base price · no sale")); }
+  } else { note.append(node("small", "Base price · no sale", "regular-price-note")); }
   return note;
 }
 function hasDifferentDiscounts(comparison) {
@@ -615,7 +653,13 @@ async function pollWishlistCurrencies() {
     } else { notice("Connection interrupted. Reconnecting to the currency update; displayed results remain available…", true); timer = setTimeout(pollWishlistCurrencies, 4000); }
   }
 }
-function notice(text, error = false) { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("error", error); }
+function notice(text, error = false, example = false) {
+  const element = $("notice");
+  element.textContent = text;
+  element.hidden = !text;
+  element.classList.toggle("error", error);
+  element.classList.toggle("example-notice", example);
+}
 function setBusy(value) {
   if (!value) {
     const refresh = displayedWishlist?.data.state === "complete" && !wishlistExpired;
@@ -772,7 +816,9 @@ function appendBestOffers(tr, item, home, regions) {
     if (comparison) {
       const cheapest = comparison.alternatives.reduce((a, b) => a.amount_in_home <= b.amount_in_home ? a : b);
       const amount = comparison.home_price.amount - cheapest.amount_in_home;
-      block.append(node("span", `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount))} ${currency}`, "offer-value"),
+      const signedAmount = `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount))} ${currency}`;
+      if (cardLayout?.matches) block.append(cardConclusion(comparison, home, cheapest, signedAmount));
+      else block.append(node("span", signedAmount, "offer-value"),
         node("small", percentageLabel(percentageDifference(comparison))),
         node("small", `${cheapestAlternativeLabel} ${storefronts[cheapest.region].name}`, "offer-name"));
     } else block.append(node("small", "Not all storefront offers could be compared", "offer-value offer-unavailable"));
@@ -824,6 +870,50 @@ const touchRemoval = (() => {
     }
   }};
 })();
+// Cards reuse the table's price nodes, purchase links and single scroll surface.
+function preparePriceCard(row, item, home, regions) {
+  const [title, baselineCell, alternatives] = row.children;
+  const toggle = node("button", undefined, "card-details");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-label", `Details for ${item.name || item.app_id}`);
+  toggle.addEventListener("click", () => {
+    toggle.setAttribute("aria-expanded", String(row.classList.toggle("expanded")));
+  });
+  title.prepend(toggle);
+  if (title.querySelector(".wishlist-credits") && item.developers?.length) {
+    title.querySelector(".game-title").append(node("small", item.developers.join(", "), "card-developer"));
+  }
+  const primary = baselineCell.querySelector(".primary-offer");
+  if (primary) title.append(node("small", primary.querySelector(".offer-label").textContent, "card-basis"));
+  if (!item.comparison && !primary) {
+    row.classList.add("uncompared-card");
+    return;
+  }
+  const label = region => node("span", storefronts[region].name, "card-storefront");
+  (primary || baselineCell).prepend(label(home));
+  const currency = () => node("small", storefronts[home].currency, "card-currency");
+  if (primary) {
+    for (const price of baselineCell.querySelectorAll(".offer-price")) price.after(currency());
+  } else baselineCell.querySelector(".sale-note").before(currency());
+  const prices = alternatives.firstElementChild.children;
+  regions.forEach((region, index) => prices[index].prepend(label(region)));
+}
+
+function cardConclusion(comparison, home, cheapest, amount) {
+  const caption = node("span", undefined, "card-conclusion");
+  const percent = percentageDifference(comparison);
+  let change = "";
+  if (percent != null) {
+    const magnitude = percentageLabel(percent).replace(/^[+−]/, "");
+    change = magnitude === "0.0%" ? "<0.1% " : magnitude + " ";
+  }
+  const relation = comparison.home_price.amount === cheapest.amount_in_home ? "Same price"
+    : change + (comparison.is_fair ? "cheaper" : "pricier");
+  caption.append(node("strong", amount), node("span", `${relation} in ${storefronts[home].name} vs ${cheapest.region.toUpperCase()}`));
+  return caption;
+}
+
 function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRegions = null, onRemove = null) {
   const regions = selectedRegions?.length ? selectedRegions : item.comparison?.alternatives.map(p => p.region)
     || Object.keys(item.best_offers || {}).filter(region => region !== resultHome);
@@ -891,13 +981,23 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       alternatives.append(price);
     }
     td.append(alternatives); tr.append(td);
-    const delta = diff(item), difference = node("td", `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta))} ${unit()}`, "difference" + (c.is_fair ? " fair" : "")); const percentage = node("span", percentageLabel(percentageDifference(c)), "difference-percent");
-    percentage.title = percentageDifference(c) == null ? "Cannot calculate a percentage against a zero reference price." : `Compared with the cheapest selected foreign price, converted to ${baseline().currency}.`;
-    difference.append(percentage); difference.append(node("small", c.is_fair ? "Cheaper / equal" : `Pricier in ${baseline().name}`)); tr.append(difference);
+    const delta = diff(item);
+    const signedAmount = `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta))} ${unit()}`;
+    const difference = node("td", undefined, "difference" + (c.is_fair ? " fair" : ""));
     const cheapest = c.alternatives.reduce((best, value) => value.amount_in_home < best.amount_in_home ? value : best);
+    if (cardLayout?.matches) {
+      difference.append(cardConclusion(c, resultHome, cheapest, signedAmount));
+    } else {
+      difference.textContent = signedAmount;
+      const percent = percentageDifference(c);
+      const percentage = node("span", percentageLabel(percent), "difference-percent");
+      percentage.title = percent == null ? "Cannot calculate a percentage against a zero reference price." : `Compared with the cheapest selected foreign price, converted to ${baseline().currency}.`;
+      difference.append(percentage, node("small", c.is_fair ? "Cheaper / equal" : `Pricier in ${baseline().name}`));
+    }
     const cheapestCaption = node("small", cheapestAlternativeLabel, "cheapest-storefront");
     cheapestCaption.append(node("span", `${cheapest.currency} · ${storefronts[cheapest.region]?.name || cheapest.region.toUpperCase()}`, "cheapest-storefront-name"));
     difference.append(cheapestCaption);
+    tr.append(difference);
   } else {
     tr.append(node("td", item.pending ? "Waiting for regional prices…" : item.skipped?.reason || "Could not compare this game.", "skip-reason"));
     const foreign = node("td"), placeholders = node("div", undefined, "foreign");
@@ -905,6 +1005,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     foreign.append(placeholders); tr.append(foreign, node("td", item.pending ? "Waiting…" : "Not compared", "skip-reason"));
   }
   appendBestOffers(tr, item, resultHome, regions);
+  if (cardLayout?.matches) preparePriceCard(tr, item, resultHome, regions);
   for (const [index, name] of [[0,"pinned-game"],[1,"pinned-home"],[2,"scrolling-storefronts"],[3,"pinned-difference"]]) tr.children[index].className = `${tr.children[index].className || ""} ${name}`.trim();
   return tr;
 }
@@ -916,6 +1017,7 @@ function render() {
   setComparisonLayout($("wishlist-table"), regions);
   $("wishlist-storefront-headings").replaceChildren(...regionalHeadings(regions));
   $("export-csv").disabled = !items.length;
+  syncCardFilter($("wishlist-panel"), filter);
   $("filter-help").hidden = filter !== "skipped";
   const viewItems = items.map(item => displayItem(item, resultHome, regions));
   const comparable = viewItems.filter(item => item.comparison);
@@ -938,7 +1040,7 @@ function render() {
   for (const id of rowCache.keys()) if (!currentIds.has(id)) rowCache.delete(id);
   let position = 0;
   for (const item of visible) {
-    const signature = resultHome + regions.join(",") + showBestOffers + primaryOfferMode + JSON.stringify(item);
+    const signature = resultHome + regions.join(",") + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
     let cached = rowCache.get(item.app_id);
     if (!cached || cached.signature !== signature) {
     const tr = comparisonRow(item, resultHome, true, regions, removeWishlistTitle);
@@ -1026,7 +1128,7 @@ async function poll() {
       $("wishlist-currencies").hidden = false; saveWishlist();
     }
     status(data.state.toUpperCase(), !complete); if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; } $("progress-label").textContent = data.message; $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
-    if(data.error) notice(data.error, true); else if(data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games."); else if(data.warnings.length) notice(data.warnings.join(" ")); else if(data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt."); else if(demoMode && complete) notice("Example comparison: showing live Steam prices and official NBP exchange rates for a curated sample of games. Run your own wishlist for personal data."); else notice("");
+    if(data.error) notice(data.error, true); else if(data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games."); else if(data.warnings.length) notice(data.warnings.join(" ")); else if(data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt."); else if(demoMode && complete) notice("Example comparison: showing live Steam prices and official NBP exchange rates for a curated sample of games. Run your own wishlist for personal data.", false, true); else notice("");
     if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = setTimeout(poll, 1200);
   } catch(error) { if(error.status === 404) { saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return; } status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000); }
 }
@@ -1224,13 +1326,53 @@ function syncOfferControls() {
     for (const mode of ["game", "best"]) $(control.id + "-" + mode).checked = primaryOfferMode === mode;
   }
 }
+function syncCardFilter(panel, value) {
+  const picker = panel.querySelector(".card-filter");
+  if (picker) picker.value = value;
+}
+function renderComparisonTabs() {
+  render(); window.creatorPane?.render(); window.libraryPane?.render();
+}
+// Keep the full input labels, with shorter examples where the desktop hints clip.
+if (cardLayout) {
+  const hints = [["identifier", "e.g. Portal 2 or 620"], ["developer-query", "e.g. ConcernedApe"], ["publisher-query", "e.g. Devolver Digital"]]
+    .map(([id, compact]) => ({field: $(id), compact, original: $(id).placeholder}));
+  function updateHints() {
+    for (const {field, compact, original} of hints) field.placeholder = cardLayout.matches ? compact : original;
+  }
+  updateHints();
+  cardLayout.addEventListener("change", () => {
+    closeOfferHelp(false);
+    updateHints();
+    renderComparisonTabs();
+  });
+}
+for (const options of document.querySelectorAll(".display-options")) {
+  const button = node("button", "Display options", "card-options");
+  button.type = "button";
+  button.setAttribute("aria-expanded", "false");
+  button.addEventListener("click", () => {
+    closeOfferHelp(false);
+    button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+  });
+  const filters = options.parentElement.querySelector(".filters");
+  const picker = node("select", undefined, "card-filter");
+  picker.setAttribute("aria-label", filters.getAttribute("aria-label"));
+  for (const filterButton of filters.querySelectorAll("button")) {
+    const option = node("option", filterButton.textContent);
+    option.value = filterButton.dataset.filter;
+    picker.append(option);
+  }
+  picker.addEventListener("change", () => filters.querySelector(`[data-filter="${picker.value}"]`).click());
+  options.before(picker, button);
+}
 function changeOfferDisplay() {
   syncOfferControls();
   try {
     sessionStorage.setItem("polisher-best-offers", String(showBestOffers));
     sessionStorage.setItem("polisher-primary-offer", primaryOfferMode);
   } catch (_) {}
-  render(); window.creatorPane?.render(); window.libraryPane?.render();
+  renderComparisonTabs();
 }
 for (const control of bestOfferControls) {
   const button = $(control.id + "-info"), popup = $(control.id.replace("show-best-offers", "best-offers-help"));

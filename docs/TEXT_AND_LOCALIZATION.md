@@ -134,16 +134,22 @@ On desktop, keep the regional area at least 510px wide. One selected currency
 uses a centered 255px content slot, matching each slot in the two-currency view;
 two currencies fill that area equally. Three or more use 170px slots. Apply the
 same alignment to normal/sticky labels and both offer sets, including missing
-observations. At viewport widths up to 1000px, use the existing stacked identity
-layout and 125px regional slots so pinned columns leave regional content visible.
+observations. Between 701px and 1000px, stack identity above the price row
+and use 125px regional slots.
 
-Keep the existing column order and typography. Pin game/title and baseline on the
+At 700px and below, render each result as a card. Keep the title, baseline and
+comparison visible during horizontal scrolling. Show one or two alternatives
+at a time and label each price with its storefront. Put the original amount
+under the converted price. Allow labels to wrap in expanded cards. Keep sale
+badges visible and move regular-price notes into the expanded view.
+
+Above 700px, keep the existing column order. Pin game/title and baseline on the
 left and DIFFERENCE on the right; regional headings and both offer sets use the
 same ordered slots. On narrow screens put identity above the price row, keeping
 baseline and DIFFERENCE at its edges. Missing observations occupy their regional
 slot rather than shifting other prices. The overall difference identifies the
-cheapest selected storefront. Put **Cheapest:** on its own line, with the currency
-and country beneath; allow natural wrapping on narrow screens. Large catalog
+cheapest selected alternative. Put **Cheapest alternative storefront** above
+the currency and country and allow natural wrapping. Large catalog
 metrics use **Regional statistics**.
 Keep difference values and their captions 18px from the right cell edge on
 desktop and 14px on narrow screens. This adds 6px of breathing room at the
