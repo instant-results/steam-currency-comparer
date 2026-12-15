@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const {test} = require("node:test");
+const pageHtml = fs.readFileSync("web/index.html", "utf8");
 
 // Minimal DOM contract for rendering tests; no browser or network required.
 class Element {
@@ -367,7 +368,6 @@ function savedCatalogPair(kind) {
 function filteredCatalogFixture(kind) {
   const saved = savedCatalogPair(kind);
   saved.catalogs[0].total = 25;
-  saved.catalogs[0].total = 25;
   const fair = game("1", "Zebra"), expensive = game("2", "Pricier title"), discounts = game("4", "Alpha");
   expensive.comparison.home_price.amount = 30; expensive.comparison.is_fair = false;
   fair.comparison.home_price.discount_percent = 0; fair.comparison.alternatives[0].discount_percent = 0;
@@ -609,18 +609,17 @@ test("historical catalog orphans cannot remove overlapping titles from a newly a
   assert.deepEqual(replay.body, {catalog_ids:["studio"],app_ids:[]});
 });
 
-test("comparison sections use descriptive labels without step numbers", () => {
-  const html = fs.readFileSync("web/index.html", "utf8");
-  assert.doesNotMatch(html, />0[123] \/ /);
-  assert.match(html, /<section class="setup" aria-labelledby="currency-selection-summary">/);
-  assert.match(html, /<h2 id="currency-selection-summary">/);
+test("currency setup is labelled by its own heading and comparison steps are unnumbered", () => {
+  assert.doesNotMatch(pageHtml, />\s*0[123]\s*\/\s/);
+  const section = pageHtml.match(/<section\b[^>]*\saria-labelledby=["']currency-selection-summary["'][^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(section, "Expected a section labelled by the currency summary");
+  assert.match(section[1], /<h2\b[^>]*\sid=["']currency-selection-summary["'][^>]*>/);
 });
 
 test("both catalog workflows show discovery ahead of shared currencies and retain independent queries", async () => {
-  const html = fs.readFileSync("web/index.html", "utf8");
-  const currencies = html.indexOf('id="currency-selection-summary"');
+  const currencies = pageHtml.indexOf('id="currency-selection-summary"');
   for (const kind of ["developer", "publisher"]) {
-    const discovery = html.indexOf(`id="${kind}-discovery"`);
+    const discovery = pageHtml.indexOf(`id="${kind}-discovery"`);
     assert.ok(discovery >= 0 && discovery < currencies, `${kind} discovery precedes currency selection`);
   }
   const ctx = creatorSetup();
@@ -983,7 +982,7 @@ test("a fresh page automatically compares the example once using current selecti
   assert.equal(ctx.get("results-title").textContent, "Example price comparison");
   assert.match(ctx.get("profile-attribution").textContent, /Curated example wishlist/);
   assert.equal(ctx.run("comparisonCoordinator.busy"), false);
-  assert.doesNotMatch(fs.readFileSync("web/index.html", "utf8"), /id="demo"|Try an example comparison|or run an example/);
+  assert.doesNotMatch(pageHtml, /id="demo"|Try an example comparison|or run an example/);
 });
 
 test("restored personal and example jobs take priority over automatic loading", async () => {
@@ -1028,7 +1027,7 @@ test("typing a profile dismisses a queued example even if the input is later cle
 });
 
 test("a user comparison submitted before startup finishes cannot be replaced by the example", async () => {
-  assert.match(fs.readFileSync("web/index.html", "utf8"), /<script\b[^>]*\ssrc=["']\/games\.js["']/);
+  assert.match(pageHtml, /<script\b[^>]*\ssrc=["']\/games\.js["']/);
   const ctx = creatorSetup();
   ctx.run(fs.readFileSync("web/games.js", "utf8"));
   const profile = "76561198000000000";
@@ -1097,13 +1096,6 @@ test("completed wishlist status accompanies the checked count and restores progr
   ctx.run('status("COMPLETE")');
   assert.equal(ctx.get("count-completion").hidden, false);
   assert.equal(ctx.get("progress-area").hidden, true);
-});
-
-test("restored completed results retain inline completion without restarting a job", async () => {
-  const ctx = restoredWishlist("example", true); await settle();
-  assert.equal(ctx.get("count-completion").hidden, false);
-  assert.equal(ctx.get("progress-area").hidden, true);
-  assert.equal(ctx.calls.length, 0);
 });
 
 test("failed example startup releases controls and requires an explicit retry", async () => {
@@ -1756,7 +1748,7 @@ test("explicit sorting and discovery-order restore reuse rows", () => {
   assert.equal(get("rows").children[0], row);
 });
 
-test("search and unavailable-only filters work together", () => {
+test("the Uncompared filter respects search and the visibility of unavailable games", () => {
   const {get,run} = setup();
   run(`items = ${JSON.stringify([game("1","Zebra"),skipped("missing","app_unavailable"),skipped("error","invalid_response")])}; filter = "skipped"; render();`);
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["error"]);
@@ -1935,19 +1927,17 @@ test("percentage sorting differs from absolute sorting and keeps undefined perce
 });
 
 
-test("baseline selection excludes itself without blocking additional alternatives", () => {
-  const inputs = ["pl","us","de","no","gb"].map(value => { const el = new Element("input"); el.value = value; const label = new Element("label"); el.closest = () => label; return el; });
-  const homes = ["pl","us","de","no","gb"].map(value => { const el = new Element("input"); el.value = value; el.checked = value === "pl"; return el; });
-  inputs[1].checked = inputs[2].checked = true;
-  const {get,run} = setup({'[name="region"]':inputs,'[name="home"]':homes});
-  assert.equal(inputs[0].closest().hidden, true);
-  assert.equal(inputs[3].disabled, false);
-  inputs[2].checked = false; run('updateSelections({target:{name:"region"}})');
-  assert.equal(inputs[3].disabled, false);
-  homes[0].checked = false; homes[1].checked = true; run("updateSelections()");
-  assert.equal(inputs[1].checked, false);
-  assert.equal(inputs[1].closest().hidden, true);
-  assert.equal(get("compare-legend").textContent, "Compare USD with");
+test("switching the baseline hides it from alternatives and updates the comparison legend", () => {
+  const ui = selectionSetup();
+  const region = code => ui.inputs.find(input => input.value === code);
+  assert.equal(region("pl").closest().hidden, true);
+  assert.equal(region("no").disabled, false);
+  ui.chooseRegion("de", false);
+  assert.equal(region("no").disabled, false);
+  ui.chooseHome("us");
+  assert.equal(region("us").checked, false);
+  assert.equal(region("us").closest().hidden, true);
+  assert.equal(ui.get("compare-legend").textContent, "Compare USD with");
 });
 
 test("GBP results and CSV keep their baseline while form selection changes", () => {
@@ -2113,7 +2103,7 @@ test("saved catalog prices without credits refresh once and retain loaded produc
 
 for (const kind of ["developer", "publisher"]) test(`${kind} CSV always includes both credits and only its own checked catalog data`, async () => {
   const ctx = creatorSetup({}, kind);
-  assert.match(fs.readFileSync("web/index.html", "utf8"), new RegExp(`id="${kind}s-export"[^>]*disabled`));
+  assert.match(pageHtml, new RegExp(`id="${kind}s-export"[^>]*disabled`));
   ctx.get("creators-tab").listeners.click(); await settle();
   assert.equal(ctx.get("creators-export").disabled, false);
   ctx.run('downloadCsv = (contents, filename) => {window.exportContents = contents; window.exportFilename = filename;}');
@@ -2150,7 +2140,7 @@ test("catalog CSV keeps saved baseline, escaped credits, and uncompared rows", a
   assert.equal(csv.trim().split("\r\n").length, 4);
 });
 
-test("all tabs and owner settings have identical CSV headers, including empty exports", async () => {
+test("wishlist and catalog CSV headers stay consistent across attribution settings and empty wishlists", async () => {
   const wishlist = setup();
   wishlist.run(`items = ${JSON.stringify([game("1", "Wishlist game")])}; currentProfile = "PRIVATE_PROFILE"; job = {token:"PRIVATE_TOKEN"};`);
   const plain = parseCsv(wishlist.run("buildCsv(false)"));
@@ -2640,7 +2630,7 @@ const switchedWishlist = (state = "complete", extra = {}) => wishlistSnapshot(st
   home:"gb", regions:["us"], items:[game("1", "Updated game")], rates:[{currency:"GBP",rate_to_pln:5,cache_status:"cache"}], ...extra});
 
 test("wishlist refresh is reserved for successful comparisons, including restored results", async () => {
-  assert.match(fs.readFileSync("web/index.html", "utf8"), /<button\b[^>]*\sid=["']retry["']/);
+  assert.match(pageHtml, /<button\b[^>]*\sid=["']retry["']/);
   for (const state of ["complete", "partial", "failed", "cancelled"]) {
     const ctx = await loadedWishlist(wishlistSnapshot(state));
     const label = state === "complete" ? "Refresh prices ↻" : "Retry comparison ↻";
@@ -2786,9 +2776,11 @@ function restoredWishlist(identifier = "example", expired = false, extra = {}) {
   return creatorSetup({"polisher-job":JSON.stringify(saved)});
 }
 
-test("restoring a completed comparison collapses setup without starting work or losing its snapshot", async () => {
+test("restoring a completed example shows completion and preserves its snapshot when reopening setup", async () => {
   const ctx = restoredWishlist("example", true); await settle();
   assert.equal(ctx.run("comparisonCoordinator.active"), false);
+  assert.equal(ctx.get("count-completion").hidden, false);
+  assert.equal(ctx.get("progress-area").hidden, true);
   assert.equal(ctx.get("currency-panel-body").hidden, true);
   assert.equal(ctx.get("currency-panel-toggle").attributes["aria-expanded"], "false");
   assert.equal(ctx.calls.length, 0);
