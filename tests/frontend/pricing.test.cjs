@@ -118,10 +118,10 @@ test("offer help preserves above-trigger placement during offscreen layout and v
   assert.equal(popup.hidden,false);
 });
 
-test("sale labels distinguish discounted, regular, and unknown prices", () => {
+test("regular prices omit the sale note while discounts and missing details stay visible", () => {
   const {run} = setup();
   assert.equal(run('saleNote({base_amount:10,discount_percent:50}, "USD").children[0].textContent'), "−50%");
-  assert.equal(run('saleNote({base_amount:10,discount_percent:0}, "USD").children[0].textContent'), "Base price · no sale");
+  assert.equal(run('saleNote({amount:10,base_amount:10,discount_percent:0}, "USD").children.length'), 0);
   assert.equal(run('saleNote({}, "USD").children[0].textContent'), "Sale details unavailable");
 });
 
