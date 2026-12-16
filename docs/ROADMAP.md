@@ -90,6 +90,22 @@ request pacing, cache freshness, cancellation and result provenance. The
 [existing measurement](STEAM_PRICE_PERFORMANCE.md) explains the baseline and its
 limits; it does not guarantee the same performance for every list or storefront.
 
+## Deferred browser testing with Playwright
+
+Revisit browser regression testing before a public beta. Keep the existing
+Node.js frontend suite independently runnable and Playwright development-only.
+
+- Start with Chromium, an isolated local server and synthetic API responses.
+  Load the real HTML, CSS and JavaScript without contacting Steam or NBP.
+- Cover profile submission, game search, currency changes, catalog navigation,
+  sorting, filtering, cancellation and recovery after a failed comparison.
+- Check desktop column alignment and scrolling, then phone card expansion,
+  touch navigation and resizing across the mobile breakpoint.
+
+Once these checks are stable, consider Firefox, WebKit and GitHub Actions.
+For public deployments, evaluate staging tests and lightweight production
+checks separately. Continue manual reviews for clarity and ease of use.
+
 ## Deferred stage: the user's owned library
 
 The prototype is hidden and disabled during normal use. Successful authenticated
