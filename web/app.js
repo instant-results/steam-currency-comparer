@@ -559,7 +559,7 @@ function saleNote(price, currency) {
       ? "Calculated by this app from the regular and current prices, rounded down to a whole percentage point."
       : "Discount percentage provided by Steam.";
     note.append(badge, node("s", `${money(price.base_amount)} ${currency}`));
-  } else { note.append(node("small", "Base price · no sale", "regular-price-note")); }
+  }
   return note;
 }
 function hasDifferentDiscounts(comparison) {

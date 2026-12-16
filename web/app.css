@@ -960,6 +960,7 @@ td:first-child { min-width: 0; }
   white-space: normal;
   color: var(--muted);
 }
+.sale-note:empty { display: none; }
 .sale-note small { font-size: 12px; }
 .sale-badge {
   background: var(--green-subtle);
@@ -1796,9 +1797,8 @@ td:first-child { min-width: 0; }
     display: grid; place-items: center; float: right; width: 44px; height: 44px;
     margin: -3px -6px -3px 0; border: 0; color: var(--blue-light); background: transparent;
   }
-  .comparison-matrix tbody tr:not(.expanded) :is(.wishlist-credits, .best-offer, .regular-price-note, .sale-note s),
-  .comparison-matrix tbody tr:not(.expanded) .primary-offer .offer-name,
-  .comparison-matrix tbody tr:not(.expanded) .sale-note:has(.regular-price-note) { display: none; }
+  .comparison-matrix tbody tr:not(.expanded) :is(.wishlist-credits, .best-offer, .sale-note s),
+  .comparison-matrix tbody tr:not(.expanded) .primary-offer .offer-name { display: none; }
   .card-developer {
     display: block; color: var(--muted); font-weight: 400; font-size: 12px;
     white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-top: 2px;
