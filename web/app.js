@@ -1061,6 +1061,7 @@ function render() {
   if(!visible.length && (items.length || running)) { $("empty").querySelector("h3").textContent = items.length ? "No games match these filters." : demoMode ? "Checking the example wishlist…" : "Checking your wishlist…"; $("empty").querySelector("p").textContent = items.length ? "Try another filter or game name." : "Results appear as each game is checked. Steam requests are paced to respect its limits."; }
   $("row-count").textContent = `${visible.length} of ${items.length} games${hiddenCount ? ` · ${hiddenCount} unavailable hidden` : ""}${demoMode ? manualGames ? " · example + added games" : " · curated example" : ""}`;
   updateSortIndicators(document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)'), sort, direction);
+  window.gameAdditions?.refreshMatches();
   saveWishlist();
 }
 function formatRateTime(isoString) {

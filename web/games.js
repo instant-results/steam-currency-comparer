@@ -27,7 +27,44 @@
   function save() {
     try { sessionStorage.setItem(storageKey, JSON.stringify({queued: [...queued], batch, paused})); } catch (_) {}
   }
+  const matchLabels = {
+    add: "+ Add", queued: "Queued", adding: "", added: "✓ Added", retry: "↻ Retry", retryAll: "Retry all"
+  };
+  const matchDescriptions = {
+    add: game => `Add ${game}`,
+    queued: game => `Queued for comparison: ${game}`,
+    adding: game => `Adding ${game}`,
+    added: game => `Added to comparison: ${game}`,
+    retry: game => `Retry adding ${game}`,
+    retryAll: game => `Retry all queued games, including ${game}`
+  };
+  function matchState(id) {
+    if (batch?.ids.includes(id)) return "adding";
+    if (queued.has(id)) {
+      if (!paused) return "queued";
+      return queued.size > 1 ? "retryAll" : "retry";
+    }
+    return items.some(item => item.app_id === id) && !wishlistRemovals.has(id) ? "added" : "add";
+  }
+  function refreshMatches() {
+    for (const row of $("game-matches").children) {
+      const button = row.firstElementChild;
+      const {appId, name} = button.dataset;
+      const state = matchState(appId);
+      const retrying = state === "retry" || state === "retryAll";
+      button.disabled = retrying ? comparisonCoordinator.busy : state !== "add";
+      if (button.dataset.state === state) continue;
+      button.dataset.state = state;
+      button.textContent = matchLabels[state];
+      button.setAttribute("aria-label", matchDescriptions[state](`${name}, App ID ${appId}`));
+    }
+  }
+  function retryQueue() {
+    if (!paused || comparisonCoordinator.busy) return;
+    paused = false; save(); schedule(); refreshControls();
+  }
   function refreshControls() {
+    refreshMatches();
     const kind = inputKind($("identifier").value).kind;
     $("identifier").disabled = false;
     $("analyze").hidden = false;
@@ -40,7 +77,11 @@
       const row = node("li"), cancel = node("button", "Remove from queue"); cancel.type = "button";
       row.append(node("span", `${name} · App ID ${id} · ${batch?.ids.includes(id) ? "Checking" : paused ? "Waiting for retry" : "Queued"}`));
       cancel.disabled = Boolean(batch?.ids.includes(id));
-      cancel.addEventListener("click", () => { queued.delete(id); save(); refreshControls(); });
+      cancel.addEventListener("click", () => {
+        queued.delete(id);
+        if (!queued.size) paused = false;
+        save(); refreshControls();
+      });
       row.append(cancel); $("games-pending").append(row);
     }
   }
@@ -132,9 +173,15 @@
       if (version !== searchVersion) return;
       for (const game of data.games) {
         if (!validId(game.app_id) || typeof game.name !== "string") continue;
-        const row = node("li"), button = node("button", "Add"); button.type = "button";
-        button.setAttribute("aria-label", `Add ${game.name}, App ID ${game.app_id}`);
-        button.addEventListener("click", () => add(game.app_id, game.name));
+        const row = node("li"), button = node("button"); button.type = "button";
+        button.dataset.appId = game.app_id;
+        button.dataset.name = game.name;
+        button.dataset.labels = Object.values(matchLabels).join("\n");
+        button.addEventListener("click", () => {
+          if (button.disabled) return;
+          if (queued.has(game.app_id)) retryQueue();
+          else add(game.app_id, game.name);
+        });
         row.append(button, node("span", `${game.name} · ${game.kind} · App ID ${game.app_id}`)); $("game-matches").append(row);
       }
       message(data.games.length ? "Choose a game to add to the current comparison." : "No matches. Try another name or paste a Steam App ID.");
@@ -144,7 +191,7 @@
       if (searchDue) { searchDue = false; submit(); }
     }
   }
-  window.gameAdditions = {submit, add, inputKind, refreshControls, get busy() { return Boolean(batch); },
+  window.gameAdditions = {submit, add, inputKind, refreshControls, refreshMatches, get busy() { return Boolean(batch); },
     cancel: async () => {
       if (!batch?.job) return;
       $("cancel").disabled = true;
@@ -158,7 +205,7 @@
       searchTimer = setTimeout(() => { searchTimer = null; submit(); }, 4000);
     }
   });
-  $("games-retry").addEventListener("click", () => { paused = false; save(); schedule(); refreshControls(); });
+  $("games-retry").addEventListener("click", retryQueue);
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
     for (const [id, name] of Array.isArray(saved?.queued) ? saved.queued.slice(0, 1000) : []) if (validId(id) && typeof name === "string") queued.set(id, name.slice(0, 300));

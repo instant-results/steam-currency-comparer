@@ -1,9 +1,19 @@
 # Text and localization decisions
 
-Updated: 2026-10-24. This is the current reference for user-facing wording,
+This is the current reference for user-facing wording,
 typography, and text alignment. Update the relevant decision when changing copy
 or its presentation. English is the current interface language; a translation
 system and language selector have not been implemented.
+
+## English and Polish support
+
+Plan for official Polish support alongside English. Keep interface language
+independent of the baseline storefront. Use complete translatable messages
+with placeholders, including accessible names and error messages. Preserve
+monetary precision when formatting numbers, currencies and dates for a locale.
+Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
+22 gry. Check diacritics, wrapping, alignment and touch targets in both
+languages on desktop and narrow screens.
 
 ## Product credits
 
@@ -324,10 +334,22 @@ The wishlist input label is "Steam profile, game ID, store URL or game name".
 Its help text is "Load a public wishlist, or add individual games to this comparison."
 The submit label follows the input: "Compare regional prices", "Search games" or
 "Add". Name search runs after four seconds without typing and remains available
-through explicit submission. Search-match buttons say "Add" and precede the name
-visually and in keyboard order, including on phones. Their accessible names include
-the product name and App ID. Manual rows use "Manually added". Developer/publisher
-catalog actions retain "Add".
+through explicit submission. Game search actions precede the name visually and
+in keyboard order, including on phones. Reserve space for the widest translated
+state so titles stay aligned. Accessible names include the product name and App ID.
+
+| Game search action | English | Polish design reference |
+| --- | --- | --- |
+| Available | + Add | + Dodaj |
+| Waiting for another job | Queued | W kolejce |
+| In progress (spinner with accessible text) | Adding… | Dodawanie… |
+| In the comparison | ✓ Added | ✓ Dodano |
+| Retry one queued game | ↻ Retry | ↻ Ponów |
+| Retry the entire queue | Retry all | Ponów wszystkie |
+
+Added means the game is in the comparison, including when its price is
+unavailable. Removing it restores Add and Undo restores Added. Manual rows
+use "Manually added". Developer/publisher catalog actions retain "Add".
 Catalog matches use the same separate results block and row styling as Wishlist.
 Use "Choose a developer to add to the current comparison." and "Choose a publisher
 to add to the current comparison." above their respective lists.

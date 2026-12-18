@@ -1613,6 +1613,50 @@ td:first-child { min-width: 0; }
 .search-matches li { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; }
 .game-discovery button { padding: 10px 14px; border: 1px solid var(--blue-border); background: var(--panel); color: var(--text); font-size: 13px; }
 .game-discovery button:hover:not(:disabled) { background: var(--blue-subtle); }
+#game-matches button {
+  min-width: 96px;
+  min-height: 40px;
+  padding: 8px 10px;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--blue-light);
+}
+/* Reserve the widest translated label even when every match still says Add. */
+#game-matches button::before {
+  content: attr(data-labels);
+  display: block;
+  white-space: pre;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+#game-matches button:disabled { opacity: 1; cursor: default; }
+#game-matches [data-state="queued"] { color: var(--muted); border-color: var(--line); }
+#game-matches [data-state="added"] {
+  color: #86efac;
+  background: var(--green-subtle);
+  border-color: #22563e;
+}
+#game-matches [data-state^="retry"] { color: #fbbf24; border-color: #805323; }
+#game-matches [data-state^="retry"]:disabled { opacity: .6; }
+#game-matches button[data-state="adding"] { cursor: progress; }
+#game-matches [data-state="adding"]::after {
+  content: "";
+  display: block;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--blue-border);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #game-matches [data-state="adding"]::after { animation: adding-game .8s linear infinite; }
+}
+@keyframes adding-game { to { transform: rotate(1turn); } }
+@media (max-width: 700px) {
+  #game-matches button { min-width: 88px; min-height: 44px; padding-inline: 8px; }
+}
 .manual-game-label { display: block; color: #8eaccd; font-size: 11px; font-weight: 400; margin-top: 4px; }
 @media (min-width: 1450px) { .game-discovery { padding-inline: 30px; } }
 @media (max-width: 1100px) { .game-discovery { padding-inline: 18px; } }
