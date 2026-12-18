@@ -592,17 +592,17 @@ td:first-child {
   flex: 1;
   padding: 25px 0;
 }
-.empty-symbol {
-  width: 49px;
-  height: 49px;
-  border: 1px solid var(--blue-border);
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  font-size: 25px;
-  color: var(--blue-light);
-  transform: rotate(-5deg);
-  background: rgba(59, 130, 246, 0.05);
+.price-orbit { width: 144px; height: 92px; }
+.price-orbit .tag-out { color: #4a91ff; }
+.price-orbit .tag-back { color: #9adfff; }
+@media (prefers-reduced-motion: no-preference) {
+  .results-panel:has(progress:not([hidden])) .price-orbit .moving-tag {
+    animation: compare-storefronts 1.8s ease-in-out infinite;
+  }
+}
+@keyframes compare-storefronts {
+  0%, 100% { transform: translateX(-4px); }
+  50% { transform: translateX(6px); }
 }
 .empty h3 {
   font-size: 18px;
