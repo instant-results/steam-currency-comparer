@@ -266,9 +266,86 @@ test('search does not start a comparison until a match is selected and renders n
   assert.equal(ctx.calls.length,1);
   assert.equal(ctx.calls[0].url,'/api/games/search');
   assert.match(ctx.get('game-matches').children[0].children[1].textContent,/<b>Game<\/b>/);
-  assert.equal(ctx.get('game-matches').children[0].children[0].textContent,'Add');
+  assert.equal(ctx.get('game-matches').children[0].children[0].textContent,'+ Add');
   ctx.get('game-matches').children[0].children[0].listeners.click();
   assert.equal(ctx.calls[1].url,'/api/jobs');
+});
+
+async function searchWithQueue() {
+  const games = ['20','10','11'].map(app_id => ({app_id,name:'Game '+app_id,kind:'Game'}));
+  const pending = [];
+  const ctx = additionsSetup({fetch: async url => ({ok:true, json:async () => {
+    if (url === '/api/games/search') return {games};
+    if (url === '/api/jobs') return {id:'a'.repeat(32),token:'b'.repeat(43)};
+    return new Promise(resolve => pending.push(resolve));
+  }})});
+  ctx.get('identifier').value = 'Game';
+  await ctx.run('window.gameAdditions.submit()');
+  const buttons = () => ctx.get('game-matches').children.map(row => row.firstElementChild);
+  return {...ctx, buttons, async finish(state, items = []) {
+    await settleAdditions();
+    pending.shift()({state, items, rates:[], message:state, total:items.length});
+    await settleAdditions();
+  }};
+}
+
+test('match buttons track active and queued additions, removal and Undo by App ID', async () => {
+  const ctx = await searchWithQueue();
+  const [existing, first, second] = ctx.buttons();
+  assert.equal(existing.textContent, '✓ Added');
+  assert.equal(existing.disabled, true);
+  first.listeners.click();
+  second.listeners.click();
+  assert.equal(first.dataset.state, 'adding');
+  assert.match(first.attributes['aria-label'], /Adding Game 10, App ID 10/);
+  assert.equal(second.textContent, 'Queued');
+  assert.ok(first.disabled && second.disabled);
+  ctx.get('games-pending').children[1].children[1].listeners.click();
+  assert.equal(second.disabled, false);
+  assert.equal(second.textContent, '+ Add');
+  await ctx.finish('complete', [game('20','Existing'),game('10','New')]);
+  assert.equal(first.textContent, '✓ Added');
+  ctx.run('removeWishlistTitle("10")');
+  assert.equal(first.textContent, '+ Add');
+  assert.equal(first.disabled, false);
+  ctx.run('removalNotices.undo("wishlist","10")');
+  assert.equal(first.textContent, '✓ Added');
+  assert.equal(first.disabled, true);
+});
+
+test('a repeated search reflects paused additions and retry submits the whole queue once', async () => {
+  const ctx = await searchWithQueue();
+  ctx.buttons()[1].listeners.click();
+  ctx.buttons()[2].listeners.click();
+  await ctx.finish('failed');
+  await ctx.run('window.gameAdditions.submit()');
+  const [, first, second] = ctx.buttons();
+  assert.equal(first.textContent, 'Retry all');
+  assert.equal(second.textContent, 'Retry all');
+  assert.equal(second.disabled, false);
+  second.listeners.click();
+  assert.equal(first.dataset.state, 'adding');
+  assert.equal(second.dataset.state, 'adding');
+  const posts = ctx.calls.filter(call => call.url === '/api/jobs');
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1].body.added_app_ids, ['10','11']);
+  await ctx.finish('cancelled');
+  ctx.get('games-pending').children[1].children[1].listeners.click();
+  assert.equal(first.textContent, '↻ Retry');
+  first.listeners.click();
+  await ctx.finish('partial', [game('20','Existing'), skipped('10','no_regional_price')]);
+  assert.equal(first.textContent, '✓ Added');
+  assert.equal(second.textContent, '+ Add');
+});
+
+test('clearing a paused queue allows the next addition to start immediately', async () => {
+  const ctx = await searchWithQueue();
+  ctx.buttons()[1].listeners.click();
+  await ctx.finish('failed');
+  ctx.get('games-pending').firstElementChild.children[1].listeners.click();
+  ctx.buttons()[2].listeners.click();
+  assert.equal(ctx.buttons()[2].dataset.state, 'adding');
+  assert.deepEqual(ctx.calls.at(-1).body.added_app_ids, ['11']);
 });
 
 test('permanently removed games can be explicitly re-added without exclusions on the fresh job', () => {
