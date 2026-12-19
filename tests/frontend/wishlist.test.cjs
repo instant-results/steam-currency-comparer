@@ -318,15 +318,37 @@ test("wishlist credits handle older, missing, skipped, and pending metadata and 
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["1"]);
 });
 
-test("wishlist refresh is reserved for successful comparisons, including restored results", async () => {
+test("price help opens the detailed methodology without starting a comparison", async () => {
+  const ctx = await loadedWishlist();
+  const button = ctx.get("retry-info"), popup = ctx.get("freshness-help");
+  const requests = ctx.calls.length;
+  button.getBoundingClientRect = () => ({left:200, width:32, top:100, bottom:132});
+  popup.getBoundingClientRect = () => ({width:380, height:160});
+  ctx.run("window.innerWidth = 1024; window.innerHeight = 768");
+  button.listeners.click();
+  assert.equal(popup.hidden, false);
+  assert.match(pageHtml, /id="freshness-link" href="#price-freshness"/);
+  ctx.get("freshness-link").listeners.click();
+  assert.equal(ctx.get("price-freshness").open, true);
+  assert.equal(popup.hidden, true);
+  assert.equal(ctx.calls.length, requests);
+  button.listeners.click();
+  ctx.run("setBusy(true)");
+  assert.equal(popup.hidden, true);
+  assert.equal(button.hidden, true);
+});
+
+test("wishlist recheck is reserved for successful comparisons, including restored results", async () => {
   assert.match(pageHtml, /<button\b[^>]*\sid=["']retry["']/);
   for (const state of ["complete", "partial", "failed", "cancelled"]) {
     const ctx = await loadedWishlist(wishlistSnapshot(state));
-    const label = state === "complete" ? "Refresh prices ↻" : "Retry comparison ↻";
+    const label = state === "complete" ? "Recheck prices ↻" : "Retry comparison ↻";
     assert.equal(ctx.get("retry").textContent, label, state);
+    assert.equal(ctx.get("retry-info").hidden, state !== "complete", state);
     if (state === "complete" || state === "partial") {
       const restored = creatorSetup(Object.fromEntries(ctx.storage)); await settle();
       assert.equal(restored.get("retry").textContent, label, state);
+      assert.equal(restored.get("retry-info").hidden, state !== "complete", state);
     }
   }
 });
@@ -446,7 +468,7 @@ test("known-expired snapshots still allow currency updates after refresh and rec
   restored.get("retry").listeners.click(); await settle();
   assert.deepEqual(restored.calls.find(c=>c.path==="/api/jobs").body,{identifier:"example",home:"pl",regions:["gb"],order:"name"});
   assert.equal(restored.run("wishlistExpired"),false);
-  assert.equal(restored.get("retry").textContent, "Refresh prices ↻");
+  assert.equal(restored.get("retry").textContent, "Recheck prices ↻");
 });
 
 test("recreated currency comparisons reconnect after refresh and cancel their own job", async () => {

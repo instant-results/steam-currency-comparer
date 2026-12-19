@@ -552,7 +552,8 @@ for (const kind of ["developer", "publisher"]) for (const outcome of ["failed", 
     const saved = JSON.parse(ctx.storage.get(`polisher-${kind}-job`));
     assert.deepEqual(saved.catalogs.find(group => group.id === id).products.map(item => item.app_id),["4"]);
     assert.equal(saved.comparisonRetry,null);
-    assert.equal(ctx.get("creators-refresh").textContent,"Refresh comparisons ↻");
+    assert.equal(ctx.get("creators-refresh").textContent,"Recheck prices ↻");
+    assert.equal(ctx.get("creators-refresh-info").hidden,false);
     assert.equal(ctx.body().children[0],retained);
   });
 }
@@ -563,6 +564,7 @@ for (const kind of ["developer", "publisher"]) for (const state of ["failed", "c
       catalogs:{},items:state === "partial" ? [game("1","First"),skipped("2","request_failure")] : [],rates:[],warnings:[]};
     const ctx = creatorSetup({},kind,false,[snapshot]); ctx.get("creators-tab").listeners.click(); await settle();
     assert.equal(ctx.get("creators-refresh").textContent,"Retry comparison ↻");
+    assert.equal(ctx.get("creators-refresh-info").hidden,true);
     const original = ctx.calls.filter(call => call.path === "/api/creator-jobs").at(-1).body;
     const restored = creatorSetup(Object.fromEntries(ctx.storage),kind);
     restored.get("creators-tab").listeners.click(); await settle();
@@ -615,7 +617,7 @@ test("initial catalog registry failures have an enabled recovery action that res
   assert.equal(ctx.get("creators-refresh").textContent,"Retry loading catalogs ↻");
   ctx.get("creators-refresh").listeners.click(); await settle();
   assert.equal(ctx.run("window.registryAttempts"),3);
-  assert.equal(ctx.get("creators-refresh").textContent,"Refresh comparisons ↻");
+  assert.equal(ctx.get("creators-refresh").textContent,"Recheck prices ↻");
   assert.equal(ctx.get("creator-search-submit").disabled,false);
   assert.equal(ctx.body().children.length,3);
 });
@@ -640,7 +642,7 @@ test("removing a catalog clears its pending retry instead of rediscovering it", 
   assert.equal(ctx.get("creators-refresh").textContent,"Retry loading Studio ↻");
   findCatalogRemoveButton(ctx.group()).listeners.click({detail:1});
   assert.equal(JSON.parse(ctx.storage.get("polisher-developer-job")).comparisonRetry,null);
-  assert.equal(ctx.get("creators-refresh").textContent,"Refresh comparisons ↻");
+  assert.equal(ctx.get("creators-refresh").textContent,"Recheck prices ↻");
 });
 
 test("partial currency updates retain a contextual retry for the displayed selection", async () => {
@@ -677,7 +679,7 @@ test("removing all retry products ends recovery without submitting an empty comp
   ctx.get("creators-refresh").listeners.click(); await settle();
   assert.equal(ctx.calls.filter(call => call.path === "/api/creator-jobs").length,count);
   assert.match(ctx.get("creators-notice").textContent,/products.*removed/);
-  assert.equal(ctx.get("creators-refresh").textContent,"Refresh comparisons ↻");
+  assert.equal(ctx.get("creators-refresh").textContent,"Recheck prices ↻");
 });
 
 test("saved retry payloads validate currencies IDs and page bounds, and reconstruct trusted selectors", async () => {
@@ -687,7 +689,7 @@ test("saved retry payloads validate currencies IDs and page bounds, and reconstr
     {...good,app_ids:["1","1"]},{mode:"catalog",home:"pl",regions:["us"],creator_id:"studio",start:100001}]) {
     const ctx = creatorSetup({"polisher-developer-job":JSON.stringify({...base,comparisonRetry})});
     ctx.get("creators-tab").listeners.click(); await settle();
-    assert.equal(ctx.get("creators-refresh").textContent,"Refresh comparisons ↻");
+    assert.equal(ctx.get("creators-refresh").textContent,"Recheck prices ↻");
     assert.equal(ctx.calls.filter(call => call.path === "/api/creator-jobs").length,0);
   }
   const comparisonRetry = {mode:"catalog",home:"pl",regions:["us"],creator_id:"studio",start:0,
@@ -703,7 +705,7 @@ test("catalog retry state stays independent between role tabs and name-search fa
   const ctx = creatorSetup({},"developer",false,[{state:"failed",message:"Failed",error:"Temporary problem",items:[],catalogs:{},rates:[],warnings:[]}]);
   ctx.get("creators-tab").listeners.click(); await settle();
   ctx.get("publishers-tab").listeners.click(); await settle();
-  assert.equal(ctx.get("publishers-refresh").textContent,"Refresh comparisons ↻");
+  assert.equal(ctx.get("publishers-refresh").textContent,"Recheck prices ↻");
   ctx.get("creators-tab").listeners.click(); await settle();
   assert.equal(ctx.get("creators-refresh").textContent,"Retry comparison ↻");
   ctx.searches.push({error:"Search unavailable"}); ctx.get("creator-query").value = "Valve";
