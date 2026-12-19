@@ -203,7 +203,24 @@ test("currency action is explicit, follows the active tab, and requires a valid 
   assert.match(ctx.get("currency-update-help").textContent,/Displayed: PLN/);
 });
 
-test("hiding wishlist currency edits restores displayed selection without requests or result changes", async () => {
+test("currency actions follow edits, invalid choices and manual reversal", async () => {
+  const ctx = await loadedWishlist();
+  const toggle = ctx.get("currency-panel-toggle"), help = ctx.get("currency-edit-help");
+  chooseCurrencies(ctx, "gb", ["no"]);
+  assert.equal(toggle.textContent, "Cancel");
+  assert.equal(help.textContent, "Update currencies to apply your selection to this tab.");
+  assert.equal(help.hidden, false);
+  chooseCurrencies(ctx, "pl", []);
+  assert.equal(toggle.textContent, "Cancel");
+  assert.equal(help.textContent, "Select at least one comparison currency.");
+  assert.equal(ctx.get("update-currencies").disabled, true);
+  chooseCurrencies(ctx, "pl", ["us", "de"]);
+  assert.equal(toggle.textContent, "Hide currencies");
+  assert.equal(help.textContent, "Currency changes apply to the current tab.");
+  assert.equal(ctx.get("update-currencies").disabled, true);
+});
+
+test("cancelling wishlist currency edits restores displayed selection without requests or result changes", async () => {
   const ctx = await loadedWishlist();
   const calls = ctx.calls.length, csv = ctx.run('buildCsv(false,"fixed")');
   chooseCurrencies(ctx,"gb",["no"]);
@@ -221,21 +238,23 @@ test("hiding wishlist currency edits restores displayed selection without reques
   assert.equal(ctx.run("JSON.stringify(preferredComparisons)"),JSON.stringify(["us","de"]));
 });
 
-for (const kind of ["developer","publisher"]) test(`hiding ${kind} currency edits restores that tab's displayed selection`, async () => {
+for (const kind of ["developer","publisher"]) test(`cancelling ${kind} currency edits restores that tab's displayed selection`, async () => {
   const ctx = creatorSetup({},kind);
   ctx.get("creators-tab").listeners.click(); await settle();
   const displayed = ctx.run("JSON.stringify(window.creatorPane.currencyState())");
   const calls = ctx.calls.length;
   chooseCurrencies(ctx,"gb",["no"]);
+  assert.equal(ctx.get("currency-panel-toggle").textContent, "Cancel");
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.run("JSON.stringify(currencySelection())"), displayed);
   assert.equal(ctx.get("update-currencies").hidden, true);
   assert.equal(ctx.calls.length,calls);
 });
 
-test("hiding currency setup before any results restores its initial choices", () => {
+test("cancelling currency setup before any results restores its initial choices", () => {
   const ctx = creatorSetup();
   chooseCurrencies(ctx,"gb",["no"]);
+  assert.equal(ctx.get("currency-panel-toggle").textContent, "Cancel");
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.run("JSON.stringify(currencySelection())"),JSON.stringify({home:"pl",regions:["us","de"]}));
   assert.equal(ctx.calls.length,0);
@@ -252,6 +271,8 @@ test("automatic currency-update collapse and hiding locked selectors retain the 
   assert.equal(ctx.run("JSON.stringify(currencySelection())"),expected);
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.get("update-currencies").disabled,true);
+  assert.equal(ctx.get("currency-panel-toggle").textContent, "Hide currencies");
+  assert.equal(ctx.get("currency-edit-help").hidden, true);
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.run("JSON.stringify(currencySelection())"),expected);
   assert.equal(JSON.stringify(ctx.calls.find(call=>call.path.endsWith("/currencies")).body),expected);
