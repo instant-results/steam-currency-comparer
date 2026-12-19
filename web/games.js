@@ -24,6 +24,79 @@
     return {kind: "search"};
   }
   function message(text) { $("games-status").textContent = text; }
+  const matches = $("game-matches"), discovery = $("game-discovery"), input = $("identifier");
+  const matchCount = {
+    one: count => `${count} matching game`,
+    other: count => `${count} matching games`
+  };
+  const plural = new Intl.PluralRules(document.documentElement.lang || "en");
+  function updateFade() {
+    $("game-match-window").classList.toggle("more-below",
+      matches.scrollHeight - matches.clientHeight - matches.scrollTop > 1);
+  }
+  function measureMatches() {
+    if (!matches.clientWidth || !matches.firstElementChild) return;
+    const count = matches.dataset.compact === "true" ? 2 : Number(getComputedStyle(matches).getPropertyValue("--full-matches")) || 4;
+    const partial = matches.children[count];
+    // Measure real title wrapping and the extra link on games already added.
+    const height = partial ? partial.offsetTop - matches.firstElementChild.offsetTop + partial.offsetHeight / 2 : null;
+    matches.style.setProperty("--match-height", height ? height + "px" : "");
+    updateFade();
+  }
+  function setCompact(compact, anchorBelow = false) {
+    if (!matches.firstElementChild || compact === (matches.dataset.compact === "true")) return;
+    const before = anchorBelow ? discovery.getBoundingClientRect?.().bottom : undefined;
+    matches.dataset.compact = String(compact);
+    measureMatches();
+    // Compensate only for movement the browser's own scroll anchoring didn't handle.
+    if (compact && before !== undefined) {
+      const shift = discovery.getBoundingClientRect().bottom - before;
+      if (shift) window.scrollBy({top:shift, behavior:"instant"});
+    }
+  }
+  function resetMatches() {
+    matches.replaceChildren();
+    matches.dataset.compact = "false";
+    matches.scrollTop = 0;
+    updateFade();
+  }
+  const expandMatches = () => setCompact(false);
+  const compactMatches = () => setCompact(true, true);
+  input.addEventListener("focus", expandMatches);
+  input.addEventListener("click", expandMatches);
+  matches.addEventListener("scroll", () => { expandMatches(); updateFade(); });
+  matches.addEventListener("wheel", event => { if (event.deltaY && !event.ctrlKey) expandMatches(); }, {passive:true});
+  matches.addEventListener("touchmove", expandMatches, {passive:true});
+  matches.addEventListener("focusin", event => {
+    if (event.target.matches(":focus-visible") && !event.target.matches(".view-game")) expandMatches();
+  });
+  function escapeMatches(event) {
+    if (event.key !== "Escape" || !matches.firstElementChild) return;
+    input.focus({preventScroll:true});
+    setCompact(true);
+  }
+  input.addEventListener("keydown", escapeMatches);
+  matches.addEventListener("keydown", escapeMatches);
+  $("clear-game-search").addEventListener("click", () => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", {bubbles:true}));
+    input.focus();
+  });
+  window.addEventListener?.("resize", measureMatches);
+  window.addEventListener?.("scroll", () => {
+    if (!matches.firstElementChild || discovery.hidden || matches.dataset.compact === "true" ||
+        matches.contains(document.activeElement) || $("reveal-game").open) return;
+    if (discovery.getBoundingClientRect().bottom <= 0) compactMatches();
+  }, {passive:true});
+  $("currency-panel-toggle").addEventListener("click", compactMatches);
+  $("currency-panel-body").addEventListener("change", compactMatches);
+  $("search").addEventListener("input", compactMatches);
+  $("wishlist-panel").addEventListener("click", event => {
+    if (event.target.closest(".filter, .sort")) compactMatches();
+  });
+  $("wishlist-panel").addEventListener("change", event => {
+    if (event.target.matches(".card-filter, #show-unavailable")) compactMatches();
+  });
   function save() {
     try { sessionStorage.setItem(storageKey, JSON.stringify({queued: [...queued], batch, paused})); } catch (_) {}
   }
@@ -47,18 +120,21 @@
     return items.some(item => item.app_id === id) && !wishlistRemovals.has(id) ? "added" : "add";
   }
   function refreshMatches() {
-    for (const row of $("game-matches").children) {
+    let changed = false;
+    for (const row of matches.children) {
       const button = row.firstElementChild;
       const {appId, name} = button.dataset;
       const state = matchState(appId);
       const retrying = state === "retry" || state === "retryAll";
       button.disabled = retrying ? comparisonCoordinator.busy : state !== "add";
       if (button.dataset.state === state) continue;
+      changed = true;
       button.dataset.state = state;
       row.children[1].firstElementChild.hidden = state !== "added";
       button.textContent = matchLabels[state];
       button.setAttribute("aria-label", matchDescriptions[state](`${name}, App ID ${appId}`));
     }
+    if (changed) measureMatches();
   }
   const reveal = $("reveal-game");
   let pendingReveal = null, highlightedRow, highlightTimer;
@@ -104,6 +180,7 @@
     }
     const row = rowCache.get(id)?.row;
     if (!row || !$("rows").contains(row)) return;
+    setCompact(true);
     clearTimeout(highlightTimer);
     highlightedRow?.classList.toggle("located-game", false);
     highlightedRow = row;
@@ -128,8 +205,9 @@
   }
   function refreshControls() {
     refreshMatches();
-    const kind = inputKind($("identifier").value).kind;
-    $("identifier").disabled = false;
+    const kind = inputKind(input.value).kind;
+    $("clear-game-search").hidden = !input.value;
+    input.disabled = false;
     $("analyze").hidden = false;
     $("analyze").textContent = kind === "profile" ? "Compare regional prices" : kind === "search" ? "Search games" : "Add";
     $("analyze").disabled = searching || (kind === "profile" && comparisonCoordinator.busy);
@@ -217,12 +295,12 @@
   }
   async function submit() {
     cancelAutoSearch();
-    const text = $("identifier").value.trim(), choice = inputKind(text);
+    const text = input.value.trim(), choice = inputKind(text);
     if (choice.kind === "profile") {
       if (comparisonCoordinator.busy) { message("Wait for the current comparison before loading another wishlist."); return; }
       if (!validCurrencies(currencySelection())) { message("Choose comparison currencies first."); return; }
       queued.clear(); paused = false; save(); refreshControls();
-      message(""); $("game-matches").replaceChildren();
+      message(""); resetMatches();
       start({identifier: text, ...currencySelection(), order: $("wishlist-order").value}); return;
     }
     if (choice.kind === "invalid") { message("Use a Steam App ID or an /app/ store URL. Package and bundle links are not supported."); return; }
@@ -230,7 +308,7 @@
     if (searching) { searchDue = text !== activeSearch; return; }
     activeSearch = text;
     const version = ++searchVersion; searching = true; refreshControls();
-    $("game-matches").replaceChildren(); message("Searching Steam…");
+    resetMatches(); message("Searching Steam…");
     try {
       const data = await request("/api/games/search", {method: "POST", body: JSON.stringify({query: text, home: displayedWishlist?.request.home || selectedHome()})});
       if (version !== searchVersion) return;
@@ -242,6 +320,7 @@
         button.dataset.labels = Object.values(matchLabels).join("\n");
         button.addEventListener("click", () => {
           if (button.disabled) return;
+          expandMatches();
           if (queued.has(game.app_id)) retryQueue();
           else add(game.app_id, game.name);
         });
@@ -251,25 +330,28 @@
         view.setAttribute("aria-label", `View in comparison: ${game.name}, App ID ${game.app_id}`);
         view.addEventListener("click", () => viewGame(game.app_id));
         details.append(view);
-        row.append(button, details); $("game-matches").append(row);
+        row.append(button, details); matches.append(row);
       }
-      message(data.games.length ? "Choose a game to add to the current comparison." : "No matches. Try another name or paste a Steam App ID.");
+      const count = matches.children.length;
+      message(count ? (matchCount[plural.select(count)] || matchCount.other)(count)
+        : "No matches. Try another name or paste a Steam App ID.");
     } catch (error) { if (version === searchVersion) message(error.message); }
     finally {
       searching = false; refreshControls();
       if (searchDue) { searchDue = false; submit(); }
     }
   }
-  window.gameAdditions = {submit, add, inputKind, refreshControls, refreshMatches, get busy() { return Boolean(batch); },
+  window.gameAdditions = {submit, add, inputKind, refreshControls, refreshMatches, measureMatches,
+    compactMatches: () => setCompact(true), get busy() { return Boolean(batch); },
     cancel: async () => {
       if (!batch?.job) return;
       $("cancel").disabled = true;
       try { await request(`/api/jobs/${batch.job.id}/cancel`, {method: "POST", body: "{}", headers: {Authorization: `Bearer ${batch.job.token}`}}); }
       catch (error) { message(error.message); $("cancel").disabled = false; }
     }};
-  $("identifier").addEventListener("input", () => {
-    cancelAutoSearch(); searchVersion++; $("game-matches").replaceChildren(); message(""); refreshControls();
-    const text = $("identifier").value.trim();
+  input.addEventListener("input", () => {
+    cancelAutoSearch(); searchVersion++; resetMatches(); message(""); refreshControls();
+    const text = input.value.trim();
     if (inputKind(text).kind === "search" && text.length >= 2 && text.length <= 100) {
       searchTimer = setTimeout(() => { searchTimer = null; submit(); }, 4000);
     }

@@ -906,6 +906,8 @@
     document.getElementById("wishlist-panel").hidden = tab !== "wishlist";
     document.getElementById("compare-form").hidden = tab !== "wishlist";
     document.getElementById("game-discovery").hidden = tab !== "wishlist";
+    if (tab === "wishlist") window.gameAdditions?.measureMatches();
+    else window.gameAdditions?.compactMatches();
     document.getElementById("library-panel").hidden = tab !== "library";
     document.getElementById("library-compare-form").hidden = tab !== "library";
     window.libraryPane?.activate(tab === "library");

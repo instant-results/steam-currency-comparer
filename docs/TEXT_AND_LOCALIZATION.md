@@ -338,6 +338,12 @@ through explicit submission. Game search actions precede the name visually and
 in keyboard order, including on phones. Reserve space for the widest translated
 state so titles stay aligned. Accessible names include the product name and App ID.
 
+Use "Steam game matches" for the list and "Clear search" for the clear
+button. Polish equivalents are "Wyniki wyszukiwania gier na Steam" and
+"Wyczyść wyszukiwanie". Count matches using locale plural rules
+(1 matching game, 2 matching games, 1 pasująca gra, 2 pasujące gry,
+5 pasujących gier).
+
 | Game search action | English | Polish design reference |
 | --- | --- | --- |
 | Available | + Add | + Dodaj |

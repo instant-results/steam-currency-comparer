@@ -245,6 +245,24 @@ Saved comparisons with explicit selections recreate those IDs after server expir
 including manual additions; they do not need to rediscover the wishlist. Refreshing or retrying
 rechecks the retained selection. Submitting a profile again loads its current wishlist.
 
+### Steam game search interactions
+
+Matches appear inline. The expanded list fits roughly three to six full rows
+and part of the next row, depending on screen size and title wrapping. A fade
+marks additional matches below. Compact mode keeps roughly two and a half
+rows. Both modes preserve the query and scroll position.
+
+- Escape, switching tabs, using currency controls, sorting or filtering the
+  comparison, and successful navigation to a game compact the list. Page
+  scrolling compacts it once the entire search section passes above the viewport,
+  unless a result retains focus or the reveal dialog is open.
+- Focus or click the input, scroll the list or select Add to expand it.
+  View in comparison remains available directly from compact results.
+- Clicking empty page space deliberately leaves the list unchanged. Hover,
+  input focus loss and cancelling the reveal dialog also leave it unchanged.
+- Clear search discards the query and matches. Games already added or queued
+  remain in place. A new search starts at the top.
+
 ### Backend game search and explicit selections
 
 Send a same-origin JSON POST to `/api/games/search` with
