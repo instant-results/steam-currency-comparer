@@ -55,10 +55,73 @@
       button.disabled = retrying ? comparisonCoordinator.busy : state !== "add";
       if (button.dataset.state === state) continue;
       button.dataset.state = state;
+      row.children[1].firstElementChild.hidden = state !== "added";
       button.textContent = matchLabels[state];
       button.setAttribute("aria-label", matchDescriptions[state](`${name}, App ID ${appId}`));
     }
   }
+  const reveal = $("reveal-game");
+  let pendingReveal = null, highlightedRow, highlightTimer;
+  function viewGame(id, approved = null) {
+    const source = items.find(item => item.app_id === id);
+    if (!source || matchState(id) !== "added") {
+      if (reveal.open) reveal.close();
+      refreshMatches();
+      message("This game is no longer in the comparison.");
+      return;
+    }
+    const item = displayItem(source, resultHome, comparisonRegions(lastRequest?.regions, items));
+    const search = $("search").value.trim();
+    const query = matchesWishlistSearch(item, search) ? "" : search;
+    const category = matchesWishlistFilter(item) ? "" : filter;
+    const unavailable = !$("show-unavailable").checked && hiddenUnavailable(item);
+    const blocked = query || category || unavailable;
+    // A background update can change which controls hide the game while the dialog is open.
+    if (blocked && (!approved || approved.query !== query || approved.category !== category ||
+        approved.unavailable !== unavailable)) {
+      pendingReveal = {id, query, category, unavailable};
+      $("reveal-title").textContent = `${item.name} is hidden in the comparison`;
+      const reasons = $("reveal-reasons");
+      reasons.replaceChildren();
+      if (query) reasons.append(node("li", `Clear the wishlist search “${query}”.`));
+      if (category) {
+        const active = [...document.querySelectorAll('.filter:not(.library-filter)')].find(el => el.dataset.filter === category);
+        reasons.append(node("li", `Change the “${active.textContent.trim()}” filter to “All games”.`));
+      }
+      if (unavailable) reasons.append(node("li", "Turn on “Show unavailable products”."));
+      $("reveal-confirm").textContent = reasons.children.length > 1 ? "Apply changes and show game"
+        : query ? "Clear search and show game" : category ? "Clear filter and show game" : "Show unavailable products";
+      if (!reveal.open) reveal.showModal();
+      $("reveal-title").focus();
+      return;
+    }
+    if (reveal.open) reveal.close();
+    if (blocked) {
+      if (query) $("search").value = "";
+      if (category) setWishlistFilter("all");
+      if (unavailable) $("show-unavailable").checked = true;
+      render();
+    }
+    const row = rowCache.get(id)?.row;
+    if (!row || !$("rows").contains(row)) return;
+    clearTimeout(highlightTimer);
+    highlightedRow?.classList.toggle("located-game", false);
+    highlightedRow = row;
+    row.classList.toggle("located-game", true);
+    row.tabIndex = -1;
+    row.focus({preventScroll:true});
+    const box = row.getBoundingClientRect();
+    window.scrollBy({top:box.top - Math.max(0, (window.innerHeight - box.height) / 2), behavior:"instant"});
+    highlightTimer = setTimeout(() => {
+      row.classList.toggle("located-game", false);
+      highlightedRow = null;
+    }, 1800);
+  }
+  $("reveal-cancel").addEventListener("click", () => reveal.close());
+  reveal.addEventListener("close", () => { pendingReveal = null; });
+  $("reveal-confirm").addEventListener("click", () => {
+    if (pendingReveal) viewGame(pendingReveal.id, pendingReveal);
+  });
   function retryQueue() {
     if (!paused || comparisonCoordinator.busy) return;
     paused = false; save(); schedule(); refreshControls();
@@ -182,7 +245,13 @@
           if (queued.has(game.app_id)) retryQueue();
           else add(game.app_id, game.name);
         });
-        row.append(button, node("span", `${game.name} · ${game.kind} · App ID ${game.app_id}`)); $("game-matches").append(row);
+        const details = node("span", `${game.name} · ${game.kind} · App ID ${game.app_id}`);
+        const view = node("button", "View in comparison ↓", "view-game");
+        view.type = "button";
+        view.setAttribute("aria-label", `View in comparison: ${game.name}, App ID ${game.app_id}`);
+        view.addEventListener("click", () => viewGame(game.app_id));
+        details.append(view);
+        row.append(button, details); $("game-matches").append(row);
       }
       message(data.games.length ? "Choose a game to add to the current comparison." : "No matches. Try another name or paste a Steam App ID.");
     } catch (error) { if (version === searchVersion) message(error.message); }

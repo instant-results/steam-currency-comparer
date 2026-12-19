@@ -350,6 +350,13 @@ state so titles stay aligned. Accessible names include the product name and App 
 Added means the game is in the comparison, including when its price is
 unavailable. Removing it restores Add and Undo restores Added. Manual rows
 use "Manually added". Developer/publisher catalog actions retain "Add".
+
+"View in comparison" locates the game by Steam App ID. When a game is hidden,
+the dialog names the conflicting wishlist search, filter or availability
+setting. Show only the changes needed to reveal the game. Give Cancel and
+the confirmation action equal visual weight and allow both labels to wrap.
+Cancel and Escape leave the comparison unchanged.
+
 Catalog matches use the same separate results block and row styling as Wishlist.
 Use "Choose a developer to add to the current comparison." and "Choose a publisher
 to add to the current comparison." above their respective lists.

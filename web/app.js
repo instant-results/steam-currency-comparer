@@ -1009,6 +1009,25 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   for (const [index, name] of [[0,"pinned-game"],[1,"pinned-home"],[2,"scrolling-storefronts"],[3,"pinned-difference"]]) tr.children[index].className = `${tr.children[index].className || ""} ${name}`.trim();
   return tr;
 }
+function hiddenUnavailable(item) {
+  return !item.comparison && !item.manually_added && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
+}
+function matchesWishlistFilter(item) {
+  if (filter === "all") return true;
+  if (filter === "discounts") return hasDifferentDiscounts(item.comparison);
+  if (filter === "skipped") return !item.comparison;
+  return item.comparison?.is_fair === (filter === "fair");
+}
+function matchesWishlistSearch(item, query) {
+  return item.name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+}
+function setWishlistFilter(value) {
+  filter = value;
+  document.querySelectorAll('.filter:not(.library-filter)').forEach(button => {
+    button.classList.toggle("active", button.dataset.filter === filter);
+    button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+  });
+}
 function render() {
   const manualGames = items.some(item => item.manually_added);
   $("results-title").textContent = demoMode ? (manualGames ? "Example + added games" : "Example price comparison") : "Your price comparison";
@@ -1024,11 +1043,11 @@ function render() {
   $("count-total").textContent = items.length || (running || demoMode || wishlistRemovals.size ? "0" : "—");
   $("count-fair").textContent = comparable.filter(item => item.comparison.is_fair).length;
   $("count-expensive").textContent = comparable.filter(item => !item.comparison.is_fair).length;
-  const search = $("search").value.trim().toLocaleLowerCase();
-  const hiddenUnavailable = item => !item.comparison && !item.manually_added && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
+  const search = $("search").value.trim();
   const showUnavailable = $("show-unavailable").checked;
   const hiddenCount = showUnavailable ? 0 : viewItems.filter(hiddenUnavailable).length;
-  const visible = viewItems.filter(item => (showUnavailable || !hiddenUnavailable(item)) && item.name.toLocaleLowerCase().includes(search) && (filter === "all" || (filter === "discounts" ? hasDifferentDiscounts(item.comparison) : filter === "skipped" ? !item.comparison : item.comparison && item.comparison.is_fair === (filter === "fair"))));
+  const visible = viewItems.filter(item => (showUnavailable || !hiddenUnavailable(item)) &&
+    matchesWishlistSearch(item, search) && matchesWishlistFilter(item));
   const diff = item => item.comparison ? item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(p => p.amount_in_home)) : null;
   if (sort !== "arrival") visible.sort((a, b) => { if(sort === "name") return direction * a.name.localeCompare(b.name); const value = item => sort === "home" ? item.comparison?.home_price.amount : sort === "percentage" ? (item.comparison ? percentageDifference(item.comparison) : null) : diff(item); const av = value(a), bv = value(b); if(av == null) return bv == null ? 0 : 1; if(bv == null) return -1; return direction * (av - bv); });
   const rows = $("rows");
@@ -1391,7 +1410,10 @@ for (const control of bestOfferControls) {
   });
 }
 syncOfferControls();
-document.querySelectorAll('.filter:not(.library-filter)').forEach(button => button.addEventListener('click', () => { filter = button.dataset.filter; document.querySelectorAll('.filter:not(.library-filter)').forEach(el => { el.classList.toggle('active', el === button); el.setAttribute('aria-pressed', String(el === button)); }); render(); }));
+document.querySelectorAll('.filter:not(.library-filter)').forEach(button => button.addEventListener("click", () => {
+  setWishlistFilter(button.dataset.filter);
+  render();
+}));
 document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)').forEach(button => button.addEventListener('click', () => { ({sort, direction} = nextTableSort(sort, direction, button.dataset.sort)); render(); }));
 $("identifier").addEventListener("input", () => { automaticExampleDismissed = true; comparisonCoordinator.cancel("wishlist-example"); });
 
@@ -1443,10 +1465,9 @@ try {
       retryCurrency = validCurrencies(saved.retryCurrency) ? saved.retryCurrency : null;
       const view = saved.view || {};
       $("search").value = typeof view.search === "string" ? view.search : "";
-      filter = ["all", "fair", "expensive", "discounts", "skipped"].includes(view.filter) ? view.filter : "all";
+      setWishlistFilter(["all", "fair", "expensive", "discounts", "skipped"].includes(view.filter) ? view.filter : "all");
       sort = ["arrival", "name", "home", "percentage", "difference"].includes(view.sort) ? view.sort : "arrival";
       direction = view.direction === -1 ? -1 : 1; $("show-unavailable").checked = view.showUnavailable === true;
-      document.querySelectorAll('.filter:not(.library-filter)').forEach(el => { el.classList.toggle("active", el.dataset.filter === filter); el.setAttribute("aria-pressed", String(el.dataset.filter === filter)); });
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
       if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {
         pendingCurrency = saved.pending; retryCurrency = {home: pendingCurrency.request.home, regions: pendingCurrency.request.regions};
