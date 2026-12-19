@@ -90,6 +90,18 @@ request pacing, cache freshness, cancellation and result provenance. The
 [existing measurement](STEAM_PRICE_PERFORMANCE.md) explains the baseline and its
 limits; it does not guarantee the same performance for every list or storefront.
 
+## Future backend cache policy
+
+These proposals are deferred. Current cache lifetimes remain unchanged.
+
+- Replace the fixed 24-hour lifetime for NBP rates with checks based on each
+  table's [publication schedule](https://nbp.pl/statystyka-i-sprawozdawczosc/kursy/informacja-o-terminach-publikacji-kursow-walut/)
+  in Warsaw time. Account for holidays and publication delays. Compare the
+  publication date with the cached table and retain the stale-data fallback.
+- Consider extending successful Steam game searches with matches from 10 minutes
+  to six hours per query and storefront. Keep successful searches with no matches
+  at 10 minutes. Treat request failures separately from empty results.
+
 ## Deferred colour palette review
 
 Evaluate the palette across Wishlist, Developers and Publishers before choosing
