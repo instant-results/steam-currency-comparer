@@ -90,6 +90,30 @@ request pacing, cache freshness, cancellation and result provenance. The
 [existing measurement](STEAM_PRICE_PERFORMANCE.md) explains the baseline and its
 limits; it does not guarantee the same performance for every list or storefront.
 
+## Deferred colour palette review
+
+Evaluate the palette across Wishlist, Developers and Publishers before choosing
+individual shades. Review in this order:
+
+1. **Price meaning.** Compare savings, premiums, equality, Steam discounts,
+   calculated discounts and effective offer discounts in the same table.
+   Check that a sale badge cannot be mistaken for a cheaper storefront.
+   Preserve signs, labels and symbols when colour differences are hard to see.
+2. **Readability.** Check converted and original amounts, struck-through prices,
+   storefront labels, missing sale details, stale data warnings and exchange-rate
+   timestamps against their actual backgrounds.
+3. **Actions and feedback.** Compare selected tabs, filters and currencies,
+   sorting, keyboard focus, hover, disabled controls, queued additions, retry,
+   Undo and the temporary highlight on a located game. Keep both choices in
+   the reveal dialog equally prominent.
+4. **Structure and identity.** Review panel boundaries, sticky columns, row
+   dividers, mobile cards, popovers, loading artwork and the two price tags.
+
+Use the same sample data for each candidate palette. Include mixed discounts,
+unknown prices, long Polish labels, narrow screens and a wide comparison.
+Measure text and control contrast, then check in greyscale and simulated
+colour-vision deficiencies before selecting a palette.
+
 ## Deferred browser testing with Playwright
 
 Revisit browser regression testing before a public beta. Keep the existing
