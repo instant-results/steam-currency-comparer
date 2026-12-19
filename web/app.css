@@ -1936,6 +1936,11 @@ td:first-child { min-width: 0; }
     white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-top: 2px;
   }
   .expanded .card-developer { display: none; }
+  .comparison-matrix tbody tr:not(.expanded) .card-discount-note { display: none; }
+  .comparison-matrix .card-discount-note {
+    display: block; clear: both; margin-top: 6px; color: var(--muted);
+    font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal;
+  }
   .card-basis { display: block; color: #9cbde7; margin-top: 6px; font-size: 12px; }
   .comparison-matrix tbody .catalog-credit { font-size: 12px; font-weight: 400; }
   .comparison-matrix.matrix-with-credits tbody tr .catalog-credit-cell { grid-row: 2; padding-block: 2px; }

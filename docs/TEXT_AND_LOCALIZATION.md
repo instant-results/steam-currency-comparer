@@ -214,6 +214,12 @@ In Methodology & Details, **How are discounts calculated?** (Polish proposal
 and effective savings. Keep the ≈ symbol in examples. Use the regular price
 of the standalone game as the reference for effective savings.
 
+Expanded mobile cards with a calculated game discount show one note above
+the prices, even when several storefronts have calculated discounts. Use
+"≈ Discount calculated from regular and current prices." (Polish proposal
+"≈ Rabat obliczony na podstawie ceny regularnej i aktualnej."). Steam
+percentages and effective offer savings alone do not trigger this note.
+
 With best offers enabled, show Game price primary and Steam's best offer primary
 radio labels under Primary offer. A cheaper alternative's discount badge uses
 the word effective and a distinct purple style; its tooltip explains the regular

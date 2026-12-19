@@ -555,7 +555,9 @@ function saleNote(price, currency) {
     note.append(node("small", "Sale details unavailable"));
   } else if (price.discount_percent > 0 || price.discount_calculated && price.base_amount > (price.amount ?? price.original_amount)) {
     const badge = node("span", discountLabel(price, true), "sale-badge");
-    badge.title = isCalculatedDiscount(price)
+    const calculated = isCalculatedDiscount(price);
+    if (calculated) badge.classList.add("calculated-discount");
+    badge.title = calculated
       ? "Calculated by this app from the regular and current prices, rounded down to a whole percentage point."
       : "Discount percentage provided by Steam.";
     note.append(badge, node("s", `${money(price.base_amount)} ${currency}`));
@@ -889,6 +891,9 @@ function preparePriceCard(row, item, home, regions) {
   if (!item.comparison && !primary) {
     row.classList.add("uncompared-card");
     return;
+  }
+  if (row.querySelector(".calculated-discount")) {
+    title.append(node("small", "≈ Discount calculated from regular and current prices.", "card-discount-note"));
   }
   const label = region => node("span", storefronts[region].name, "card-storefront");
   (primary || baselineCell).prepend(label(home));
