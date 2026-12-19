@@ -4,6 +4,29 @@ const { Element, descendants } = require("./helpers/dom.cjs");
 const { game } = require("./helpers/fixtures.cjs");
 const { setup, removalWishlist } = require("./helpers/setup.cjs");
 
+test("phone cards explain calculated discounts once across storefronts", () => {
+  const media = new Element("media");
+  media.matches = true;
+  const ctx = setup({}, {window:{matchMedia: () => media}});
+  const item = game("1", "Portal 2");
+  const home = item.comparison.home_price, foreign = item.comparison.alternatives[0];
+  const notes = () => {
+    ctx.run(`items = [${JSON.stringify(item)}]; render()`);
+    return descendants(ctx.get("rows")).filter(el => el.classList.contains("card-discount-note"));
+  };
+  Object.assign(home, {base_amount:20, discount_percent:50, discount_calculated:false});
+  assert.equal(notes().length, 0);
+  Object.assign(foreign, {base_amount:10, discount_percent:50, discount_calculated:true});
+  assert.equal(notes().length, 1);
+  home.discount_calculated = true;
+  assert.equal(notes().length, 1);
+  foreign.discount_percent = 0;
+  foreign.base_amount = foreign.original_amount;
+  assert.equal(notes().length, 1);
+  home.discount_calculated = false;
+  assert.equal(notes().length, 0);
+});
+
 test("wishlist rows switch to interactive price cards on phones and back to desktop rows", () => {
   const media = new Element("media");
   media.matches = false;
