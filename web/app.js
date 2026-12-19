@@ -517,7 +517,7 @@ function showProfile(profile) {
     currentProfile = ""; $("profile-attribution").textContent = "Manually selected games";
   } else if (profile === "example") {
     $("profile-attribution").textContent = items.some(item => item.manually_added)
-      ? "Curated example wishlist + manually added games" : "Curated example wishlist";
+      ? "Curated example wishlist + manually added games" : "Curated sample of games";
   } else {
     $("profile-attribution").textContent = profile ? `Wishlist: ${profile}` : "Saved comparison · profile was not recorded by the earlier app version";
   }
@@ -653,12 +653,11 @@ async function pollWishlistCurrencies() {
     } else { notice("Connection interrupted. Reconnecting to the currency update; displayed results remain available…", true); timer = setTimeout(pollWishlistCurrencies, 4000); }
   }
 }
-function notice(text, error = false, example = false) {
+function notice(text, error = false) {
   const element = $("notice");
   element.textContent = text;
   element.hidden = !text;
   element.classList.toggle("error", error);
-  element.classList.toggle("example-notice", example);
 }
 function setBusy(value) {
   const recheck = !value && lastRequest && displayedWishlist?.data.state === "complete" && !wishlistExpired && !retryCurrency;
@@ -1079,7 +1078,7 @@ function render() {
     $("empty").querySelector("p").textContent = "Use Undo while its notice is available, or start a new comparison.";
   }
   if(!visible.length && (items.length || running)) { $("empty").querySelector("h3").textContent = items.length ? "No games match these filters." : demoMode ? "Checking the example wishlist…" : "Checking your wishlist…"; $("empty").querySelector("p").textContent = items.length ? "Try another filter or game name." : "Results appear as each game is checked. Steam requests are paced to respect its limits."; }
-  $("row-count").textContent = `${visible.length} of ${items.length} games${hiddenCount ? ` · ${hiddenCount} unavailable hidden` : ""}${demoMode ? manualGames ? " · example + added games" : " · curated example" : ""}`;
+  $("row-count").textContent = `${visible.length} of ${items.length} games${hiddenCount ? ` · ${hiddenCount} unavailable hidden` : ""}`;
   updateSortIndicators(document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)'), sort, direction);
   window.gameAdditions?.refreshMatches();
   saveWishlist();
@@ -1149,7 +1148,11 @@ async function poll() {
       $("wishlist-currencies").hidden = false; saveWishlist();
     }
     status(data.state.toUpperCase(), !complete); if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; } $("progress-label").textContent = data.message; $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
-    if(data.error) notice(data.error, true); else if(data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games."); else if(data.warnings.length) notice(data.warnings.join(" ")); else if(data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt."); else if(demoMode && complete) notice("Example comparison: showing Steam prices and official NBP exchange rates for a curated sample of games. Run your own wishlist for personal data.", false, true); else notice("");
+    if (data.error) notice(data.error, true);
+    else if (data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games.");
+    else if (data.warnings.length) notice(data.warnings.join(" "));
+    else if (data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt.");
+    else notice("");
     if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = setTimeout(poll, 1200);
   } catch(error) { if(error.status === 404) { saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return; } status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000); }
 }

@@ -83,6 +83,11 @@ the value can be a profile URL or SteamID, and is blank when unchecked.
 
 ## Wishlist completion
 
+Use **Example price comparison** with **Curated sample of games** (Polish
+proposal **Przykładowe porównanie cen** and **Wybrane gry**). Omit the
+success banner. Keep warnings and identify manually added games in the heading.
+The table footer shows counts only, including any hidden unavailable games.
+
 Show number · Complete inside the Games checked card when wishlist/example
 processing finishes with complete status. Match Complete and its separator to
 the number's font size and weight. Allow wrapping between number and status;
