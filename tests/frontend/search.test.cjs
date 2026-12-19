@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const {test} = require("node:test");
 const { game, skipped } = require("./helpers/fixtures.cjs");
 const { setup, settle, creatorSetup, fireCatalogTimer } = require("./helpers/setup.cjs");
+const { Element } = require("./helpers/dom.cjs");
 
 for (const kind of ["developer", "publisher"]) test(`${kind} name search debounces edits, submits immediately and cancels on leaving`, async () => {
   const ctx = creatorSetup({}, kind); ctx.get("creators-tab").listeners.click(); await settle();
@@ -161,7 +162,7 @@ test("developer search ignores homepage and publisher options and deduplicates n
 
 function additionsSetup(options = {}) {
   const calls = [], saved = new Map(Object.entries(options.saved || {})), timers = [], delays = [];
-  const ctx = setup({}, {URL, sessionStorage: {getItem: key => saved.get(key) || null,
+  const ctx = setup(options.selectors, {URL, sessionStorage: {getItem: key => saved.get(key) || null,
     setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key)},
     setTimeout: (callback, delay) => { timers.push(callback); delays.push(delay); return timers.length; }, clearTimeout: id => { if (id) timers[id - 1] = null; },
     fetch: async (url, init) => {
@@ -274,7 +275,13 @@ test('search does not start a comparison until a match is selected and renders n
 async function searchWithQueue() {
   const games = ['20','10','11'].map(app_id => ({app_id,name:'Game '+app_id,kind:'Game'}));
   const pending = [];
-  const ctx = additionsSetup({fetch: async url => ({ok:true, json:async () => {
+  const filters = ["all", "fair", "expensive"].map((value, i) => {
+    const button = new Element("button");
+    button.dataset.filter = value;
+    button.textContent = ["All games", "Cheaper / equal", "Pricier"][i];
+    return button;
+  });
+  const ctx = additionsSetup({selectors:{'.filter:not(.library-filter)':filters}, fetch: async url => ({ok:true, json:async () => {
     if (url === '/api/games/search') return {games};
     if (url === '/api/jobs') return {id:'a'.repeat(32),token:'b'.repeat(43)};
     return new Promise(resolve => pending.push(resolve));
@@ -288,6 +295,59 @@ async function searchWithQueue() {
     await settleAdditions();
   }};
 }
+
+for (const [query, category, expected] of [
+  ["Existing", "fair", []],
+  ["Witcher", "fair", ["Witcher"]],
+  ["Existing", "expensive", ["Pricier"]],
+  ["Witcher", "expensive", ["Witcher", "Pricier"]]
+]) test(`View in comparison only clears confirmed conflicts for ${query} and ${category}`, async () => {
+  const ctx = await searchWithQueue();
+  ctx.run('window.scrollBy = options => window.move = options; window.innerHeight = 600; render()');
+  const row = ctx.get("rows").firstElementChild;
+  row.getBoundingClientRect = () => ({top:900, height:100});
+  ctx.get("search").value = query;
+  ctx.run(`sort="name"; setWishlistFilter("${category}"); render()`);
+  const view = ctx.buttons()[0].parentElement.children[1].firstElementChild;
+  view.listeners.click();
+  if (expected.length) {
+    assert.equal(ctx.get("reveal-game").open, true);
+    const reasons = ctx.get("reveal-reasons").children;
+    assert.equal(reasons.length, expected.length);
+    expected.forEach((value,i) => assert.ok(reasons[i].textContent.includes(value)));
+    ctx.get("reveal-cancel").listeners.click();
+    assert.equal(ctx.run("window.move"), undefined);
+    assert.equal(ctx.run("filter"), category);
+    assert.equal(ctx.get("search").value, query);
+    view.listeners.click();
+    ctx.get("reveal-confirm").listeners.click();
+  }
+  assert.equal(ctx.run("filter"), category === "fair" ? "fair" : "all");
+  assert.equal(ctx.get("search").value, query === "Existing" ? query : "");
+  assert.equal(ctx.run("sort"), "name");
+  assert.equal(ctx.get("rows").firstElementChild, row);
+  assert.equal(row.focused, true);
+  assert.equal(row.classList.contains("located-game"), true);
+  assert.equal(ctx.run("window.move.top"), 650);
+  assert.equal(ctx.run("window.move.behavior"), "instant");
+});
+
+test("a stale reveal confirmation cannot clear a new search or navigate to a removed game", async () => {
+  const ctx = await searchWithQueue();
+  ctx.get("search").value = "Witcher";
+  ctx.run("render()");
+  const view = ctx.buttons()[0].parentElement.children[1].firstElementChild;
+  view.listeners.click();
+  ctx.get("search").value = "Hades";
+  ctx.get("reveal-confirm").listeners.click();
+  assert.match(ctx.get("reveal-reasons").firstElementChild.textContent, /Hades/);
+  ctx.run('removeWishlistTitle("20")');
+  ctx.get("reveal-confirm").listeners.click();
+  assert.equal(ctx.get("reveal-game").open, false);
+  assert.equal(ctx.get("search").value, "Hades");
+  assert.equal(view.hidden, true);
+  assert.equal(ctx.buttons()[0].textContent, "+ Add");
+});
 
 test('match buttons track active and queued additions, removal and Undo by App ID', async () => {
   const ctx = await searchWithQueue();
