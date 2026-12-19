@@ -105,7 +105,7 @@ no flag CDN is needed at runtime. Rebuild web/flags.svg with
 
 ## Result filters and display controls
 
-Wishlist Retry comparison belongs beside Compare regional prices in the setup
+The wishlist Recheck prices or Retry comparison button belongs beside Compare regional prices in the setup
 form, with the same button dimensions and typography and a secondary blue style.
 Keep it a non-submit button. Retry comparison starts fresh and clears removals;
 Retry currency update preserves the current selection and its removals.

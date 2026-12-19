@@ -909,7 +909,21 @@ td:first-child { min-width: 0; }
 :is(#compare-form, .catalog-search-form) .comparison-action { display: flex; flex-wrap: wrap; gap: 12px; width: auto; max-width: 100%; min-width: 0; }
 :is(#compare-form, .catalog-search-form) .comparison-action > .primary { flex: 1 1 200px; width: 200px; justify-content: center; border-width: 1px; border-style: solid; }
 :is(#compare-form, .catalog-search-form) #analyze { border-color: transparent; }
-:is(#compare-form, .catalog-search-form) .comparison-action > .retry-button { background: var(--surface); border-color: var(--blue-border); color: var(--blue-light); }
+.recheck-action { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.recheck-action:has(#retry[hidden]) { display: none; }
+#compare-form .recheck-action { flex: 1 1 200px; width: 200px; }
+#compare-form .retry-button {
+  min-width: 0;
+  justify-content: center;
+  padding-inline: 8px;
+  background: var(--surface);
+  border: 1px solid var(--blue-border);
+  color: var(--blue-light);
+}
+.recheck-action .offer-info-button { flex: none; }
+#freshness-link { color: #153f72; text-decoration: underline; text-underline-offset: 3px; }
+#price-freshness { scroll-margin-top: 20px; }
+#freshness-heading { gap: 12px; }
 :is(#compare-form, .catalog-search-form) .retry-button:hover { background: #203654; border-color: var(--blue); }
 @media (max-width: 800px) {
   :is(#compare-form, .catalog-search-form) { grid-template-columns: minmax(0, 1fr); }
@@ -1098,11 +1112,11 @@ td:first-child { min-width: 0; }
 .creator-panel-heading { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
 .creator-panel-heading h2 { font-size: 26px; letter-spacing: -.7px; margin: 0; }
 .creator-actions { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; min-width: 0; max-width: min(50%, 400px); }
-.creator-actions button {
+.creator-actions button:not(.offer-info-button) {
   background: transparent; border: 1px solid var(--blue-border); color: var(--blue-light);
   font-size: 13px; padding: 9px 12px; max-width: 100%; overflow-wrap: anywhere;
 }
-.creator-actions button:hover:not(:disabled) { background: var(--blue-subtle); }
+.creator-actions button:not(.offer-info-button):hover:not(:disabled) { background: var(--blue-subtle); }
 #creators-progress { margin: 12px 0 0; }
 .creator-statistics-help { margin: 12px 0 18px; }
 .creator-statistics-help > span { display: block; margin-top: 4px; }
@@ -1520,13 +1534,13 @@ td:first-child { min-width: 0; }
 .offer-label-with-info { max-width: calc(100% - 24px); text-wrap: pretty; }
 .offer-info-button {
   display: inline-grid; place-items: center; vertical-align: middle; transform: translateY(-1px);
-  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: #86baf8;
 }
 .offer-info-button:is(:hover, :focus-visible) {
-  background: #203d63; color: #c4e1ff; outline-offset: 2px;
+  background: radial-gradient(circle, #203d63 15.5px, transparent 16px); color: #c4e1ff; outline-offset: 2px;
 }
-.offer-info-button[aria-expanded=true] { background: var(--blue); color: white; }
+.offer-info-button[aria-expanded=true] { background: radial-gradient(circle, var(--blue) 15.5px, transparent 16px); color: white; }
 .offer-help-popover {
   position: absolute; z-index: 30; width: min(380px, calc(100vw - 48px)); overflow: visible;
   border: 1px solid #8bb8df; border-radius: 24px;
@@ -1814,7 +1828,9 @@ td:first-child { min-width: 0; }
   .wishlist-order select { min-height: 44px; }
   :is(#compare-form, .catalog-search-form) .profile-actions { width: 100%; }
   #compare-form .comparison-action { gap: 6px; width: 100%; }
-  #compare-form .comparison-action > .primary { flex: 1 1 auto; min-height: 44px; font-size: 13px; padding-inline: 8px; width: auto; }
+  #compare-form .comparison-action > .primary, #compare-form .recheck-action { flex: 1 1 auto; width: auto; }
+  #compare-form .comparison-action .primary { min-height: 44px; font-size: 13px; padding-inline: 8px; }
+  .offer-info-button { width: 44px; height: 44px; }
   .setup { padding-block: 4px; border-top: 0; border-radius: 0 0 12px 12px; }
   .currency-panel-heading { margin: 0; gap: 6px; }
   .setup .currency-panel-heading h2 { flex: 1 1 120px; font-size: 13px; font-weight: 500; line-height: 1.45; letter-spacing: 0; }

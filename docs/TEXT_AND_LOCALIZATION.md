@@ -107,7 +107,17 @@ alignment, horizontal table scrolling and both compact and separate credit layou
 
 ## Catalog recovery wording
 
-Use Refresh comparisons after a successful run. An interrupted price comparison
+Use **National Bank of Poland (NBP)** in English and **Narodowy Bank Polski (NBP)**
+in Polish. Explain publication frequency by currency without table codes.
+Use **Cancel comparison** (**Anuluj porównanie**) without a stop symbol.
+
+Use **Recheck prices** (Polish proposal **Sprawdź ceny ponownie**) after a
+successful comparison in all three tabs. The adjacent information button uses
+**How prices are checked** (**Jak sprawdzamy ceny**). Its link opens **How often
+are prices and exchange rates updated?** (**Jak często aktualizujemy ceny i kursy
+walut?**) in Methodology & Details. Allow the longer labels to wrap.
+
+An interrupted price comparison
 uses Retry comparison; catalog discovery/expansion uses Retry loading NAME, where
 NAME is the supplied organization name rendered as text. Registry initialization
 uses Retry loading catalogs. Currency updates use Retry currency update, including

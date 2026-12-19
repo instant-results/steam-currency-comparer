@@ -191,14 +191,15 @@
     }
 
     function refreshControls() {
+      showRecheckHelp($("creators-refresh-info"), initialized && !busy && !initializationFailed && !currencyRetry && !comparisonRetry);
       $("creators-refresh").textContent = !busy && initializationFailed ? "Retry loading catalogs ↻"
         : !busy && currencyRetry ? "Retry currency update ↻"
-        : !busy && comparisonRetry ? `${comparisonRetryLabel()} ↻` : "Refresh comparisons ↻";
+        : !busy && comparisonRetry ? `${comparisonRetryLabel()} ↻` : "Recheck prices ↻";
       $("creators-export").disabled = ![...groups.values()].some(group => group.products.some(product => results.has(product.app_id)));
       $("creators-refresh").disabled = comparisonCoordinator.busy || (!initialized && !initializationFailed);
       $("creators-cancel").hidden = !busy;
       $("creators-cancel").disabled = !creatorJob || cancelRequested;
-      $("creators-cancel").textContent = cancelRequested ? "Cancelling…" : "Cancel comparison ■";
+      $("creators-cancel").textContent = cancelRequested ? "Cancelling…" : "Cancel comparison";
       for (const group of groups.values()) group.more.disabled = comparisonCoordinator.busy;
       $("creator-search-submit").disabled = searching || !initialized;
       for (const {creator, button, action} of searchChoices) {
@@ -814,7 +815,7 @@
         currencyUpdating = false;
         $("creators-progress").textContent = comparisonRetry ? `Restored catalog results. Use ${comparisonRetryLabel()} to repeat the original operation.`
           : currencyRetry ? "Restored catalog results. Use Retry currency update to repeat the original selection."
-          : "Restored catalog results. Refresh comparisons for a new price check.";
+          : "Restored catalog results. Select Recheck prices for an updated comparison.";
       }
       renderGroups(); return true;
     }
@@ -900,6 +901,7 @@
 
   for (const kind of ["developer", "publisher"]) panes.set(kind, createPane(kind));
   function selectTab(tab) {
+    closeOfferHelp();
     closeRoleWarning();
     if (tab === "library" && !libraryEnabled) tab = "wishlist";
     selectedTab = tab;

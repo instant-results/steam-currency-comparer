@@ -661,10 +661,11 @@ function notice(text, error = false, example = false) {
   element.classList.toggle("example-notice", example);
 }
 function setBusy(value) {
+  const recheck = !value && lastRequest && displayedWishlist?.data.state === "complete" && !wishlistExpired && !retryCurrency;
+  showRecheckHelp($("retry-info"), recheck);
   if (!value) {
-    const refresh = displayedWishlist?.data.state === "complete" && !wishlistExpired;
     $("retry").textContent = retryCurrency ? "Retry currency update ↻"
-      : refresh ? "Refresh prices ↻" : "Retry comparison ↻";
+      : recheck ? "Recheck prices ↻" : "Retry comparison ↻";
   }
   running = value; $("analyze").hidden = value; $("cancel").hidden = !value; $("cancel-label").textContent = "Cancel comparison"; $("identifier").disabled = value; $("wishlist-order").disabled = value; comparisonCoordinator.setBusy("wishlist", value); $("progress").hidden = !value; $("progress-label").hidden = !value; $("cancel").disabled = false; $("retry").hidden = value || !lastRequest; window.gameAdditions?.refreshControls(); }
 function nextTableSort(sort, direction, column) {
@@ -1148,7 +1149,7 @@ async function poll() {
       $("wishlist-currencies").hidden = false; saveWishlist();
     }
     status(data.state.toUpperCase(), !complete); if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; } $("progress-label").textContent = data.message; $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
-    if(data.error) notice(data.error, true); else if(data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games."); else if(data.warnings.length) notice(data.warnings.join(" ")); else if(data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt."); else if(demoMode && complete) notice("Example comparison: showing live Steam prices and official NBP exchange rates for a curated sample of games. Run your own wishlist for personal data.", false, true); else notice("");
+    if(data.error) notice(data.error, true); else if(data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games."); else if(data.warnings.length) notice(data.warnings.join(" ")); else if(data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt."); else if(demoMode && complete) notice("Example comparison: showing Steam prices and official NBP exchange rates for a curated sample of games. Run your own wishlist for personal data.", false, true); else notice("");
     if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = setTimeout(poll, 1200);
   } catch(error) { if(error.status === 404) { saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return; } status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000); }
 }
@@ -1338,6 +1339,21 @@ function refreshOfferHelpPosition() {
   if (openOfferHelp) positionOfferHelp(openOfferHelp.button, openOfferHelp.popup, true);
 }
 window.addEventListener?.("resize", refreshOfferHelpPosition);
+function showRecheckHelp(button, visible) {
+  button.hidden = !visible;
+  if (!visible && openOfferHelp?.button === button) closeOfferHelp();
+}
+for (const id of ["retry-info", "developers-refresh-info", "publishers-refresh-info"]) {
+  const button = $(id);
+  button.addEventListener("click", () => toggleOfferHelp(button, $("freshness-help")));
+}
+$("freshness-help-close").addEventListener("click", () => closeOfferHelp(true));
+$("freshness-link").addEventListener("click", () => {
+  closeOfferHelp();
+  $("price-freshness").open = true;
+  $("freshness-heading").focus({preventScroll:true});
+});
+if (window.location?.hash === "#price-freshness") $("price-freshness").open = true;
 const bestOfferControls = ["show-best-offers", "developers-show-best-offers", "publishers-show-best-offers", "library-show-best-offers"].map($);
 function syncOfferControls() {
   for (const control of bestOfferControls) {

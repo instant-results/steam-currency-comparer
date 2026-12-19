@@ -63,7 +63,7 @@ deployed as a public service.
 
 On a fresh visit, the wishlist tab automatically compares seven selected games
 using the current baseline and comparison currencies. The example is labeled and
-uses live Steam prices and NBP rates through the normal shared cache. No profile
+uses Steam prices and NBP rates through the normal shared cache. No profile
 is needed, and there is no separate example button.
 
 An existing saved wishlist comparison reconnects first, including its retry
@@ -73,7 +73,11 @@ If another comparison is running, the example waits until work finishes and the
 wishlist tab is visible. Typing a profile dismisses a pending example; submit
 **Compare regional prices** to compare your own wishlist. A failed or cancelled
 example is retried only with **Retry comparison**.
-A successful wishlist comparison offers **Refresh prices** using the usual cache
+The information button beside **Recheck prices** explains how long prices can
+be reused. Its link opens the price and exchange-rate section in **Methodology
+& Details**. The same help is available on Developers and Publishers.
+
+A successful wishlist comparison offers **Recheck prices** using the usual cache
 rules. Partial results offer **Retry comparison**. The **Cheapest alternative
 storefront** label excludes the baseline storefront, even when it costs less.
 
@@ -133,7 +137,7 @@ refresh. Catalog updates can still use their locally saved IDs.
 Catalog page cursors retain their discovery storefront. After changing the baseline,
 **Load more** starts at the first page for the new storefront and deduplicates
 against loaded products. It resumes an existing cursor only when its storefront
-matches. The current tab's **Refresh comparisons** also preserves displayed results
+matches. The current tab's **Recheck prices** also preserves displayed results
 until its loaded-product update finishes; after a failed update it retries that
 selection. Adding or expanding catalogs continues using their displayed currencies.
 
@@ -203,7 +207,7 @@ numeric IDs. The browser applies the Undo window before invoking cleanup.
 
 Removal history retains up to 10,000 App IDs per comparison tab. Additional
 removal at the limit is refused with an explanation. Cleanup uses batches of
-1,000 IDs; fetched-product limits remain unchanged. **Refresh prices** or **Retry comparison** starts
+1,000 IDs; fetched-product limits remain unchanged. **Recheck prices** or **Retry comparison** starts
 a fresh wishlist comparison, clears removals and ends pending Undo notices.
 **Update currencies** and **Retry currency update** retain removals.
 
@@ -441,7 +445,7 @@ catalogs and their pagination remain. New defaults are compared automatically.
 Older combined-tab selections migrate only when they carry an explicit developer
 or publisher selector; old homepage catalogs are not assigned a role.
 New entries use the Steam-logo fallback. Existing results retain their comparison
-currencies until **Update currencies** or **Refresh comparisons** applies the currency-panel choices.
+currencies until **Update currencies** or **Recheck prices** applies the currency-panel choices.
 
 Search remains available during comparisons, while adding, refreshing, and
 expanding catalogs wait for the active comparison to finish or be cancelled.
@@ -489,7 +493,7 @@ explanation with consistent text sizing. The exclusion note sits on its own line
 Currency choices appear in the shared currency panel above the comparison in every visible tab.
 
 Currency selections are shared between tabs. Existing results keep the currencies
-used for that comparison; **Refresh comparisons** applies the current currency-panel
+used for that comparison; **Recheck prices** applies the current currency-panel
 choices to all displayed creator products, including expanded pages. Changing the
 baseline preserves existing cursor context and starts new-storefront discovery from
 the first page on the next Load more. Use it to
@@ -561,7 +565,7 @@ CSV and reload behavior. No sign-in, cookie or API key is required.
 ### Retry catalog comparisons
 
 The comparison control in each catalog results heading describes the available
-operation. Successful comparisons offer **Refresh comparisons**. Failed,
+operation. Successful comparisons offer **Recheck prices**. Failed,
 cancelled, expired or partially failed price comparisons offer **Retry comparison**.
 An interrupted catalog addition or expansion offers **Retry loading NAME**, using
 the organization's name. Initial catalog-registry failures offer **Retry loading
@@ -581,7 +585,7 @@ Each role retains its pending comparison/currency retry through reload in the
 same tab; running jobs reconnect before retry is offered. Removed products stay
 excluded. Removing the target catalog clears its catalog-load retry. Starting
 another comparison, addition or expansion replaces the previous retry context; successful recovery
-restores Refresh comparisons. Name-search failures continue to use Search Steam.
+restores Recheck prices. Name-search failures continue to use Search Steam.
 
 ## Run the command-line prototype
 
