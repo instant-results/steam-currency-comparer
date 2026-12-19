@@ -349,6 +349,47 @@ test("a stale reveal confirmation cannot clear a new search or navigate to a rem
   assert.equal(ctx.buttons()[0].textContent, "+ Add");
 });
 
+test('Steam matches retain their position through compaction and expand on interaction', async () => {
+  const ctx = await searchWithQueue();
+  const list = ctx.get("game-matches"), input = ctx.get("identifier");
+  assert.equal(ctx.get("games-status").textContent, "3 matching games");
+  list.scrollTop = 90;
+  ctx.get("currency-panel-toggle").listeners.click();
+  assert.equal(list.dataset.compact, "true");
+  assert.equal(list.scrollTop, 90);
+  list.listeners.scroll();
+  assert.equal(list.dataset.compact, "false");
+  input.listeners.keydown({key:"Escape"});
+  assert.equal(list.dataset.compact, "true");
+  input.listeners.focus();
+  assert.equal(list.dataset.compact, "false");
+  assert.equal(list.scrollTop, 90);
+  assert.equal(ctx.calls.length, 1);
+  ctx.run("window.gameAdditions.compactMatches()");
+  ctx.buttons()[1].listeners.click();
+  assert.equal(list.dataset.compact, "false");
+  assert.equal(ctx.buttons()[1].dataset.state, "adding");
+  ctx.get("clear-game-search").listeners.click();
+  assert.equal(input.value, "");
+  assert.equal(list.children.length, 0);
+  assert.equal(list.scrollTop, 0);
+  assert.equal(ctx.get("clear-game-search").hidden, true);
+  assert.equal(ctx.get("games-pending").children.length, 1);
+});
+
+test('clear search invalidates an in-flight game lookup', async () => {
+  let finish;
+  const ctx = additionsSetup({fetch:async () => ({ok:true, json:() => new Promise(resolve => finish=resolve)})});
+  ctx.get("identifier").value = "Portal";
+  const request = ctx.run("window.gameAdditions.submit()");
+  await settleAdditions();
+  ctx.get("clear-game-search").listeners.click();
+  finish({games:[{app_id:"620",name:"Portal 2",kind:"Game"}]});
+  await request;
+  assert.equal(ctx.get("game-matches").children.length, 0);
+  assert.equal(ctx.get("games-status").textContent, "");
+});
+
 test('match buttons track active and queued additions, removal and Undo by App ID', async () => {
   const ctx = await searchWithQueue();
   const [existing, first, second] = ctx.buttons();
