@@ -141,8 +141,11 @@ Use **Find a currency or country**, **Select all**, and **Clear** for selection.
 Place currency controls above the comparison, with **Selected:** identifying
 the current choices. Put **Change currencies** beside the summary; it reopens
 the selectors. **Update currencies** is available only while they are expanded.
-**Hide currencies** discards unapplied edits, restores the active tab's displayed
-currencies and closes setup. Explain this beside the expanded controls. Automatic
+Use **Hide currencies** when closing keeps the selection and **Cancel** when
+closing discards edits. Keep **Selected** and **Displayed** distinct. With no
+alternatives, prompt for at least one comparison currency. Polish proposals
+are **Zmień waluty**, **Ukryj waluty**, **Anuluj** and **Zaktualizuj waluty**.
+Use **Anuluj** only for the currency draft while the panel is editable. Automatic
 collapse during submission preserves that request. See [layout decisions](DESIGN_DECISIONS.md#currency-setup-and-comparison-width).
 The currencies panel contains selection/update guidance without a repeated app
 description or decorative footer icon.

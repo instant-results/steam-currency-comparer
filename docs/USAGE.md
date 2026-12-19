@@ -91,9 +91,10 @@ The server's shared worker, request pacing and job limits still apply.
 Currency selection sits above the full-width comparison. The selectors collapse
 when a run starts or saved results are restored; **Change currencies** reopens
 them without changing results. The button sits beside the selection summary;
-**Update currencies** appears only in the expanded panel. **Hide currencies**
-discards unapplied changes and restores the active tab's displayed currencies.
-Before any results exist, hiding restores the choices from opening setup instead.
+**Update currencies** appears only in the expanded panel with a comparison.
+**Hide currencies** becomes **Cancel** when there are unapplied changes.
+**Cancel** restores the active tab's displayed currencies and closes the panel.
+Before any results exist, cancelling restores the choices from opening setup.
 Automatic collapse when submitting preserves the requested currencies. Picker
 lists sit side by side on wider screens and stack on phones. During loading,
 reopening is allowed but selection stays locked.

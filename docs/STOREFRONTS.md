@@ -10,7 +10,8 @@ Available in `0.7.0-beta`, integrated into `main` through
 Use the searchable currency panel above the comparison to find a currency or
 country. Selectors collapse when a comparison starts or saved results are restored;
 Change currencies reopens them from beside the selection summary. Update currencies
-appears only while expanded. Hide currencies discards unapplied edits and restores
+appears only while expanded. Hide currencies becomes Cancel when closing would
+discard edits. Cancel restores
 the active tab's displayed currencies; automatic collapse during a run preserves
 the submitted selection.
 The picker lists sit side by side above 600px and stack on smaller screens. Select all

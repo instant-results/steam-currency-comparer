@@ -23,7 +23,7 @@ and the hidden attribute; return focus when hiding a focused selector.
 
 Above 600px the two bounded, scrollable picker lists sit side by side. Within
 each list, currency cards adapt to available width. At 600px and below the lists
-stack, with one card per row and bounded height. Hiding the panel manually discards
+stack, with one card per row and bounded height. Cancel discards
 unapplied edits and restores the active tab's displayed currencies; before results
 exist it restores the choices from opening setup. This also resets remembered
 baseline conflicts. Preserve submitted selections during automatic collapse and

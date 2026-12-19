@@ -233,7 +233,6 @@ function setCurrencyPanelExpanded(expanded, discardChanges = false) {
   if (!expanded && body.contains(document.activeElement)) toggle.focus();
   body.hidden = !expanded;
   toggle.setAttribute("aria-expanded", String(expanded));
-  toggle.textContent = expanded ? "Hide currencies" : "Change currencies";
   if (expanded) {
     const selection = currencySelection();
     currencyPanelRestoreSelection = {home: selection.home, regions: [...selection.regions]};
@@ -268,13 +267,25 @@ function validCurrencies(value) {
 function refreshCurrencyAction() {
   const catalog = window.creatorPane?.active;
   const displayed = displayedCurrencySelection();
-  const selected = currencySelection(), button = $("update-currencies");
-  button.disabled = comparisonCoordinator.busy || !validCurrencies(selected) || !displayed || sameCurrencies(selected, displayed);
-  $("currency-update-help").hidden = !displayed;
-  $("currency-edit-help").hidden = !displayed;
-  $("currency-update-help").textContent = displayed ? `Displayed: ${currencyLabel(displayed)}. Updates apply to this tab.${!catalog && wishlistExpired ? " Updating currencies will reload this saved comparison." : ""}` : "";
   syncCurrencyPanel(Boolean(displayed));
-  button.hidden = !displayed || $("currency-panel-body").hidden;
+  const selected = currencySelection(), button = $("update-currencies");
+  const collapsed = $("currency-panel-body").hidden;
+  const restore = displayed || currencyPanelRestoreSelection;
+  const locked = comparisonCoordinator.busy;
+  const pending = !locked && restore && !sameCurrencies(selected, restore);
+  const valid = validCurrencies(selected);
+  $("currency-panel-toggle").textContent = collapsed ? "Change currencies" : pending ? "Cancel" : "Hide currencies";
+  button.disabled = !displayed || !pending || !valid;
+  button.hidden = !displayed || collapsed;
+
+  const help = $("currency-edit-help");
+  help.hidden = locked || (!displayed && valid);
+  if (!valid) help.textContent = "Select at least one comparison currency.";
+  else if (pending) help.textContent = "Update currencies to apply your selection to this tab.";
+  else help.textContent = "Currency changes apply to the current tab.";
+
+  $("currency-update-help").hidden = !displayed;
+  $("currency-update-help").textContent = displayed ? `Displayed: ${currencyLabel(displayed)}.${!catalog && wishlistExpired ? " Updating currencies will reload this saved comparison." : ""}` : "";
   window.gameAdditions?.refreshControls();
 }
 function updateSelections(event) {
