@@ -142,6 +142,29 @@ Once these checks are stable, consider Firefox, WebKit and GitHub Actions.
 For public deployments, evaluate staging tests and lightweight production
 checks separately. Continue manual reviews for clarity and ease of use.
 
+### Exploratory review and automated browser tests
+
+An LLM can use Playwright to explore a running app. The choice is which
+behaviours to explore afresh and which to capture in a repeatable test suite.
+
+| Question | LLM-guided exploratory review | Automated Playwright tests |
+|---|---|---|
+| Does the page look balanced? | Can judge hierarchy, spacing and visual emphasis in context. | Screenshot comparisons flag changes against an approved baseline. A reviewer decides whether the change helps. |
+| Is the interaction intuitive? | Can question labels and try unexpected paths. Validate usability assumptions with users. | Verifies defined outcomes, such as what happens to a pending selection when the panel closes. |
+| Can it uncover unexpected issues? | Can follow a clue, change direction and investigate related screens. | Can catch unexpected errors and visual changes within the scenarios exercised. |
+| Do headings align with prices? | Can spot drift and inspect browser measurements on demand. | Can assert pixel tolerances at set widths, scroll positions and locales. |
+| Can it repeat hundreds of cases? | Coverage and observations can vary between runs. | Replays the same cases with controlled data. Tests and fixtures need maintenance. |
+| Can it run after each commit? | Requires an agent workflow and model access for each review. | Can run unattended in CI once configured. Browser installation and execution consume runner time. |
+| Can it simulate network failures? | Can explore recovery using mocks or browser tools when available. | Can reproduce timeouts, partial responses and retries with scripted routes. |
+| Can it compare historical screenshots? | Can interpret differences when previous screenshots are available. | Can store baselines and flag differences automatically. Stable fonts, data and browser environments reduce noise. |
+| Can it explain confusing behaviour? | Can propose reasons and alternatives for review. | Traces and screenshots show what happened. They do not establish how a user interpreted it. |
+| Can it suggest and implement fixes? | A coding agent with project access can propose edits and verify them. | A test can reproduce a defect and verify its fix. Implementation is separate. |
+| Does it require AI access? | Requires a model, either hosted or local. | Runs without a model or AI subscription. |
+
+For example, explore whether users can tell which comparison a currency change
+affects. Once the intended behaviour is agreed, automate the sequence of editing,
+cancelling, reopening and checking the selection in each tab.
+
 ## Deferred stage: the user's owned library
 
 The prototype is hidden and disabled during normal use. Successful authenticated
