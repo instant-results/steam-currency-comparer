@@ -479,6 +479,7 @@ test('reloading an active addition reconnects without submitting the selection t
   assert.equal(ctx.run('window.gameAdditions.busy'),false);
   assert.deepEqual(JSON.parse(ctx.saved.get('polisher-game-additions')).queued,[]);
   assert.equal(ctx.get('results-title').textContent,'Example + added games');
+  assert.equal(ctx.get('row-count').textContent,'2 of 2 games');
   assert.match(ctx.get('profile-attribution').textContent,/manually added/);
 });
 

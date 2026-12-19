@@ -20,9 +20,19 @@ test("a fresh page automatically compares the example once using current selecti
   assert.deepEqual(starts[0].body, {identifier:"example",home:"gb",regions:["no"],order:"name",offer_basis:"game"});
   assert.equal(ctx.get("identifier").value, "");
   assert.equal(ctx.get("results-title").textContent, "Example price comparison");
-  assert.match(ctx.get("profile-attribution").textContent, /Curated example wishlist/);
+  assert.equal(ctx.get("profile-attribution").textContent, "Curated sample of games");
+  assert.match(ctx.get("row-count").textContent, /^1 of 1 games?$/);
+  assert.equal(ctx.get("notice").hidden, true);
   assert.equal(ctx.run("comparisonCoordinator.busy"), false);
   assert.doesNotMatch(pageHtml, /id="demo"|Try an example comparison|or run an example/);
+});
+
+test("the automatic example still displays comparison warnings", async () => {
+  const ctx = creatorSetup();
+  ctx.snapshots.push(wishlistSnapshot("complete", {warnings:["Using cached rates."]}));
+  ctx.ready(); await settle();
+  assert.equal(ctx.get("notice").hidden, false);
+  assert.equal(ctx.get("notice").textContent, "Using cached rates.");
 });
 
 test("restored personal and example jobs take priority over automatic loading", async () => {
