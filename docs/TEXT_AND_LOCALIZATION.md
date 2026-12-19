@@ -209,6 +209,11 @@ same right edge across rows. Original amount and code form one unit that can
 wrap together below the converted price when space is limited. Do not change
 comparison arithmetic, sale-note currencies, or CSV values.
 
+In Methodology & Details, **How are discounts calculated?** (Polish proposal
+**Jak obliczamy rabaty?**) explains Steam percentages, calculated discounts
+and effective savings. Keep the ≈ symbol in examples. Use the regular price
+of the standalone game as the reference for effective savings.
+
 With best offers enabled, show Game price primary and Steam's best offer primary
 radio labels under Primary offer. A cheaper alternative's discount badge uses
 the word effective and a distinct purple style; its tooltip explains the regular
