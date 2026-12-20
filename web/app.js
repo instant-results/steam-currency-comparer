@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-let items = [], filter = "all", sort = "arrival", direction = 1, job = null, running = false, demoMode = false, timer = null, lastRequest = null;
+let items = [], filter = "all", discountFilter = "any", availability = "hide", sort = "arrival", direction = 1, job = null, running = false, demoMode = false, timer = null, lastRequest = null;
 let displayedWishlist = null, pendingCurrency = null, retryCurrency = null, wishlistExpired = false;
 const money = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format;
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
@@ -230,7 +230,7 @@ function displayedCurrencySelection() {
 function setCurrencyPanelExpanded(expanded, discardChanges = false) {
   const body = $("currency-panel-body"), toggle = $("currency-panel-toggle");
   // Return focus before hiding a control used to start a currency update.
-  if (!expanded && body.contains(document.activeElement)) toggle.focus();
+  if (!expanded && (body.contains(document.activeElement) || document.activeElement === $("update-currencies"))) toggle.focus();
   body.hidden = !expanded;
   toggle.setAttribute("aria-expanded", String(expanded));
   if (expanded) {
@@ -274,17 +274,18 @@ function refreshCurrencyAction() {
   const locked = comparisonCoordinator.busy;
   const pending = !locked && restore && !sameCurrencies(selected, restore);
   const valid = validCurrencies(selected);
-  $("currency-panel-toggle").textContent = collapsed ? "Change currencies" : pending ? "Cancel" : "Hide currencies";
-  button.disabled = !displayed || !pending || !valid;
-  button.hidden = !displayed || collapsed;
+  $("currency-panel-toggle").textContent = collapsed ? "Change currencies" : "Cancel";
+  button.disabled = !pending || !valid;
+  button.hidden = collapsed;
 
   const help = $("currency-edit-help");
-  help.hidden = locked || (!displayed && valid);
-  if (!valid) help.textContent = "Select at least one comparison currency.";
-  else if (pending) help.textContent = "Update currencies to apply your selection to this tab.";
-  else help.textContent = "Currency changes apply to the current tab.";
+  help.hidden = locked || valid;
+  help.textContent = valid ? "" : "Select at least one comparison currency.";
 
-  $("currency-update-help").hidden = !displayed;
+  const reminder = $("wishlist-currencies");
+  reminder.hidden = !collapsed || catalog || !displayed || sameCurrencies(selected, displayed);
+  if (!reminder.hidden) reminder.textContent = `Displayed: ${currencyLabel(displayed)}`;
+  $("currency-update-help").hidden = collapsed || !displayed;
   $("currency-update-help").textContent = displayed ? `Displayed: ${currencyLabel(displayed)}.${!catalog && wishlistExpired ? " Updating currencies will reload this saved comparison." : ""}` : "";
   window.gameAdditions?.refreshControls();
 }
@@ -586,17 +587,20 @@ function gameArtwork(appId) {
   frame.append(img);
   return frame;
 }
+const defaultProfileHelp = $("profile-help").textContent || "";
 function showProfile(profile) {
+  const personal = profile && profile !== "selection" && profile !== "example";
+  $("profile-help").textContent = personal && items.length ? `Loaded wishlist: ${profile}` : defaultProfileHelp;
   currentProfile = profile || "";
   if (profile === "selection") {
     currentProfile = ""; $("profile-attribution").textContent = "Manually selected games";
   } else if (profile === "example") {
     $("profile-attribution").textContent = items.some(item => item.manually_added)
       ? "Curated example wishlist + manually added games" : "Curated sample of games";
-  } else {
-    $("profile-attribution").textContent = profile ? `Wishlist: ${profile}` : "Saved comparison · profile was not recorded by the earlier app version";
+  } else if (!profile) {
+    $("profile-attribution").textContent = "Saved comparison · profile was not recorded by the earlier app version";
   }
-  $("profile-attribution").hidden = false;
+  $("profile-attribution").hidden = Boolean(personal);
 }
 function restoreRequest(saved) {
   const request = saved?.request;
@@ -666,15 +670,13 @@ function saveWishlist() {
   if (!displayedWishlist && !job) return;
   saveJob({...job, request: lastRequest, displayed: displayedWishlist, pending: pendingCurrency, retryCurrency, expired: wishlistExpired,
     removals: wishlistRemovals.serialize(),
-    view: {search: $("search").value, filter, sort, direction, showUnavailable: $("show-unavailable").checked}});
+    view: {search: $("search").value, filter, discountFilter, sort, direction, availability}});
 }
 function applyWishlistSnapshot(data, body) {
   filterWishlistSnapshot(data);
   lastRequest = body; demoMode = body.identifier === "example";
   showBaseline(body.home); items = data.items; showRates(data.rates);
   $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison";
-  $("wishlist-currencies").textContent = `Displayed: ${currencyLabel(body)}`;
-  $("wishlist-currencies").hidden = false;
   render();
 }
 async function updateWishlistCurrencies(selection = currencySelection()) {
@@ -1140,24 +1142,60 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   for (const [index, name] of [[0,"pinned-game"],[1,"pinned-home"],[2,"scrolling-storefronts"],[3,"pinned-difference"]]) tr.children[index].className = `${tr.children[index].className || ""} ${name}`.trim();
   return tr;
 }
-function hiddenUnavailable(item) {
-  return !item.comparison && !item.manually_added && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
+function unavailableProduct(item) {
+  return !item.comparison && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
 }
-function matchesWishlistFilter(item) {
-  if (filter === "all") return true;
-  if (filter === "discounts") return hasDifferentDiscounts(item.comparison);
-  if (filter === "skipped") return !item.comparison;
-  return item.comparison?.is_fair === (filter === "fair");
+function hiddenUnavailable(item) {
+  return !item.manually_added && unavailableProduct(item);
+}
+const priceFilters = ["all", "fair", "expensive", "skipped"];
+const discountFilters = ["any", "same", "discounts"];
+function matchesPrice(item, key) {
+  if (key === "all") return true;
+  if (key === "skipped") return !item.comparison;
+  return item.comparison?.is_fair === (key === "fair");
+}
+function matchesDiscount(item, key) {
+  if (key === "any") return true;
+  return key === "same" ? hasSameDiscounts(item.comparison) : hasDifferentDiscounts(item.comparison);
+}
+function filterWishlist(eligible) {
+  const discount = filter === "skipped" ? "any" : discountFilter;
+  const counts = {all:0, fair:0, expensive:0, skipped:0, any:0, same:0, discounts:0};
+  const visible = eligible.filter(item => {
+    const priceMatch = matchesPrice(item, filter);
+    const discountMatch = matchesDiscount(item, discountFilter);
+    // Uncompared pauses the discount selection, including in its prospective count.
+    if (!item.comparison) counts.skipped++;
+    if (discountMatch) {
+      counts.all++;
+      if (item.comparison) counts[item.comparison.is_fair ? "fair" : "expensive"]++;
+    }
+    if (!priceMatch) return false;
+    counts.any++;
+    if (hasSameDiscounts(item.comparison)) counts.same++;
+    if (hasDifferentDiscounts(item.comparison)) counts.discounts++;
+    return filter === "skipped" || discountMatch;
+  });
+  for (const [key, count] of Object.entries(counts)) {
+    if (key !== "all") $("count-" + key).textContent = count;
+  }
+  $("count-total").textContent = items.length ? counts.all : (running || demoMode || wishlistRemovals.size ? "0" : "—");
+  document.querySelectorAll('.filter:not(.library-filter)').forEach(button => {
+    const key = button.dataset.filter;
+    const active = key === filter || key === discount;
+    button.disabled = filter === "skipped" && discountFilters.includes(key) && key !== "any";
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  return visible;
 }
 function matchesWishlistSearch(item, query) {
   return item.name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
 }
 function setWishlistFilter(value) {
-  filter = value;
-  document.querySelectorAll('.filter:not(.library-filter)').forEach(button => {
-    button.classList.toggle("active", button.dataset.filter === filter);
-    button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
-  });
+  if (discountFilters.includes(value)) discountFilter = value;
+  else if (priceFilters.includes(value)) filter = value;
 }
 function render() {
   const manualGames = items.some(item => item.manually_added);
@@ -1168,18 +1206,12 @@ function render() {
   updateStorefronts($("wishlist-storefront-headings"), resultHome, regions, sortWishlist);
   setComparisonLayout($("wishlist-table"), resultHome, regions);
   $("export-csv").disabled = !items.length;
-  syncCardFilter($("wishlist-panel"), filter);
   $("filter-help").hidden = filter !== "skipped";
   const viewItems = items.map(item => displayItem(item, resultHome, regions));
-  const comparable = viewItems.filter(item => item.comparison);
-  $("count-total").textContent = items.length || (running || demoMode || wishlistRemovals.size ? "0" : "—");
-  $("count-fair").textContent = comparable.filter(item => item.comparison.is_fair).length;
-  $("count-expensive").textContent = comparable.filter(item => !item.comparison.is_fair).length;
   const search = $("search").value.trim();
-  const showUnavailable = $("show-unavailable").checked;
-  const hiddenCount = showUnavailable ? 0 : viewItems.filter(hiddenUnavailable).length;
-  const visible = viewItems.filter(item => (showUnavailable || !hiddenUnavailable(item)) &&
-    matchesWishlistSearch(item, search) && matchesWishlistFilter(item));
+  const hiddenCount = availability === "hide" ? viewItems.filter(hiddenUnavailable).length : 0;
+  const searched = viewItems.filter(item => matchesWishlistSearch(item, search));
+  const visible = filterWishlist(filterAvailability(searched));
   sortGames(visible, sort, direction, resultHome, regions);
   const rows = $("rows");
   const visibleIds = new Set(visible.map(item => item.app_id));
@@ -1253,7 +1285,6 @@ async function start(body, preserveRemovals = false) {
     removalNotices.commitOwner("wishlist"); wishlistRemovals = newWishlistRemovals(); wishlistArrivalOrder.clear();
   }
   displayedWishlist = null; pendingCurrency = null; retryCurrency = null; wishlistExpired = false;
-  $("wishlist-currencies").hidden = true;
   clearTimeout(timer); sort = "arrival"; job = null; saveJob(null); demoMode = body.identifier === "example"; items = []; lastRequest = body; showBaseline(body.home || "pl"); showProfile(body.identifier); $("search").value = ""; notice(""); setBusy(true); $("cancel").disabled = true; $("cancel-label").textContent = "Connecting…"; status("CONNECTING", true); $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison"; $("progress-label").textContent = "Loading wishlist…"; $("progress").value = 0; showRates([]); render();
   try {
     const excluded = wishlistRemovals.exclusions();
@@ -1275,8 +1306,7 @@ async function poll() {
     const complete = ["complete", "partial", "cancelled", "failed"].includes(data.state);
     if (["complete", "partial"].includes(data.state) && lastRequest && items.length) {
       displayedWishlist = {request: {...lastRequest, home: data.home || lastRequest.home || "pl"}, data};
-      $("wishlist-currencies").textContent = `Displayed: ${currencyLabel(displayedWishlist.request)}`;
-      $("wishlist-currencies").hidden = false; saveWishlist();
+      saveWishlist();
     }
     status(data.state.toUpperCase(), !complete); if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; } $("progress-label").textContent = data.message; $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
     if (data.error) notice(data.error, true);
@@ -1415,7 +1445,10 @@ document.querySelectorAll('[name="home"], [name="region"]').forEach(el => el.add
 updateSelections();
 comparisonCoordinator.subscribe(updateSelections);
 $("update-currencies").addEventListener("click", () => {
-  if (window.creatorPane?.active) window.creatorPane.updateCurrencies();
+  if (!displayedCurrencySelection()) {
+    setCurrencyPanelExpanded(false);
+    refreshCurrencyAction();
+  } else if (window.creatorPane?.active) window.creatorPane.updateCurrencies();
   else if (!window.libraryPane?.active) updateWishlistCurrencies();
 });
 $("cancel").addEventListener("click", async () => { if (window.gameAdditions?.busy) { await window.gameAdditions.cancel(); return; } const target = pendingCurrency?.job || job; if(!target) return; $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; try { await request(`/api/jobs/${target.id}/cancel`, {method: "POST", body: "{}", headers: {Authorization: `Bearer ${target.token}`}}); $("progress-label").textContent = "Cancelling — waiting for the current request to finish…"; } catch(error) { notice(error.message, true); $("cancel").disabled = false; $("cancel-label").textContent = "Cancel comparison"; } });
@@ -1424,7 +1457,10 @@ $("retry").addEventListener("click", () => {
   else if(lastRequest) start(lastRequest);
 });
 $("search").addEventListener("input", render);
-$("show-unavailable").addEventListener("change", render);
+document.querySelectorAll("[data-availability]").forEach(button => button.addEventListener("click", () => {
+  availability = button.dataset.availability;
+  render();
+}));
 let openOfferHelp = null, offerHelpObserver = null;
 function closeOfferHelp(returnFocus = false) {
   if (!openOfferHelp) return;
@@ -1526,6 +1562,7 @@ for (const options of document.querySelectorAll(".display-options")) {
     button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
   });
   const filters = options.parentElement.querySelector(".filters");
+  if (filters.classList.contains("discount-filters")) { options.before(button); continue; }
   const picker = node("select", undefined, "card-filter");
   picker.setAttribute("aria-label", filters.getAttribute("aria-label"));
   for (const filterButton of filters.querySelectorAll("button")) {
@@ -1564,6 +1601,28 @@ document.querySelectorAll('.filter:not(.library-filter)').forEach(button => butt
   setWishlistFilter(button.dataset.filter);
   render();
 }));
+function matchesAvailability(item, key) {
+  if (key === "only") return unavailableProduct(item);
+  return key === "all" || !hiddenUnavailable(item);
+}
+function filterAvailability(searched) {
+  const matching = searched.filter(item => matchesPrice(item, filter) &&
+    (filter === "skipped" || matchesDiscount(item, discountFilter)));
+  $("products-all").textContent = matching.length;
+  $("products-hide").textContent = matching.length - matching.filter(hiddenUnavailable).length;
+  $("products-only").textContent = matching.filter(unavailableProduct).length;
+  document.querySelectorAll("[data-availability]").forEach(button => {
+    const active = button.dataset.availability === availability;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  return searched.filter(item => matchesAvailability(item, availability));
+}
+function hasSameDiscounts(comparison) {
+  const percent = comparison?.home_price?.discount_percent;
+  return Number.isFinite(percent) && comparison.alternatives.length > 0 &&
+    comparison.alternatives.every(price => price.discount_percent === percent);
+}
 function sortWishlist(column) {
   ({sort, direction} = nextTableSort(sort, direction, column));
   render();
@@ -1602,7 +1661,10 @@ if (document.modelContext?.registerTool) {
       execute(input) {
         if (!input || typeof input.search !== "string" || input.search.length > 200 || !["all", "fair", "expensive", "discounts", "skipped"].includes(input.category)) throw new Error("Invalid result filter");
         $("search").value = input.search;
-        document.querySelector(`[data-filter="${input.category}"]`).click();
+        filter = "all";
+        discountFilter = "any";
+        setWishlistFilter(input.category);
+        render();
         return {summary: $("row-count").textContent, example: demoMode};
       }
     }, {signal: lifecycle.signal})).catch(() => {});
@@ -1621,9 +1683,13 @@ try {
       retryCurrency = validCurrencies(saved.retryCurrency) ? saved.retryCurrency : null;
       const view = saved.view || {};
       $("search").value = typeof view.search === "string" ? view.search : "";
-      setWishlistFilter(["all", "fair", "expensive", "discounts", "skipped"].includes(view.filter) ? view.filter : "all");
+      filter = priceFilters.includes(view.filter) ? view.filter : "all";
+      discountFilter = discountFilters.includes(view.discountFilter) ? view.discountFilter
+        : view.filter === "discounts" ? "discounts" : "any";
       sort = validTableSort(view.sort, displayedWishlist.request.regions);
-      direction = view.direction === -1 ? -1 : 1; $("show-unavailable").checked = view.showUnavailable === true;
+      direction = view.direction === -1 ? -1 : 1;
+      availability = ["all", "hide", "only"].includes(view.availability) ? view.availability :
+        view.showUnavailable === true ? "all" : "hide";
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
       if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {
         pendingCurrency = saved.pending; retryCurrency = {home: pendingCurrency.request.home, regions: pendingCurrency.request.regions};

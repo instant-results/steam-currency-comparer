@@ -90,9 +90,10 @@ The server's shared worker, request pacing and job limits still apply.
 
 Currency selection sits above the full-width comparison. The selectors collapse
 when a run starts or saved results are restored; **Change currencies** reopens
-them without changing results. The button sits beside the selection summary;
-**Update currencies** appears only in the expanded panel with a comparison.
-**Hide currencies** becomes **Cancel** when there are unapplied changes.
+them without changing results. Below the selection summary, **Change currencies**
+becomes **Update currencies** with **Cancel** to its right. **Exchange rates**
+jumps to the rates section. Before results load, Update keeps valid choices
+for the next comparison without starting a request.
 **Cancel** restores the active tab's displayed currencies and closes the panel.
 Before any results exist, cancelling restores the choices from opening setup.
 Automatic collapse when submitting preserves the requested currencies. Picker
@@ -155,7 +156,13 @@ beside a title for details, including regular prices and credits. To compare
 purchase options, enable Steam’s best offers under **Display options** and
 expand a card to see available purchase links and secondary prices.
 
-Choose a filter from **All games**. Tap **Name**, the baseline currency,
+In Wishlist, choose a regional discount filter and tap a price statistic to
+combine the two. Counts reflect the search, availability setting and the other
+filter. **Uncompared** pauses discount filtering. Select another price category
+to resume it. **Same percentage** includes games with a confirmed 0% discount
+in every selected storefront.
+
+Tap **Name**, the baseline currency,
 **Difference** or **%** to sort by title, baseline price, signed difference or
 percentage. The next line scrolls horizontally. Tap a currency there to sort
 by that storefront's converted price.
@@ -938,7 +945,7 @@ establish identical regional offers.
 
 Select a baseline in the searchable currency panel above the comparison and one to 36 other currencies.
 The baseline cannot also be an alternative. Select all chooses every other
-representative storefront; Clear removes alternatives. Search does not deselect
+representative storefront; Clear all removes alternatives. Search does not deselect
 hidden choices. The browser and API use the same 37-currency registry. See
 [supported storefronts and table behavior](STOREFRONTS.md) for the complete mapping,
 pinned columns, synchronized horizontal scrolling and amount-unit validation.
@@ -1068,8 +1075,10 @@ for each of the 37 supported live currencies.
 
 On phones, open **Display options** to find the checkbox. On wider screens,
 the checkbox sits directly above the comparison table in each tab. Wishlist
-groups it with Show unavailable products in a wrapping row above the game
-filters. Catalog display checkboxes also appear above their filters. The blue
+places its primary offer choices to the right when space permits. The Availability
+row can show all products, hide unavailable ones or show only unavailable ones.
+Request failures alone do not count as unavailable. Manually added games stay
+visible under Available. Discounts across storefronts compares percentages. Catalog display checkboxes also appear above their filters. The blue
 circular i button after its label opens an explanation without
 changing the checkbox. Close it with its circular X, the i button or Escape.
 Clicking elsewhere leaves it open. The bubble opens centered on the i, adjusting

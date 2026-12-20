@@ -92,10 +92,10 @@
   $("currency-panel-body").addEventListener("change", compactMatches);
   $("search").addEventListener("input", compactMatches);
   $("wishlist-panel").addEventListener("click", event => {
-    if (event.target.closest(".filter, .sort")) compactMatches();
+    if (event.target.closest(".filter, .row-option, .sort")) compactMatches();
   });
   $("wishlist-panel").addEventListener("change", event => {
-    if (event.target.matches(".card-filter, #show-unavailable")) compactMatches();
+    if (event.target.matches(".card-filter")) compactMatches();
   });
   function save() {
     try { sessionStorage.setItem(storageKey, JSON.stringify({queued: [...queued], batch, paused})); } catch (_) {}
@@ -149,24 +149,26 @@
     const item = displayItem(source, resultHome, comparisonRegions(lastRequest?.regions, items));
     const search = $("search").value.trim();
     const query = matchesWishlistSearch(item, search) ? "" : search;
-    const category = matchesWishlistFilter(item) ? "" : filter;
-    const unavailable = !$("show-unavailable").checked && hiddenUnavailable(item);
-    const blocked = query || category || unavailable;
+    const category = matchesPrice(item, filter) ? "" : filter;
+    const discount = !matchesDiscount(item, discountFilter) && (filter !== "skipped" || category) ? discountFilter : "";
+    const unavailable = !matchesAvailability(item, availability);
+    const blocked = query || category || discount || unavailable;
     // A background update can change which controls hide the game while the dialog is open.
-    if (blocked && (!approved || approved.query !== query || approved.category !== category ||
+    if (blocked && (!approved || approved.query !== query || approved.category !== category || approved.discount !== discount ||
         approved.unavailable !== unavailable)) {
-      pendingReveal = {id, query, category, unavailable};
+      pendingReveal = {id, query, category, discount, unavailable};
       $("reveal-title").textContent = `${item.name} is hidden in the comparison`;
       const reasons = $("reveal-reasons");
       reasons.replaceChildren();
       if (query) reasons.append(node("li", `Clear the wishlist search “${query}”.`));
       if (category) {
         const active = [...document.querySelectorAll('.filter:not(.library-filter)')].find(el => el.dataset.filter === category);
-        reasons.append(node("li", `Change the “${active.textContent.trim()}” filter to “All games”.`));
+        reasons.append(node("li", `Change the “${(active.querySelector(".filter-label") || active).textContent.trim()}” filter to “All games”.`));
       }
-      if (unavailable) reasons.append(node("li", "Turn on “Show unavailable products”."));
+      if (discount) reasons.append(node("li", "Change the regional discount filter to All discount values."));
+      if (unavailable) reasons.append(node("li", "Set Availability to Any."));
       $("reveal-confirm").textContent = reasons.children.length > 1 ? "Apply changes and show game"
-        : query ? "Clear search and show game" : category ? "Clear filter and show game" : "Show unavailable products";
+        : query ? "Clear search and show game" : category || discount ? "Clear filter and show game" : "Show game";
       if (!reveal.open) reveal.showModal();
       $("reveal-title").focus();
       return;
@@ -175,7 +177,8 @@
     if (blocked) {
       if (query) $("search").value = "";
       if (category) setWishlistFilter("all");
-      if (unavailable) $("show-unavailable").checked = true;
+      if (discount) setWishlistFilter("any");
+      if (unavailable) availability = "all";
       render();
     }
     const row = rowCache.get(id)?.row;

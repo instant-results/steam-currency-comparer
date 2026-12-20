@@ -15,9 +15,9 @@ during a run, while the existing job lock keeps selections disabled. Completion,
 polling and tab changes do not repeatedly close a manually reopened panel.
 
 Keep Selected: distinct from Displayed: so editing the setup never relabels saved
-prices. Place the disclosure beside the selection summary, wrapping it below
-when space is limited. Update currencies and its help belong inside the expanded
-body and disappear when it closes. Empty selections and large currency counts have
+prices. Place Change currencies below the selection summary. When expanded,
+place Update currencies in the same position with Cancel to its right.
+Keep the Exchange rates link available in both states. Empty selections and large currency counts have
 explicit summaries. Disclosure uses a native button, aria-expanded, aria-controls
 and the hidden attribute; return focus when hiding a focused selector.
 

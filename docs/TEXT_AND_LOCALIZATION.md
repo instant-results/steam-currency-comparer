@@ -88,10 +88,7 @@ proposal **Przykładowe porównanie cen** and **Wybrane gry**). Omit the
 success banner. Keep warnings and identify manually added games in the heading.
 The table footer shows counts only, including any hidden unavailable games.
 
-Show number · Complete inside the Games checked card when wishlist/example
-processing finishes with complete status. Match Complete and its separator to
-the number's font size and weight. Allow wrapping between number and status;
-on narrow screens, give Games checked its own row above the other two cards.
+Keep Complete as an accessible status outside the interactive price counts.
 Hide the now-empty progress area. Active, partial, failed, cancelled and expired states retain their
 progress/status presentation. Complete describes finished processing, including
 checked products with unavailable prices; it does not promise full price coverage.
@@ -100,7 +97,7 @@ checked products with unavailable prices; it does not promise full price coverag
 
 Use **Update currencies** for the explicit action on a completed comparison in the
 current tab. **Displayed: PLN against USD and EUR** identifies the snapshot in use;
-currency-panel choices can differ while the user prepares another selection. Pending
+the collapsed selector shows it only when the wishlist and selection differ. Pending
 progress names the requested currencies without changing displayed price labels.
 **Retry currency update** repeats a failed or cancelled selection. An expired
 source is recreated automatically by Update currencies; progress identifies
@@ -139,13 +136,11 @@ not imply an EU-wide price. See [picker flag design](DESIGN_DECISIONS.md#currenc
 
 Use **Find a currency or country**, **Select all**, and **Clear** for selection.
 Place currency controls above the comparison, with **Selected:** identifying
-the current choices. Put **Change currencies** beside the summary; it reopens
-the selectors. **Update currencies** is available only while they are expanded.
-Use **Hide currencies** when closing keeps the selection and **Cancel** when
-closing discards edits. Keep **Selected** and **Displayed** distinct. With no
-alternatives, prompt for at least one comparison currency. Polish proposals
-are **Zmień waluty**, **Ukryj waluty**, **Anuluj** and **Zaktualizuj waluty**.
-Use **Anuluj** only for the currency draft while the panel is editable. Automatic
+the current choices. Place **Change currencies** below the summary. When
+expanded, show **Update currencies** followed by **Cancel**. Use **Clear all**
+for removing all alternatives and **Exchange rates** for the in-page link.
+Polish proposals are **Zmień waluty**, **Zaktualizuj waluty**, **Anuluj**,
+**Wyczyść wszystko** and **Kursy walut**. Automatic
 collapse during submission preserves that request. See [layout decisions](DESIGN_DECISIONS.md#currency-setup-and-comparison-width).
 The currencies panel contains selection/update guidance without a repeated app
 description or decorative footer icon.
@@ -218,6 +213,23 @@ In Methodology & Details, **How are discounts calculated?** (Polish proposal
 and effective savings. Keep the ≈ symbol in examples. Use the regular price
 of the standalone game as the reference for effective savings.
 
+Wishlist uses Availability (Dostępność) and Discounts across storefronts
+(Rabaty w poszczególnych sklepach). Availability includes Any,
+Available and Unavailable. The discount choices compare percentages,
+including Same percentage (Taki sam procent) and Different percentage
+(Inny procent).
+
+Wishlist display options precede the full-width regional discount filters and
+the centered price comparison buttons. All discount values (Wszystkie wartości
+rabatów) clears only the discount filter. Same percentage
+requires matching known percentages, including zero across every storefront.
+Uncompared (Nieporównane) pauses discount filtering until another price is chosen.
+Exchange rates shares the selection heading row. Only invalid currency selections
+need a prompt beside the search label.
+
+The methodology heading "What does this comparison include?" translates as
+"Co obejmuje porównanie?".
+
 For discounted games, show the current price, discount badge and crossed-out
 regular price in that order. Use the same baseline unit for both prices
 (e.g. zł). Other storefronts also show both amounts in the original currency.
@@ -258,8 +270,8 @@ Keep compact country labels inline with amounts on narrow screens.
 ## Best-offer display control
 
 Place **Show Steam's best purchase offers alongside game prices** directly above
-the comparison table in every tab. Wishlist and the internal library place it and
-Show unavailable products in a dedicated wrapping row above result filters.
+the comparison table in every tab. Wishlist places the primary offer choices beside the checkbox when space allows.
+The internal library retains its unavailable products checkbox.
 Catalog credit and best-offer checkboxes also precede their filters, after the
 overview. Match checkbox typography; narrower
 layouts wrap complete controls and allow the long offer label to wrap naturally.
@@ -368,6 +380,8 @@ Game-title arrow styling remains a separate typography decision.
 
 The wishlist input label is "Steam profile, game ID, store URL or game name".
 Its help text is "Load a public wishlist, or add individual games to this comparison."
+When profile results are present, replace it with "Loaded wishlist: {profile}" (Polish
+"Wczytana lista życzeń: {profile}"). Adding games or editing the input preserves this attribution.
 The submit label follows the input: "Compare regional prices", "Search games" or
 "Add". Name search runs after four seconds without typing and remains available
 through explicit submission. Game search actions precede the name visually and
