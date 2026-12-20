@@ -27,6 +27,37 @@ test("regional slots and best-offer placeholders keep all headers aligned even w
   assert.equal(csv.rows.find(value=>value.storefront==="jp").best_offer_name,"");
 });
 
+test("Top fades in with the pinned row and returns to the summary without scrolling sideways", () => {
+  let scroll;
+  const ctx = setup({}, {window:{scrollY:900, scrollTo: options => { scroll = options; }}});
+  const summary = new Element("div"), row = new Element("tr"), cell = new Element("th");
+  cell.className = "pinned-game";
+  row.append(cell);
+  summary.className = "summary";
+  summary.getBoundingClientRect = () => ({top:-420});
+  ctx.get("wishlist-panel").append(summary);
+  const refresh = ctx.run('comparisonJump($("wishlist-panel"), null, false)');
+  refresh(row, -10);
+  const button = cell.firstElementChild;
+  assert.equal(button.querySelector(".jump-icon").attributes["aria-hidden"], "true");
+  assert.equal(button.querySelector(".jump-label").textContent, "Go to top");
+  assert.equal(button.querySelector(".jump-label-short").textContent, "Top");
+  assert.equal(button.hidden, true);
+  refresh(row, 180);
+  assert.equal(button.style.opacity, "0.5");
+  refresh(row, 480);
+  assert.equal(button.style.opacity, "1");
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  button.listeners.click();
+  assert.equal(scroll.top, 468);
+  assert.equal(scroll.left, undefined);
+  assert.equal(summary.focused, true);
+  refresh(row, 0);
+  assert.equal(button.hidden, true);
+  assert.equal(cell.children.length, 1);
+});
+
 test("page scrolling leaves header placement to CSS and horizontal scrolling follows any surface", () => {
   const listeners = [];
   const ctx = setup({}, {window:{addEventListener:(name, handler) => { if (name === "scroll") listeners.push(handler); }}});
