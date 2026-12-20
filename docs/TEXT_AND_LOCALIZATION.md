@@ -71,9 +71,9 @@ ascending; Reset sorting is removed. Preserve keyboard activation, aria-pressed,
 and aria-sort on the active column. Difference has two independent buttons in
 one header, so expose direction on each button as well.
 Make arrows 12x18px across screen sizes, muted when inactive.
-Ascending uses a blue gradient on the
-top 40%; descending lights the bottom 40%. Align Game name and baseline-price
-arrow centers vertically in the desktop row, independent of label wrapping.
+Ascending lights the upper tip and descending the lower tip. Both gradients
+fade to the inactive colour at 62% of the arrow height. Align all sort arrows
+vertically in the lower desktop header row.
 
 ## Wishlist CSV attribution
 
@@ -186,21 +186,16 @@ space permits and wrap naturally on phones. Apply the extra inset to body cells
 only; DIFFERENCE and its sorting controls retain symmetric header padding and
 remain centered in the column.
 
-Use two header levels. On desktop, vertically centre GAME NAME, the baseline
-heading, OTHER STOREFRONTS and DIFFERENCE in the same main heading row. Keep OTHER
-STOREFRONTS and its conversion caption fixed horizontally within the visible
-regional area, with both lines horizontally centered in that visible area. Center
-DIFFERENCE and its sorting controls within the pinned header cell; numeric row
-values remain right-aligned. Put individual currency/country labels in a separate
-row below, scrolling with the corresponding prices. Keep each country below its
-currency.
-When this label row reaches the sticky scrollbar, retain its currency/country
-titles immediately below the scrollbar until the comparison ends. Match its
-column widths, typography and horizontal offset to the original labels and prices;
-use the same behavior when no horizontal scrollbar is needed. Retain original
-accessible table labels and keep any visual copy hidden from assistive technology.
-Use 5px vertical padding in the sticky title copy (rather than the normal 10px)
-to reduce its height without shrinking either text line.
+On desktop, centre the price headings and Difference vertically beside the
+wishlist search. Left-align **PRICE IN POLAND** (or the chosen baseline) with
+its currency code, country label and price. Keep the conversion caption under
+**OTHER STOREFRONTS**. Catalog headings use
+**Developer catalog** and **Publisher catalog** (Polish proposals **Katalog
+producenta** and **Katalog wydawcy**).
+The sticky second row contains Game name, each currency and both Difference
+controls. Only the bold label and arrow activate sorting. Provide accessible
+names such as "Sort by price in Germany (EUR)" ("Sortuj według ceny w Niemczech
+w EUR"). On phones, allow the alternative currencies to scroll horizontally.
 Country codes now follow country names in both normal and sticky titles,
 separated by a middle dot with a space on either side (United States · US).
 Remove the country-code prefix from default and best-offer price rows. Keep the

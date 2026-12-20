@@ -117,8 +117,8 @@ to wrap as space narrows; preserve readable labels, states and accessible associ
 Remove the separate sorting toolbar, including its loading-order note. Headers cycle
 ascending, descending and original loading order; no separate Reset sorting
 button is needed. Switching columns starts ascending. Use 12x18px geometric
-arrows across screen sizes: ascending lights the top 40% with a light-blue gradient; descending
-lights the bottom 40%; unsorted stays muted. Reflect state in aria-sort and each
+arrows across screen sizes. Highlight the active tip and fade to the muted colour
+at 62% of the arrow height. Reflect state in aria-sort and each
 button's direction attribute, including the two Difference controls sharing a
 header. Center the Game name and baseline-price arrows on the same desktop
 header line even when the baseline label wraps.
@@ -173,16 +173,16 @@ their original order without an extra user-facing ranking status.
 
 ## Wishlist title search
 
-Place wishlist search in the spare game cell of the second header row, beside
-the individual currency/country labels. Keep Game name sorting in the main
-heading row above. Use the game column's available width, a visible
+Place wishlist search above Game name in the first header row. The second row
+aligns Game name, storefront codes and both Difference buttons.
+Use the game column's available width, a visible
 border, 14px input text and a 44px field height. The input keeps its accessible
 filter label and a single focus outline around the whole field, including its
 magnifying glass.
 
 Keep desktop primary column headings vertically aligned at their compact
 height. In the narrow stacked layout, search spans the visible table width
-below the main price headings and above currency labels. Price headings align even when storefront
+above the price headings and currency labels. Price headings align even when storefront
 names wrap. Horizontal regional scrolling must leave search pinned with identity.
 
 Typing and clearing filter loaded rows only; they do not start requests, change

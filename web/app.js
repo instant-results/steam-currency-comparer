@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 let items = [], filter = "all", sort = "arrival", direction = 1, job = null, running = false, demoMode = false, timer = null, lastRequest = null;
 let displayedWishlist = null, pendingCurrency = null, retryCurrency = null, wishlistExpired = false;
-const money = (value) => new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(value);
+const money = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format;
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
 // One viewport stack across tabs. Row payloads exist only in these short-lived entries.
 const removalNotices = (() => {
@@ -333,11 +333,34 @@ function showBaseline(home) {
 function comparisonRegions(values, fallbackItems = []) {
   return values?.length ? values : fallbackItems.find(item => item.comparison)?.comparison.alternatives.map(price => price.region) || [];
 }
-function regionalHeadings(regions) {
-  return regions.map(region => {
-    const label = node("span", storefronts[region].currency, "storefront-heading");
-    label.append(node("small", `${storefronts[region].name} · ${region.toUpperCase()}`)); return label;
-  });
+function sortControl(text, column, description, extraClass, onSort) {
+  const button = node("button", undefined, ("sort " + extraClass).trim());
+  button.type = "button";
+  button.dataset.sort = column;
+  button.setAttribute("aria-label", description);
+  const arrow = node("span", "↕", "sort-arrow");
+  arrow.setAttribute("aria-hidden", "true");
+  button.append(node("span", text), arrow);
+  button.addEventListener("click", () => onSort(column));
+  return button;
+}
+function storefrontHeading(region, makeButton, column = "region-" + region) {
+  const {name, currency} = storefronts[region];
+  const label = node("span", undefined, "storefront-heading");
+  label.append(makeButton ? makeButton(currency, column, `price in ${name} (${currency})`) : node("span", currency),
+    node("small", name + " · " + region.toUpperCase()));
+  return label;
+}
+function updateStorefronts(target, home, regions, onSort, prefix = "") {
+  $(prefix + "home-currency").textContent = storefronts[home].currency;
+  $(prefix + "home-description").textContent = storefronts[home].name + " · " + home.toUpperCase();
+  // Retain the focused control while prices arrive or the user changes sort direction.
+  const key = regions.join(",");
+  if (target.dataset.regions === key) return;
+  target.dataset.regions = key;
+  const makeButton = (text, column, description) =>
+    sortControl(text, column, "Sort by " + description, prefix ? "library-sort" : "", onSort);
+  target.replaceChildren(...regions.map(region => storefrontHeading(region, makeButton)));
 }
 const cardLayout = window.matchMedia?.("(max-width: 700px)");
 const offerAlignmentFrames = new WeakMap(), offerAlignmentObservers = new WeakMap();
@@ -672,6 +695,43 @@ function setBusy(value) {
       : recheck ? "Recheck prices ↻" : "Retry comparison ↻";
   }
   running = value; $("analyze").hidden = value; $("cancel").hidden = !value; $("cancel-label").textContent = "Cancel comparison"; $("identifier").disabled = value; $("wishlist-order").disabled = value; comparisonCoordinator.setBusy("wishlist", value); $("progress").hidden = !value; $("progress-label").hidden = !value; $("cancel").disabled = false; $("retry").hidden = value || !lastRequest; window.gameAdditions?.refreshControls(); }
+function validTableSort(column, regions) {
+  if (["name", "home", "difference", "percentage"].includes(column)) return column;
+  return regions.some(region => column === "region-" + region) ? column : "arrival";
+}
+
+function sortGames(games, column, direction, home, regions, getItem = game => game) {
+  if (column === "arrival") return;
+  if (column === "name") {
+    games.sort((a, b) => direction * (getItem(a)?.name || a.name).localeCompare(getItem(b)?.name || b.name));
+    return;
+  }
+  const region = column.startsWith("region-") ? column.slice(7) : null;
+  const prices = new Map();
+  for (const game of games) {
+    const item = getItem(game), comparison = item?.comparison;
+    let value;
+    if (region || column === "home") {
+      value = region ? comparison?.alternatives.find(p => p.region === region)?.amount_in_home : comparison?.home_price.amount;
+      // A paired offer can have a displayed price even if another region is missing.
+      if (!comparison && showBestOffers && item?.best_offers && !item.pending) {
+        const offers = offerGroup(item, home, regions), key = region || home;
+        if (offers.hasAlternative) value = offers.primary[key]?.price?.amount * offers.factors[key];
+      }
+      if (Number.isFinite(value)) value = Number(money(value).replaceAll(",", ""));
+    } else if (comparison) {
+      value = column === "percentage" ? percentageDifference(comparison)
+        : comparison.home_price.amount - Math.min(...comparison.alternatives.map(p => p.amount_in_home));
+    }
+    if (Number.isFinite(value)) prices.set(game, value);
+  }
+  games.sort((a, b) => {
+    const left = prices.get(a), right = prices.get(b);
+    if (left == null) return right == null ? 0 : 1;
+    return right == null ? -1 : direction * (left - right);
+  });
+}
+
 function nextTableSort(sort, direction, column) {
   if (sort !== column) return {sort: column, direction: 1};
   return direction === 1 ? {sort: column, direction: -1} : {sort: "arrival", direction: 1};
@@ -1041,8 +1101,9 @@ function render() {
   $("results-title").textContent = demoMode ? (manualGames ? "Example + added games" : "Example price comparison") : "Your price comparison";
   if (lastRequest) showProfile(lastRequest.identifier);
   const regions = comparisonRegions(lastRequest?.regions, items);
+  sort = validTableSort(sort, regions);
+  updateStorefronts($("wishlist-storefront-headings"), resultHome, regions, sortWishlist);
   setComparisonLayout($("wishlist-table"), regions);
-  $("wishlist-storefront-headings").replaceChildren(...regionalHeadings(regions));
   $("export-csv").disabled = !items.length;
   syncCardFilter($("wishlist-panel"), filter);
   $("filter-help").hidden = filter !== "skipped";
@@ -1056,8 +1117,7 @@ function render() {
   const hiddenCount = showUnavailable ? 0 : viewItems.filter(hiddenUnavailable).length;
   const visible = viewItems.filter(item => (showUnavailable || !hiddenUnavailable(item)) &&
     matchesWishlistSearch(item, search) && matchesWishlistFilter(item));
-  const diff = item => item.comparison ? item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(p => p.amount_in_home)) : null;
-  if (sort !== "arrival") visible.sort((a, b) => { if(sort === "name") return direction * a.name.localeCompare(b.name); const value = item => sort === "home" ? item.comparison?.home_price.amount : sort === "percentage" ? (item.comparison ? percentageDifference(item.comparison) : null) : diff(item); const av = value(a), bv = value(b); if(av == null) return bv == null ? 0 : 1; if(bv == null) return -1; return direction * (av - bv); });
+  sortGames(visible, sort, direction, resultHome, regions);
   const rows = $("rows");
   const visibleIds = new Set(visible.map(item => item.app_id));
   for (const row of [...rows.children]) {
@@ -1441,7 +1501,13 @@ document.querySelectorAll('.filter:not(.library-filter)').forEach(button => butt
   setWishlistFilter(button.dataset.filter);
   render();
 }));
-document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)').forEach(button => button.addEventListener('click', () => { ({sort, direction} = nextTableSort(sort, direction, button.dataset.sort)); render(); }));
+function sortWishlist(column) {
+  ({sort, direction} = nextTableSort(sort, direction, column));
+  render();
+}
+document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)').forEach(button => {
+  if (!button.dataset.sort.startsWith("region-")) button.addEventListener("click", () => sortWishlist(button.dataset.sort));
+});
 $("identifier").addEventListener("input", () => { automaticExampleDismissed = true; comparisonCoordinator.cancel("wishlist-example"); });
 
 // Deferred scripts restore their tabs before DOMContentLoaded. Catalog restoration
@@ -1493,7 +1559,7 @@ try {
       const view = saved.view || {};
       $("search").value = typeof view.search === "string" ? view.search : "";
       setWishlistFilter(["all", "fair", "expensive", "discounts", "skipped"].includes(view.filter) ? view.filter : "all");
-      sort = ["arrival", "name", "home", "percentage", "difference"].includes(view.sort) ? view.sort : "arrival";
+      sort = validTableSort(view.sort, displayedWishlist.request.regions);
       direction = view.direction === -1 ? -1 : 1; $("show-unavailable").checked = view.showUnavailable === true;
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
       if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {

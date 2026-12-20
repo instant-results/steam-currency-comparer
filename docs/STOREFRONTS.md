@@ -41,7 +41,8 @@ above prices.
 The main column headings share a vertical centre on desktop. OTHER
 STOREFRONTS and its conversion caption remain fixed horizontally; the individual
 currency/country labels occupy a separate row below and scroll with the prices.
-Once that row reaches the sticky scrollbar, its titles remain visible directly
+The bold currency codes and arrows sort by the displayed primary price.
+Once that row reaches the sticky scrollbar, its controls remain visible directly
 beneath it while scrolling through results. They keep the same horizontal offset,
 including across catalog tables, and stop following at the comparison boundary.
 Titles remain available when all columns fit without a scrollbar. Country labels

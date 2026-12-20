@@ -61,7 +61,8 @@ final conjunction, with the existing count summary for more than four alternativ
 ## Completed in 0.7.2
 
 Currency setup now sits above the full-width results, with draft discard on hide.
-Wishlist search occupies the second header row. Filters and display choices share
+Wishlist search sits above the sticky sorting row. Each storefront sorts by its
+displayed primary price. Filters and display choices share
 a wrapping toolbar, with persistent, anchored best-offer help. Completion status
 matches the checked-game count. Retry sits beside Compare regional prices, and
 sorting headers cycle ascending, descending and original loading order with

@@ -155,8 +155,10 @@ beside a title for details, including regular prices and credits. To compare
 purchase options, enable Steam’s best offers under **Display options** and
 expand a card to see available purchase links and secondary prices.
 
-Choose a filter from **All games**. Tap **Name**, **Price**, **Difference**
-or **%** to sort by title, baseline price, signed difference or percentage.
+Choose a filter from **All games**. Tap **Name**, the baseline currency,
+**Difference** or **%** to sort by title, baseline price, signed difference or
+percentage. The next line scrolls horizontally. Tap a currency there to sort
+by that storefront's converted price.
 Repeated taps cycle through ascending, descending and original order.
 
 ## Remove titles from a comparison
@@ -909,20 +911,21 @@ that external host.
 
 ## Readability and sorting
 
-Wishlist title search sits in the second table-header row, below **Game name**
-and beside the individual currency labels. Its bordered
-field fills the game column on desktop and the visible table width on narrow
-screens. It filters loaded titles without fetching more data; clear it to restore
-matching results under the current filters and sorting. Name sorting remains a
-separate button above search.
+Wishlist search sits above **Game name**. It filters loaded titles locally
+and preserves the sort order. On desktop the second row stays below the
+horizontal scrollbar while you scroll through the comparison.
 
-Desktop final prices use 16px text. Phone cards use 14px or 15px text. Column headings identify Game name and
-the baseline storefront. Difference offers independent absolute and percentage sort buttons;
-repeated clicks cycle lowest to highest (A–Z), highest to lowest (Z–A), then
-original loading order. Switching to another column starts ascending. Missing
-numeric values stay last in either direction. The enlarged arrow lights its
-top 40% for ascending or bottom 40% for descending with a light-blue gradient;
-neither end lights when unsorted. This replaces Reset sorting. Uncompared
+Select **Game name**, a bold currency code, or one of the two **Difference**
+controls. The first click sorts ascending, the second descending and the third
+restores loading order. The arrow lights at the corresponding end. On Developers
+and Publishers, games sort within each catalog and the catalogs stay in place.
+
+Storefront sorting uses the displayed primary price in the baseline currency.
+Ties keep their loading order. Missing prices stay last in either direction.
+The selected storefront stays sorted when columns move. Removing it restores
+loading order. The country descriptions below the codes are plain text.
+
+Uncompared
 shows contextual help explaining missing prices, failed requests, and the separate
 availability toggle. Storefront labels remain geographic: currency alone does not
 establish identical regional offers.

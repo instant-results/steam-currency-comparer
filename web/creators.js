@@ -222,59 +222,64 @@
       return columnNames().map(name => node("col", undefined, `${name}-column`));
     }
 
-    function tableHeading(home, interactive = false) {
+    function tableHeading(home) {
       const row = node("tr");
-      const buttons = [];
-      function sortButton(text, column) {
-        const button = node("button", undefined, "sort catalog-sort"); button.type = "button";
-        button.dataset.sort = column;
-        button.setAttribute("aria-label", `Sort games within each ${kind} catalog by ${text}`);
-        const arrow = node("span", "↕", "sort-arrow"); arrow.setAttribute("aria-hidden", "true");
-        button.append(node("span", text), arrow);
-        button.addEventListener("click", event => {
-          const focused = document.activeElement === button;
-          ({sort: catalogSort, direction: catalogDirection} = nextTableSort(catalogSort, catalogDirection, column));
-          renderGroups(); save();
-          if (focused || event?.detail === 0) $("creator-columns-head").querySelector(`[data-sort="${column}"]`)?.focus({preventScroll: true});
-        });
-        buttons.push(button); return button;
-      }
-      const labels = ["GAME NAME", `PRICE IN ${storefronts[home].name.toUpperCase()}`, "OTHER STOREFRONTS", "DIFFERENCE"];
+      const labels = [kind === "developer" ? "DEVELOPER CATALOG" : "PUBLISHER CATALOG", `PRICE IN ${storefronts[home].name.toUpperCase()}`, "OTHER STOREFRONTS", "DIFFERENCE"];
       if ($("creator-show-credits").checked) labels.splice(1, 0, kind === "developer" ? "PUBLISHER" : "DEVELOPER");
       for (const label of labels) {
-        const th = node("th", undefined, label === "OTHER STOREFRONTS" ? "catalog-foreign-heading storefront-group-heading" : ""); th.scope = "col";
+        const th = node("th", undefined, label === "OTHER STOREFRONTS" ? "catalog-foreign-heading storefront-group-heading" : "");
+        th.scope = "col";
         const stack = node("span", undefined, "header-stack");
-        if (interactive && label === "GAME NAME") stack.append(sortButton(label, "name"));
-        else if (interactive && label.startsWith("PRICE IN ")) stack.append(sortButton(label, "home"));
-        else stack.append(node("span", label));
+        stack.append(node("span", label));
         if (label === "OTHER STOREFRONTS") stack.append(node("small", `CONVERTED TO ${storefronts[home].currency}`));
-        if (label === "DIFFERENCE") {
-          stack.className += " header-stack-right";
-          if (interactive) {
-            const controls = node("span", undefined, "difference-sorts");
-            controls.append(sortButton(storefronts[home].currency, "difference"), sortButton("%", "percentage"));
-            stack.append(controls);
-          } else stack.append(node("small", `${storefronts[home].currency} / %`));
-        }
         th.append(stack);
         row.append(th);
       }
-      if (interactive) updateSortIndicators(buttons, catalogSort, catalogDirection);
       return row;
     }
 
-    function storefrontLabelRow() {
+    function sortCatalog(column) {
+      ({sort: catalogSort, direction: catalogDirection} = nextTableSort(catalogSort, catalogDirection, column));
+      renderGroups();
+      save();
+    }
+    function storefrontLabelRow(makeButton) {
       const row = node("tr", undefined, "storefront-label-row");
       for (const column of columnNames()) {
-        const cell = node("td", undefined, {game: "pinned-game", credit: "catalog-credit-cell", home: "pinned-home", difference: "pinned-difference"}[column]);
+        const cell = node("th", undefined, {game: "pinned-game", credit: "catalog-credit-cell", home: "pinned-home", difference: "pinned-difference"}[column]);
+        row.append(cell);
         if (column === "foreign") {
           cell.className = "storefront-label-cell";
           const headings = node("div", undefined, "foreign storefront-headings");
-          headings.append(...regionalHeadings(creatorRegions)); cell.append(headings);
+          headings.append(...creatorRegions.map(region => storefrontHeading(region, makeButton)));
+          cell.append(headings);
+        } else if (column === "home") cell.append(storefrontHeading(creatorHome, makeButton, "home"));
+        else if (makeButton && column === "game") cell.append(makeButton("GAME NAME", "name", "game name"));
+        else if (makeButton && column === "difference") {
+          const controls = node("span", undefined, "difference-sorts");
+          controls.append(makeButton(storefronts[creatorHome].currency, "difference", "absolute price difference"),
+            makeButton("%", "percentage", "percentage price difference"));
+          cell.append(controls);
         } else cell.setAttribute("aria-hidden", "true");
-        row.append(cell);
       }
       return row;
+    }
+
+    let headingKey, sortButtons;
+    function refreshHeading() {
+      const key = [creatorHome, ...creatorRegions, $("creator-show-credits").checked].join(",");
+      if (key !== headingKey) {
+        headingKey = key;
+        sortButtons = [];
+        const makeButton = (text, column, description) => {
+          const control = sortControl(text, column, `Sort games within each ${kind} catalog by ${description}`, "catalog-sort", sortCatalog);
+          sortButtons.push(control);
+          return control;
+        };
+        $("creator-columns-head").replaceChildren(tableHeading(creatorHome), storefrontLabelRow(makeButton));
+      }
+      catalogSort = validTableSort(catalogSort, creatorRegions);
+      updateSortIndicators(sortButtons, catalogSort, catalogDirection);
     }
 
     function buildGroups() {
@@ -424,7 +429,7 @@
       $("creators-currencies").textContent = `Displayed: ${currencyLabel({home: creatorHome, regions: creatorRegions})}`;
       $("creators-panel").classList.toggle("credit-column-visible", $("creator-show-credits").checked);
       $("creator-columns-colgroup").replaceChildren(...tableColumns());
-      $("creator-columns-head").replaceChildren(tableHeading(creatorHome, true), storefrontLabelRow());
+      refreshHeading();
       setComparisonLayout($("creator-columns-table"), creatorRegions, $("creator-show-credits").checked);
       for (const group of groups.values()) {
         // Preserve unavailable paid products; missing prices alone do not mean free.
@@ -442,17 +447,8 @@
         for (const row of [...group.body.children]) if (!displayedIds.has(row.dataset.appId)) row.remove();
         for (const id of group.rowCache.keys()) if (!loadedIds.has(id)) group.rowCache.delete(id);
         const sortedProducts = [...visibleProducts];
-        if (catalogSort !== "arrival") sortedProducts.sort((a, b) => {
-          const left = displayItem(results.get(a.app_id), creatorHome, creatorRegions), right = displayItem(results.get(b.app_id), creatorHome, creatorRegions);
-          if (catalogSort === "name") return catalogDirection * (left?.name || a.name).localeCompare(right?.name || b.name);
-          const value = item => !item?.comparison ? null : catalogSort === "home" ? item.comparison.home_price.amount
-            : catalogSort === "percentage" ? percentageDifference(item.comparison)
-            : item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(price => price.amount_in_home));
-          const av = value(left), bv = value(right);
-          if (av == null) return bv == null ? 0 : 1;
-          if (bv == null) return -1;
-          return catalogDirection * (av - bv);
-        });
+        sortGames(sortedProducts, catalogSort, catalogDirection, creatorHome, creatorRegions,
+          product => displayItem(results.get(product.app_id), creatorHome, creatorRegions));
         for (let index = 0; index < sortedProducts.length; index++) {
           const product = sortedProducts[index];
           const item = displayItem(results.get(product.app_id), creatorHome, creatorRegions) || {...product, pending: true};
@@ -766,7 +762,7 @@
       }
       creators = creators.filter(creator => !removedCatalogs.has(creator.id));
       for (const [id, group] of groups) if (removedCatalogs.has(id)) { group.section.remove(); groups.delete(id); }
-      catalogSort = ["name", "home", "difference", "percentage"].includes(saved.catalogSort) ? saved.catalogSort : "arrival";
+      catalogSort = validTableSort(saved.catalogSort, creatorRegions);
       catalogDirection = saved.catalogDirection === -1 ? -1 : 1;
       catalogFilter = filterNames.includes(saved.catalogFilter) ? saved.catalogFilter : "all";
       removals.restore(saved.removals);

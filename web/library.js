@@ -41,7 +41,8 @@
   function render() {
     const regions = comparisonRegions(lastRequest?.regions, items);
     setComparisonLayout($("table"), regions);
-    $("storefront-headings").replaceChildren(...regionalHeadings(regions));
+    sort = validTableSort(sort, regions);
+    updateStorefronts($("storefront-headings"), home, regions, sortLibrary, "library-");
     $("home-heading").textContent = `PRICE IN ${storefronts[home].name.toUpperCase()}`;
     $("converted-heading").textContent = `CONVERTED TO ${storefronts[home].currency}`;
     $("difference-currency").textContent = storefronts[home].currency;
@@ -60,14 +61,7 @@
     const visible = viewItems.filter(item => (showUnavailable || !unavailable(item)) && item.name.toLocaleLowerCase().includes(search)
       && (filter === "all" || (filter === "discounts" ? hasDifferentDiscounts(item.comparison)
         : filter === "skipped" ? !item.comparison : item.comparison && item.comparison.is_fair === (filter === "fair"))));
-    const value = item => sort === "home" ? item.comparison?.home_price.amount
-      : sort === "percentage" ? (item.comparison ? percentageDifference(item.comparison) : null)
-      : item.comparison ? item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(price => price.amount_in_home)) : null;
-    if (sort !== "arrival") visible.sort((a,b) => {
-      if (sort === "name") return direction * a.name.localeCompare(b.name);
-      const av = value(a), bv = value(b);
-      return av == null ? (bv == null ? 0 : 1) : bv == null ? -1 : direction * (av - bv);
-    });
+    sortGames(visible, sort, direction, home, regions);
     const body = $("rows"), ids = new Set(visible.map(item => item.app_id));
     for (const row of [...body.children]) if (!ids.has(row.dataset.appId)) row.remove();
     const allIds = new Set(items.map(item => item.app_id));
@@ -143,7 +137,11 @@
   for (const id of ["search","show-unavailable"]) $(id).addEventListener(id === "search" ? "input" : "change", () => { render(); save(); });
   $("export-owner").addEventListener("change", save);
   buttons(".library-filter").forEach(button => button.addEventListener("click", () => { filter = button.dataset.filter; render(); save(); }));
-  buttons(".library-sort").forEach(button => button.addEventListener("click", () => { ({sort, direction} = nextTableSort(sort, direction, button.dataset.sort)); render(); save(); }));
+  function sortLibrary(column) {
+    ({sort, direction} = nextTableSort(sort, direction, column));
+    render(); save();
+  }
+  buttons(".library-sort").forEach(button => button.addEventListener("click", () => sortLibrary(button.dataset.sort)));
   $("export-csv").addEventListener("click", () => downloadCsv(buildPriceCsv(items, home, rates,
     {sourceTab:"library", includeOwner:$("export-owner").checked, profile:lastRequest?.identifier, regions:lastRequest?.regions || [], order:lastRequest?.order}), "steam-library-comparison.csv"));
   window.libraryPane = {get busy() { return busy; }, get active() { return active; }, refreshControls, render,
@@ -157,7 +155,7 @@
       lastRequest = body; items = saved.items; rates = Array.isArray(saved.rates) ? saved.rates : []; home = body.home;
       state = terminal.has(saved.state) ? saved.state : "ready"; message = saved.message || "Restored library comparison.";
       filter = ["all","fair","expensive","discounts","skipped"].includes(saved.filter) ? saved.filter : "all";
-      sort = ["arrival","name","home","difference","percentage"].includes(saved.sort) ? saved.sort : "arrival";
+      sort = validTableSort(saved.sort, saved.request?.regions || []);
       direction = saved.direction === -1 ? -1 : 1; $("search").value = typeof saved.search === "string" ? saved.search : "";
       $("show-unavailable").checked = saved.showUnavailable === true; $("export-owner").checked = saved.includeOwner === true;
       $("identifier").value = body.identifier; $("wishlist-order").value = body.order;
