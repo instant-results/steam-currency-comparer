@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0 — 2026-12-20
+
+- Refresh the visual identity, simplify example results and clarify price
+  rechecks, currency edits and the methodology link.
+- Add mobile comparison cards, storefront navigation and a Go to top control.
+- Show game addition status and let users find added games in the comparison.
+- Sort by each storefront with sticky headings. Align discount badges and
+  show regular prices in both the original and comparison currencies.
+
 ## 0.11.0 — 2026-10-25
 
 - Add Price and Discount loading by the chosen primary offer, preparing and

@@ -1,6 +1,6 @@
 # Steam Currency Comparer
 
-**Version: 0.11.0** · Beta for local use.
+**Version: 0.12.0** · Beta for local use.
 
 [GitHub repository](https://github.com/instant-results/steam-currency-comparer)
 
