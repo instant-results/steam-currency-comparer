@@ -353,8 +353,8 @@ The header uses one weight for the full Steam Currency Comparer name. The two
 opposing price tags share an SVG with the favicon. The adjacent name labels
 the home link, so the image has an empty text alternative.
 
-The How we compare anchor, currency section ornament and empty states mix
-decoration with navigation and need a separate arrow review.
+The underlined How we compare link leads to Methodology & Details on the same page.
+The currency section ornament and empty states still need a separate arrow review.
 Do not add arrows to ordinary actions or headings without a clear purpose. External
 Steam/NBP links and functional sort/dropdown indicators have distinct meanings;
 their review should preserve those cues and accessible controls.
