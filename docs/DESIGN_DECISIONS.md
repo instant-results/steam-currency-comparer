@@ -15,15 +15,15 @@ during a run, while the existing job lock keeps selections disabled. Completion,
 polling and tab changes do not repeatedly close a manually reopened panel.
 
 Keep Selected: distinct from Displayed: so editing the setup never relabels saved
-prices. Place the disclosure beside the selection summary, wrapping it below
-when space is limited. Update currencies and its help belong inside the expanded
-body and disappear when it closes. Empty selections and large currency counts have
+prices. Place Change currencies below the selection summary. When expanded,
+place Update currencies in the same position with Cancel to its right.
+Keep the Exchange rates link available in both states. Empty selections and large currency counts have
 explicit summaries. Disclosure uses a native button, aria-expanded, aria-controls
 and the hidden attribute; return focus when hiding a focused selector.
 
 Above 600px the two bounded, scrollable picker lists sit side by side. Within
 each list, currency cards adapt to available width. At 600px and below the lists
-stack, with one card per row and bounded height. Hiding the panel manually discards
+stack, with one card per row and bounded height. Cancel discards
 unapplied edits and restores the active tab's displayed currencies; before results
 exist it restores the choices from opening setup. This also resets remembered
 baseline conflicts. Preserve submitted selections during automatic collapse and
@@ -34,7 +34,7 @@ Desktop game identity normally uses 300–480px, expanding beyond that range to
 fill spare width when all selected storefronts fit. Calculate its width after
 reserving the baseline, optional credit column, difference and 510px regional
 area. At 1000px and below retain the stacked identity/price layout and existing
-regional slots. Use the same widths for table headers, rows, sticky copies and
+regional slots. Use the same widths for table headers, rows and
 scrollbar boundaries. Artwork retains its current dimensions.
 
 Verify expanded and collapsed states, keyboard disclosure, saved comparisons,
@@ -42,11 +42,11 @@ active-job locking, long titles and both catalog credit modes. Check widths on
 both sides of breakpoints and 1/2/3/36 alternatives, including best and missing
 offers, horizontal scroll extremes and sticky titles.
 
-The sticky storefront-label copy uses the original heading width and rendered
-baseline/Difference cell edges. Clip it to that visible currency interval, retain
-the original track sizing and scroll offset, and draw matching 2px side dividers
-inside the clipped strip. The surrounding scroll surface can be wider than the
-table, so its outer edge is not a reliable endpoint for the sticky labels.
+Keep the interactive second header row below the regional scrollbar until the
+comparison ends. Use native sticky positioning for vertical scrolling. Keep
+horizontal overflow on the table head and body so the page remains the sticky
+scroll container. Synchronize their horizontal positions with the top scrollbar.
+Catalogs share one sticky heading across groups.
 
 When all selected storefronts fit on desktop, let the Game name column grow
 beyond its normal 480px limit to fill unused comparison width. Preserve the
@@ -105,7 +105,7 @@ no flag CDN is needed at runtime. Rebuild web/flags.svg with
 
 ## Result filters and display controls
 
-Wishlist Retry comparison belongs beside Compare regional prices in the setup
+The wishlist Recheck prices or Retry comparison button belongs beside Compare regional prices in the setup
 form, with the same button dimensions and typography and a secondary blue style.
 Keep it a non-submit button. Retry comparison starts fresh and clears removals;
 Retry currency update preserves the current selection and its removals.
@@ -117,8 +117,8 @@ to wrap as space narrows; preserve readable labels, states and accessible associ
 Remove the separate sorting toolbar, including its loading-order note. Headers cycle
 ascending, descending and original loading order; no separate Reset sorting
 button is needed. Switching columns starts ascending. Use 12x18px geometric
-arrows across screen sizes: ascending lights the top 40% with a light-blue gradient; descending
-lights the bottom 40%; unsorted stays muted. Reflect state in aria-sort and each
+arrows across screen sizes. Highlight the active tip and fade to the muted colour
+at 62% of the arrow height. Reflect state in aria-sort and each
 button's direction attribute, including the two Difference controls sharing a
 header. Center the Game name and baseline-price arrows on the same desktop
 header line even when the baseline label wraps.
@@ -126,7 +126,9 @@ header line even when the baseline label wraps.
 Replace permanent best-offer explanatory panels with a small blue circular i
 button after the label and a blue, rounded popup. The button is independent from
 the checkbox. The popup appears near it, stays inside viewport bounds, and keeps
-its position if loading changes page height. Center the i with the label text.
+its position if loading changes page height. Center the outlined information icon
+beside the label text and keep a 24px button target. Use a solid blue background
+while help is open. Align the checkbox with the first line when the label wraps.
 Outside clicks and focus changes leave help open. Center the bubble on its i
 button, adjusting at viewport edges when opened or resized. Use document positioning
 so it scrolls away with the control instead of sticking to the screen. Use a pale-blue
@@ -171,16 +173,16 @@ their original order without an extra user-facing ranking status.
 
 ## Wishlist title search
 
-Place wishlist search in the spare game cell of the second header row, beside
-the individual currency/country labels. Keep Game name sorting in the main
-heading row above. Use the game column's available width, a visible
+Place wishlist search above Game name in the first header row. The second row
+aligns Game name, storefront codes and both Difference buttons.
+Use the game column's available width, a visible
 border, 14px input text and a 44px field height. The input keeps its accessible
 filter label and a single focus outline around the whole field, including its
 magnifying glass.
 
 Keep desktop primary column headings vertically aligned at their compact
 height. In the narrow stacked layout, search spans the visible table width
-below the main price headings and above currency labels. Price headings align even when storefront
+above the price headings and currency labels. Price headings align even when storefront
 names wrap. Horizontal regional scrolling must leave search pinned with identity.
 
 Typing and clearing filter loaded rows only; they do not start requests, change
@@ -252,7 +254,7 @@ available form width. Keep results in the separate block below the form.
 On desktop, Wishlist's loading-order caption occupies the prompt band above its
 select, while the large prompt stays within the adjacent input column. Both input
 fields remain aligned; the caption returns to normal flow when fields stack.
-Keep retry actions in the catalog results controls. Reuse the existing refresh
+Place retry actions alongside Search Steam. Reuse the existing refresh
 button, switching its label to Retry comparison, Retry loading NAME, Retry loading
 catalogs or Retry currency update according to the interrupted operation. Bound
 and wrap long organization names. Avoid adding comparison recovery to Search Steam,
@@ -273,6 +275,11 @@ button styling. Reuse the shared search-result classes so both stay aligned on
 desktop and phones. Empty results blocks take no space; status, errors and
 no-match explanations remain visible when present. Match the prompt wording:
 "Choose a developer/publisher to add to the current comparison."
+
+Resolve **View in comparison** by organization ID within the active role tab
+when clicked. Games can belong to multiple catalogs. Target the persistent
+catalog heading even when its rows are filtered out. Allow for the sticky
+controls, move focus once and leave subsequent scrolling to the user.
 
 ## Catalog sorting
 
@@ -303,18 +310,20 @@ Both use 16px native checkboxes with the blue accent, an 8px text gap and
 matching 14px, regular-weight muted labels with 24px line height. Align each
 checkbox with its label's first line, including when the offer text wraps.
 
-Place Wishlist's five result filters at the start of this wrapping row. Use the
-same button states, typography and keyboard behavior. Preserve group headings,
-statistics, expansion and removal controls when no rows match; explain the empty
-view and show visible/loaded counts. Filters change row visibility, leaving loaded
-membership, statistics and CSV intact. Keep a separate saved filter per role.
+Use the shared Availability and Discount uniformity rows followed by one
+interactive price summary per tab. Count distinct Steam App IDs in the summary.
+Keep each game in every matching catalog. Preserve headings, statistics,
+expansion and removal controls when no rows match. Explain the empty view and
+show visible and loaded counts. Title search and filters affect row visibility
+while preserving each catalog’s statistics, membership and CSV. Save the view
+separately for each role.
 
 ## Catalog workflow order
 
 Use discovery/addition, currencies, then comparison results in all three visible
 tabs. Catalog search sections occupy the workspace above shared currency setup;
 show only the active role's section. Keep queries, matches, labels and keyboard
-behavior independent, and number currencies 02 consistently.
+behavior independent. Use descriptive labels without numbered steps.
 
 ## Organization URL input
 

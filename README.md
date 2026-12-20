@@ -1,6 +1,6 @@
 # Steam Currency Comparer
 
-**Version: 0.11.0** · Beta for local use.
+**Version: 0.12.0** · Beta for local use.
 
 [GitHub repository](https://github.com/instant-results/steam-currency-comparer)
 
@@ -23,7 +23,7 @@ the screenshot shows part of the completed results. Prices and exchange rates
 change over time. No personal Steam profile is used.
 [View the app title and setup screen](docs/images/app-overview.jpg).
 
-[View the current display controls](docs/images/offer-controls-0.11.png), captured
+[View the 0.11.0 display controls](docs/images/offer-controls-0.11.png), captured
 on 2026-10-25 using the public seven-game example. Checkboxes and primary-offer
 choices sit above the result filters.
 
@@ -46,8 +46,8 @@ choices sit above the result filters.
 - Keeps currency selection above the full-width comparison. The selectors collapse
   when a comparison starts; **Change currencies** reopens them. The selection
   summary and its reopen button remain visible while browsing results.
-  **Update currencies** appears inside the expanded panel; **Hide currencies**
-  discards unapplied edits and restores the displayed selection.
+  **Update currencies** applies the selection to this tab. **Cancel** discards
+  unapplied edits and closes the panel.
   Desktop tables give artwork and long game titles more room; narrow screens keep
   game identity above the price row.
 - Keeps game/title, baseline and DIFFERENCE visible while regional price columns
@@ -75,7 +75,7 @@ choices sit above the result filters.
   offer. The three Steam ranking modes apply to public wishlists and retain
   omitted titles at the end. See [loading behavior](docs/USAGE.md#local-operation-and-loading-order).
   Table headers cycle ascending, descending and original loading order; compact
-  blue indicators show the active direction. Wishlist search sits below Game name.
+  blue indicators show the active direction. Wishlist search sits above Game name.
 - Caches prices and exchange rates, labels stale results, and lets you cancel
   or retry a comparison.
 - Fetches both NBP exchange-rate tables (A and B) upfront and caches all rates for
@@ -102,16 +102,19 @@ choices sit above the result filters.
   Techland. Publishers starts with Devolver Digital (US), THQ Nordic (Austria),
   and 11 bit studios (Poland). **Load more** expands the products
   credited to each name in that role, including paid DLC and soundtracks.
-  Free products are hidden after checking.
+  Enable **Show free products** to display free titles. They stay out of
+  averages, medians and catalog CSV exports.
 - Each catalog's summary shows average and median percentage differences for
   each comparison currency, sample sizes, and coverage of loaded products.
-  Statistics cover the displayed selection rather than the entire catalog.
+  Statistics cover loaded, compared products, including filtered rows.
 - Developers and Publishers each search their own role after four seconds without
   edits, with **Add** on the left of each match. Their search/add step precedes
-  currency setup. Catalog headers sort titles within each group by name, baseline
-  price, absolute difference or percentage difference, retaining group order.
-  The same five result filters apply within each catalog, with separate remembered
-  selections per tab; statistics and CSV continue to cover all loaded products.
+  currency setup. **View in comparison** jumps to the added organization's
+  heading without clearing filters. Catalog headers search loaded games across groups and sort
+  titles within each group by name, storefront price or price difference.
+  Each tab remembers its availability, discount uniformity and price filters.
+  The interactive summary counts a shared game once per tab. Each catalog
+  keeps its own averages and medians. CSV includes filtered-out non-free products.
   Contextual retry controls recover failed/cancelled comparisons, catalog additions
   and page expansion using their original currencies and selections, including
   after reload. Initial catalog-loading failures also have a retry action.
@@ -215,8 +218,9 @@ installation if the project's dependencies change.
   above does not predict an all-storefront comparison time.
 - **Name order may start slowly:** it first fetches missing game names from the
   baseline storefront. Your Rank is the default.
-- **Unavailable products are hidden by default.** Enable **Show unavailable
-  products** to reveal them. Technical failures remain visible.
+- **Unavailable products are hidden by default.** In **Availability**, choose **Any**
+  to include them or **Unavailable** to see only those products. Technical
+  failures alone do not mark a product unavailable.
 - **Results are temporary.** Refresh reconnects in the same tab; closing the tab
   or restarting the server loses job access. Server results expire after an hour;
   completed catalog results saved in the tab remain visible until refreshed or closed.
@@ -327,7 +331,9 @@ Run the Python suite with your virtual environment's interpreter:
 .venv/bin/python -m unittest discover -v
 ```
 
-Frontend checks require Node.js with its built-in test runner:
+Frontend checks use the built-in Node.js test runner. The first command runs
+all [frontend test modules](tests/frontend/). To run a single module, use
+`node --test tests/frontend/sorting.test.cjs`, for example.
 
 ```sh
 node --test tests/test_web_render.cjs

@@ -251,7 +251,7 @@ is safer: add and validate the client method, use it for one sort, then expand.
   persist them with jobs. The original proposal covered Release Date, Top Selling
   and Review Score; Price/Discount labels depend on the offer-model decision.
 - `tests/test_steam_access.py`, `tests/test_analysis.py`,
-  `tests/test_web_app.py`, and `tests/test_web_render.cjs`: fixtures and behavior.
+  `tests/test_web_app.py`, and `tests/frontend/` cover fixtures and behavior.
 
 ## Required tests
 
