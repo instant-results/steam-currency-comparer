@@ -1145,9 +1145,6 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
 function unavailableProduct(item) {
   return !item.comparison && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
 }
-function hiddenUnavailable(item) {
-  return !item.manually_added && unavailableProduct(item);
-}
 const priceFilters = ["all", "fair", "expensive", "skipped"];
 const discountFilters = ["any", "same", "discounts"];
 function matchesPrice(item, key) {
@@ -1209,7 +1206,7 @@ function render() {
   $("filter-help").hidden = filter !== "skipped";
   const viewItems = items.map(item => displayItem(item, resultHome, regions));
   const search = $("search").value.trim();
-  const hiddenCount = availability === "hide" ? viewItems.filter(hiddenUnavailable).length : 0;
+  const hiddenCount = availability === "hide" ? viewItems.filter(unavailableProduct).length : 0;
   const searched = viewItems.filter(item => matchesWishlistSearch(item, search));
   const visible = filterWishlist(filterAvailability(searched));
   sortGames(visible, sort, direction, resultHome, regions);
@@ -1603,14 +1600,15 @@ document.querySelectorAll('.filter:not(.library-filter)').forEach(button => butt
 }));
 function matchesAvailability(item, key) {
   if (key === "only") return unavailableProduct(item);
-  return key === "all" || !hiddenUnavailable(item);
+  return key === "all" || !unavailableProduct(item);
 }
 function filterAvailability(searched) {
   const matching = searched.filter(item => matchesPrice(item, filter) &&
     (filter === "skipped" || matchesDiscount(item, discountFilter)));
+  const unavailable = matching.filter(unavailableProduct).length;
   $("products-all").textContent = matching.length;
-  $("products-hide").textContent = matching.length - matching.filter(hiddenUnavailable).length;
-  $("products-only").textContent = matching.filter(unavailableProduct).length;
+  $("products-hide").textContent = matching.length - unavailable;
+  $("products-only").textContent = unavailable;
   document.querySelectorAll("[data-availability]").forEach(button => {
     const active = button.dataset.availability === availability;
     button.classList.toggle("active", active);

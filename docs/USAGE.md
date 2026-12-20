@@ -247,8 +247,8 @@ the prior snapshot intact. Reload reconnects active additions or offers retry af
 expiry. Restored queued work waits for any active comparison. Starting another
 wishlist replaces the comparison and clears its pending additions.
 
-Manual games carry a Manually added label; even missing-price manual rows stay visible
-unless hidden by an explicit filter. They participate in counts, sorting, currency
+Manual games carry a Manually added label and follow the same availability filters
+as wishlist games. They participate in counts, sorting, currency
 updates, removal and CSV. Explicitly adding a removed game clears its exclusion for
 the new job; old-job cleanup cannot remove it from that new job. Undo remains available
 for seven seconds. No action modifies the actual Steam wishlist.
@@ -1077,8 +1077,8 @@ On phones, open **Display options** to find the checkbox. On wider screens,
 the checkbox sits directly above the comparison table in each tab. Wishlist
 places its primary offer choices to the right when space permits. The Availability
 row can show all products, hide unavailable ones or show only unavailable ones.
-Request failures alone do not count as unavailable. Manually added games stay
-visible under Available. Discounts across storefronts compares percentages. Catalog display checkboxes also appear above their filters. The blue
+Request failures alone do not count as unavailable. Discounts across storefronts
+compares percentages. Catalog display checkboxes also appear above their filters. The blue
 circular i button after its label opens an explanation without
 changing the checkbox. Close it with its circular X, the i button or Escape.
 Clicking elsewhere leaves it open. The bubble opens centered on the i, adjusting
