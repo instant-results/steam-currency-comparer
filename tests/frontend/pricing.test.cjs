@@ -126,6 +126,34 @@ test("regular prices omit the sale note while discounts and missing details stay
 });
 
 
+test("regular prices use the current display unit and convert the original base amount at the storefront rate", () => {
+  const ctx = setup(), item = game("1", "Discounted");
+  Object.assign(item.comparison.home_price, {amount:59.70, base_amount:199, discount_percent:70});
+  Object.assign(item.comparison.alternatives[0], {
+    original_amount:38.99, amount_in_home:161.64, base_amount:59.99, rate_to_home:4.1456, discount_percent:35
+  });
+  ctx.run(`items=${JSON.stringify([item])}; render();`);
+  const [, home, foreign] = ctx.get("rows").children[0].children;
+  assert.equal(home.querySelector(".regular-prices").children[0].textContent, "199.00 zł");
+  const [badge, regular] = foreign.querySelector(".sale-note").children;
+  assert.equal(badge.textContent, "−35%");
+  assert.deepEqual(regular.children.map(el => el.textContent), ["248.69 zł", "59.99 USD"]);
+});
+
+test("paired offers show both regular game prices and keep the bundle comparison explicit", () => {
+  const ctx = setup(), item = offerFixture();
+  item.comparison.alternatives[0].discount_percent = 50;
+  ctx.run(`showBestOffers=true; items=${JSON.stringify([item])}; render();`);
+  for (const mode of ["game", "best"]) {
+    ctx.run(`primaryOfferMode="${mode}"; render();`);
+    const [primary, secondary] = ctx.get("rows").children[0].children[2].children;
+    const [gamePrices, offer] = mode === "game" ? [primary, secondary] : [secondary, primary];
+    assert.deepEqual(gamePrices.querySelector(".regular-prices").children.map(el => el.textContent), ["200.00 zł", "50.00 USD"]);
+    assert.equal(offer.querySelector(".regular-prices"), null);
+    assert.match(contentText(offer), /vs game normally 50.00 USD/);
+  }
+});
+
 test("discount distinctions use known values and include sale versus no sale", () => {
   const {run} = setup();
   const check = values => run(`hasDifferentDiscounts({home_price:{discount_percent:${values[0]}},alternatives:[${values.slice(1).map(v => `{discount_percent:${v}}`).join(",")}]})`);
