@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Protocol
 
 from .cache import SQLiteCache
-from .http_client import JsonHttpClient, is_network_access_denied
+from .http_client import HttpClientError, JsonHttpClient, is_network_access_denied
 from .models import ExchangeRate
 from .event_log import emit
 
@@ -67,7 +67,7 @@ class NbpExchangeRateProvider:
         url = f"https://api.nbp.pl/api/exchangerates/tables/{table.lower()}/?format=json"
         try:
             payload = self._http_client.get_json(url)
-        except Exception as exc:
+        except HttpClientError as exc:
             raise ExchangeRateError(f"Could not fetch NBP table {table}") from exc
         try:
             if not isinstance(payload, list) or len(payload) != 1:

@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 let items = [], filter = "all", discountFilter = "any", availability = "hide", sort = "arrival", direction = 1, job = null, running = false, demoMode = false, timer = null, lastRequest = null;
 let displayedWishlist = null, pendingCurrency = null, retryCurrency = null, wishlistExpired = false;
-const money = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format;
+const rateFormat = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 12});
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
 // Each tab owns its filter selection and counts, with the same controls and labels.
 for (const toolbar of document.querySelectorAll("[data-filter-prefix]")) {
@@ -170,6 +170,8 @@ function removeWishlistTitle(appId) {
   wishlistRemovals.remove(appId, item.name, {item});
 }
 const storefronts = JSON.parse(document.documentElement.dataset.storefronts);
+const pricesInCurrency = createMoney(storefronts);
+const money = pricesInCurrency.format;
 const maxComparisons = Object.keys(storefronts).length - 1;
 function buildStorefrontControls() {
   for (const [region, value] of Object.entries(storefronts)) {
@@ -665,10 +667,10 @@ function saleNote(price, displayUnit, rateToHome = null) {
       : "Discount percentage provided by Steam.";
     const regular = node("div", undefined, "regular-prices");
     if (Number.isFinite(rateToHome) && rateToHome > 0) {
-      regular.append(node("s", `${money(price.base_amount * rateToHome)} ${displayUnit}`),
-        node("s", `${money(price.base_amount)} ${price.currency}`, "regular-original"));
+      regular.append(node("s", `${money(pricesInCurrency.convert(price.base_amount, displayUnit, rateToHome), displayUnit)} ${displayUnit}`),
+        node("s", `${money(price.base_amount, price.currency)} ${price.currency}`, "regular-original"));
     } else {
-      regular.append(node("s", `${money(price.base_amount)} ${displayUnit}`));
+      regular.append(node("s", `${money(price.base_amount, price.currency)} ${displayUnit}`));
     }
     note.append(badge, regular);
   }
@@ -680,13 +682,21 @@ function hasDifferentDiscounts(comparison) {
     .map(price => price.discount_percent).filter(value => Number.isFinite(value));
   return new Set(known).size > 1;
 }
+function cheapestAlternative(comparison) {
+  return comparison.alternatives.reduce((a, b) => a.amount_in_home <= b.amount_in_home ? a : b);
+}
+function priceDifference(comparison) {
+  if (!comparison) return null;
+  const home = comparison.home_price;
+  return pricesInCurrency.difference(home.amount, cheapestAlternative(comparison).amount_in_home, home.currency);
+}
 function percentageDifference(comparison) {
-  const reference = Math.min(...comparison.alternatives.map(price => price.amount_in_home));
-  return reference > 0 ? (comparison.home_price.amount - reference) / reference * 100 : null;
+  const home = comparison.home_price;
+  return pricesInCurrency.percent(home.amount, cheapestAlternative(comparison).amount_in_home, home.currency);
 }
 function percentageLabel(value) {
   if (value == null) return "Percentage unavailable";
-  const rounded = Math.round(value * 10) / 10;
+  const rounded = Math.sign(value) * Math.round(Math.abs(value) * 10) / 10;
   return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}%`;
 }
 function saveJob(value) { try { if(value) sessionStorage.setItem("polisher-job", JSON.stringify(value)); else sessionStorage.removeItem("polisher-job"); } catch (_) {} }
@@ -798,12 +808,12 @@ function sortGames(games, column, direction, home, regions, getItem = game => ga
       // A paired offer can have a displayed price even if another region is missing.
       if (!comparison && showBestOffers && item?.best_offers && !item.pending && !item.catalogFree) {
         const offers = offerGroup(item, home, regions), key = region || home;
-        if (offers.hasAlternative) value = offers.primary[key]?.price?.amount * offers.factors[key];
+        if (offers.hasAlternative) value = offers.primary[key]?.amount_in_home;
       }
-      if (Number.isFinite(value)) value = Number(money(value).replaceAll(",", ""));
+      if (Number.isFinite(value)) value = pricesInCurrency.convert(value, storefronts[home].currency);
     } else if (comparison) {
       value = column === "percentage" ? percentageDifference(comparison)
-        : comparison.home_price.amount - Math.min(...comparison.alternatives.map(p => p.amount_in_home));
+        : priceDifference(comparison);
     }
     if (Number.isFinite(value)) prices.set(game, value);
   }
@@ -856,14 +866,18 @@ function offerGroup(item, home, regions) {
     factors[region] = region === home ? 1 : converted?.rate_to_home ?? raw?.rate_to_home
       ?? item.best_offer_comparison?.alternatives.find(price => price.region === region)?.rate_to_home
       ?? (raw?.price?.amount > 0 && Number.isFinite(raw.amount_in_home) ? raw.amount_in_home / raw.price.amount : null);
-    defaults[region] = price ? {kind: "game", id: item.app_id, name: item.name, price, source: price.source, status: "available"} : null;
+    const localAmount = amount => Number.isFinite(factors[region])
+      ? pricesInCurrency.convert(amount, storefronts[home].currency, factors[region]) : null;
+    const displayed = region === home ? c?.home_price.amount : converted?.amount_in_home;
+    defaults[region] = price ? {kind: "game", id: item.app_id, name: item.name, price, source: price.source,
+      amount_in_home: displayed ?? price.amount_in_home ?? localAmount(price.amount), status: "available"} : null;
     const candidate = raw?.status === "available" && ["bundle", "package"].includes(raw.kind)
       && Number.isSafeInteger(raw.id) && raw.id > 0 && Number.isFinite(raw.price?.amount) && raw.price.amount >= 0
       && raw.price.currency === storefronts[region].currency && (!price || raw.price.amount < price.amount);
     if (candidate) {
       const base = price?.base_amount;
       const percent = Number.isFinite(base) && base > 0 ? (base - raw.price.amount) / base * 100 : null;
-      best[region] = {...raw, price: {...raw.price, base_amount: base ?? null, discount_percent: percent,
+      best[region] = {...raw, amount_in_home: raw.amount_in_home ?? localAmount(raw.price.amount), price: {...raw.price, base_amount: base ?? null, discount_percent: percent,
         discount_calculated: true, effective_discount: true}};
       hasAlternative = true;
       hasPair ||= Boolean(price);
@@ -871,14 +885,14 @@ function offerGroup(item, home, regions) {
     chosen[region] = selectedOfferBasis() === "best" ? best[region] : defaults[region];
   }
   function comparison(offers) {
-    if (!regions.length || ![home, ...regions].every(region => offers[region]?.price && Number.isFinite(factors[region]))) return null;
-    const homePrice = offers[home].price;
+    if (!regions.length || ![home, ...regions].every(region => Number.isFinite(offers[region]?.amount_in_home))) return null;
+    const homePrice = {...offers[home].price, amount: offers[home].amount_in_home};
     const alternatives = regions.map(region => ({...offers[region].price, region,
-      original_amount: offers[region].price.amount, amount_in_home: offers[region].price.amount * factors[region], rate_to_home: factors[region]}));
+      original_amount: offers[region].price.amount, amount_in_home: offers[region].amount_in_home, rate_to_home: factors[region]}));
     return {app_id: item.app_id, name: item.name, home_price: homePrice, alternatives,
       is_fair: alternatives.every(price => homePrice.amount <= price.amount_in_home)};
   }
-  return {defaults, best, primary: chosen, factors, hasPair, hasAlternative,
+  return {defaults, best, factors, primary: chosen, hasPair, hasAlternative,
     comparison: comparison(chosen), defaultComparison: comparison(defaults), bestComparison: comparison(best)};
 }
 function displayItem(item, home, regions) {
@@ -888,22 +902,21 @@ function displayItem(item, home, regions) {
 }
 function regionalPriceLine(converted, currency, original, originalCurrency) {
   const line = node("span", undefined, "regional-price-line");
-  line.append(node("span", `${money(converted)} ${currency}`, "converted-price"));
+  line.append(node("span", `${money(converted, currency)} ${currency}`, "converted-price"));
   const native = node("small", undefined, "original-price");
-  native.append(node("span", money(original), "original-price-amount"), node("span", originalCurrency, "original-price-currency"));
+  native.append(node("span", money(original, originalCurrency), "original-price-amount"), node("span", originalCurrency, "original-price-currency"));
   line.append(native);
   return line;
 }
-function offerPriceBlock(offer, currency, rateToHome, label) {
+function offerPriceBlock(offer, converted, currency, originalPrice, rateToHome, label) {
   const block = node("div", undefined, "best-offer");
   block.append(node("small", label, "offer-label"));
   if (!offer?.price) {
     block.append(node("small", offer?.status === "subscription_unsupported" ? "Subscription offer not compared" : "Offer unavailable", "offer-value offer-unavailable"));
     return block;
   }
-  const value = Number.isFinite(rateToHome)
-    ? regionalPriceLine(offer.price.amount * rateToHome, currency, offer.price.amount, offer.price.currency)
-    : node("span", `${money(offer.price.amount)} ${currency}`, "offer-price");
+  const value = originalPrice ? regionalPriceLine(converted, currency, originalPrice.amount, originalPrice.currency)
+    : node("span", `${money(converted, currency)} ${currency}`, "offer-price");
   value.className += " offer-value";
   block.append(value);
   const link = node("a", offer.kind === "game" ? "Game only" : `${offer.name} (${offer.kind})`, "offer-name");
@@ -911,7 +924,7 @@ function offerPriceBlock(offer, currency, rateToHome, label) {
     link.href = `https://store.steampowered.com/${offer.kind === "game" ? "app" : offer.kind === "bundle" ? "bundle" : "sub"}/${encodeURIComponent(offer.id)}/`;
     link.target = "_blank"; link.rel = "noopener noreferrer";
   }
-  block.title = `${money(offer.price.amount)} ${offer.price.currency} · ${formatProvenance(offer.source)} · Currency: ${offer.currency_basis || "storefront context"}`;
+  block.title = `${money(offer.price.amount, offer.price.currency)} ${offer.price.currency} · ${formatProvenance(offer.source)} · Currency: ${offer.currency_basis || "storefront context"}`;
   if (offer.price.effective_discount) {
     block.append(link);
     const note = node("div", undefined, "sale-note effective-discount-note");
@@ -919,7 +932,7 @@ function offerPriceBlock(offer, currency, rateToHome, label) {
     else {
       const badge = node("span", `≈${money(offer.price.discount_percent).replace(/\.00$/, "")}% effective`, "sale-badge effective-discount");
       badge.title = "Savings against the regular standalone game price when buying this offer. This is not the bundle's advertised discount.";
-      note.append(badge, node("small", `vs game normally ${money(offer.price.base_amount)} ${offer.price.currency}`));
+      note.append(badge, node("small", `vs game normally ${money(offer.price.base_amount, offer.price.currency)} ${offer.price.currency}`));
     }
     block.append(note);
   } else {
@@ -943,8 +956,9 @@ function appendBestOffers(tr, item, home, regions) {
   const showSecondary = group.hasPair || !primaryBest;
   const blockFor = (region, primary) => {
     const offer = (primary ? group.primary : secondary)[region];
-    const converted = Number.isFinite(group.factors[region]);
-    const block = offerPriceBlock(offer, converted ? currency : storefronts[region].currency,
+    const converted = Number.isFinite(offer?.amount_in_home);
+    const block = offerPriceBlock(offer, offer?.amount_in_home ?? offer?.price?.amount,
+      converted ? currency : storefronts[region].currency, region !== home && converted ? offer?.price : null,
       region !== home && converted ? group.factors[region] : null,
       primary ? primaryBest ? "Primary · best offer" : "Primary · game" : primaryBest ? "Game price" : "Steam best offer");
     if (primary) block.className = "primary-offer";
@@ -965,9 +979,9 @@ function appendBestOffers(tr, item, home, regions) {
     const block = node("div", undefined, `${primary ? "primary-offer" : "best-offer"} offer-difference${comparison ? comparison.is_fair ? " offer-fair" : " offer-pricier" : ""}`);
     block.append(node("small", primary ? "Primary comparison" : "Secondary comparison", "offer-label"));
     if (comparison) {
-      const cheapest = comparison.alternatives.reduce((a, b) => a.amount_in_home <= b.amount_in_home ? a : b);
-      const amount = comparison.home_price.amount - cheapest.amount_in_home;
-      const signedAmount = `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount))} ${currency}`;
+      const cheapest = cheapestAlternative(comparison);
+      const amount = priceDifference(comparison);
+      const signedAmount = `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount), currency)} ${currency}`;
       if (cardLayout?.matches) block.append(cardConclusion(comparison, home, cheapest, signedAmount));
       else block.append(node("span", signedAmount, "offer-value"),
         node("small", percentageLabel(percentageDifference(comparison))),
@@ -1077,7 +1091,6 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   item = displayItem(item, resultHome, regions);
   const baseline = () => storefronts[resultHome];
   const unit = () => baseline().currency === "PLN" ? "zł" : baseline().currency;
-  const diff = item => item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(p => p.amount_in_home));
   const tr = node("tr"), title = node("td");
   tr.dataset.appId = item.app_id;
   const link = node("a", undefined, "game-name"), artwork = gameArtwork(item.app_id), gameTitle = node("span", (item.name || `Steam product ${item.app_id}`) + " ↗", "game-title"), appIdTooltip = `Steam App ID: ${item.app_id}`;
@@ -1122,7 +1135,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       badge.title = values.join(" · ") + ". Observed discounts differ; regional prices may have been checked at different times.";
       title.append(badge);
     }
-    const home = node("td", `${money(c.home_price.amount)} ${unit()}`, "price");
+    const home = node("td", `${money(c.home_price.amount, baseline().currency)} ${unit()}`, "price");
     const homeProvenance = formatProvenance(c.home_price.source);
     if (homeProvenance) home.title = homeProvenance;
     home.append(saleNote(c.home_price, unit())); tr.append(home);
@@ -1133,15 +1146,15 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       const price = node("span");
       price.append(regionalPriceLine(p.amount_in_home, unit(), p.original_amount, p.currency));
       const altProvenance = formatProvenance(p.source);
-      price.title = `${money(p.original_amount)} ${p.currency} × ${p.rate_to_home}${altProvenance ? ` · ${altProvenance}` : ""}`;
+      price.title = `${money(p.original_amount, p.currency)} ${p.currency} × ${p.rate_to_home}${altProvenance ? ` · ${altProvenance}` : ""}`;
       price.append(saleNote(p, Number.isFinite(p.rate_to_home) && p.rate_to_home > 0 ? unit() : p.currency, p.rate_to_home));
       alternatives.append(price);
     }
     td.append(alternatives); tr.append(td);
-    const delta = diff(item);
-    const signedAmount = `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta))} ${unit()}`;
+    const delta = priceDifference(c);
+    const signedAmount = `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta), baseline().currency)} ${unit()}`;
     const difference = node("td", undefined, "difference" + (c.is_fair ? " fair" : ""));
-    const cheapest = c.alternatives.reduce((best, value) => value.amount_in_home < best.amount_in_home ? value : best);
+    const cheapest = cheapestAlternative(c);
     if (cardLayout?.matches) {
       difference.append(cardConclusion(c, resultHome, cheapest, signedAmount));
     } else {
@@ -1301,7 +1314,7 @@ function renderRates(rates, target) {
     if (rate.retrieved_at_utc) {
       try { row.title = `Retrieved: ${new Date(rate.retrieved_at_utc).toLocaleString([], {hour12: false})}. Publication date: ${rate.effective_date || "unknown"}.`; } catch (_) {}
     }
-    row.append(label, node("span", `${money(rate.rate_to_pln)} PLN`));
+    row.append(label, node("span", `${rateFormat.format(rate.rate_to_pln)} PLN`));
     target.append(row);
   }
   if(!rates.length) target.append(node("p", "Loading exchange rates…", "rate-placeholder"));
@@ -1384,16 +1397,22 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
   const {example = false, includeOwner = false, profile = null, sourceTab = "wishlist", regions = [], order = null} = options;
   const homeIdentity = baseline().currency === "PLN";
   const homeRate = homeIdentity ? {} : rates.find(value => value.currency === baseline().currency) || {};
+  function convertBase(amount, rate, identity, factor) {
+    const source = identity ? 1 : rate.rate_to_pln;
+    const target = homeIdentity ? 1 : homeRate.rate_to_pln;
+    return source && target ? pricesInCurrency.convert(amount, baseline().currency, source, target)
+      : pricesInCurrency.convert(amount, baseline().currency, factor);
+  }
   const rows = [priceCsvHeaders];
   for (const item of exportItems) {
     const c = item.comparison;
-    const prices = c ? [{...c.home_price, region:home, currency:baseline().currency, original_amount:c.home_price.amount, amount_in_home:c.home_price.amount}, ...c.alternatives]
+    const prices = c ? [{...c.home_price, region:home, currency:baseline().currency, original_amount:item.default_prices?.[home]?.amount ?? c.home_price.amount, amount_in_home:c.home_price.amount}, ...c.alternatives]
       : item.best_offers || item.default_prices ? [...new Set([...Object.keys(item.default_prices || {}), ...Object.keys(item.best_offers || {})])].map(region => {
         const price = item.default_prices?.[region], factor = region === home ? 1 : item.best_offers?.[region]?.rate_to_home;
         return {...price, region, original_amount: price?.amount,
-          amount_in_home: price && Number.isFinite(factor) ? price.amount * factor : null};
+          amount_in_home: price?.amount_in_home ?? (price && Number.isFinite(factor) ? pricesInCurrency.convert(price.amount, baseline().currency, factor) : null)};
       }) : [{}];
-    const cheapest = c ? c.alternatives.reduce((best, price) => price.amount_in_home < best.amount_in_home ? price : best) : null;
+    const cheapest = c ? cheapestAlternative(c) : null;
     const reference = cheapest?.amount_in_home;
     const comparisonRegions = c ? c.alternatives.map(price => price.region) : regions.length ? regions
       : Object.keys(item.best_offers || item.default_prices || {}).filter(region => region !== home);
@@ -1407,7 +1426,7 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         price.region, price.currency, price.original_amount, price.base_amount, price.discount_percent,
         identity ? 1 : rate.rate_to_pln, rate.effective_date, rate.retrieved_at_utc, rate.checked_at_utc,
         identity ? "Identity conversion" : rate.source, identity ? "identity" : rate.cache_status,
-        price.amount_in_home, c ? c.home_price.amount - reference : null, c ? percentageDifference(c) : null,
+        price.amount_in_home, priceDifference(c), c ? percentageDifference(c) : null,
         c ? hasDifferentDiscounts(c) : null, item.source_summary];
       row.push(home, baseline().currency, factor,
         homeIdentity ? 1 : homeRate.rate_to_pln, homeRate.effective_date,
@@ -1418,9 +1437,9 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         comparisonRegions.join("; "), comparisonRegions.map(region => storefronts[region].currency).join("; "),
         sourceTab === "wishlist" ? order : null, item.index, c?.home_price.amount,
         cheapest?.region, cheapest?.currency, reference, c?.is_fair,
-        foreign ? c.home_price.amount - price.amount_in_home : null,
-        foreign && price.amount_in_home > 0 ? (c.home_price.amount - price.amount_in_home) / price.amount_in_home * 100 : null,
-        price.base_amount != null && factor != null ? price.base_amount * factor : null,
+        foreign ? pricesInCurrency.difference(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
+        foreign ? pricesInCurrency.percent(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
+        price.base_amount != null && factor != null ? convertBase(price.base_amount, rate, identity, factor) : null,
         price.source, homeIdentity ? "Identity conversion" : homeRate.source,
         item.skipped?.reason, item.skipped?.region, item.skipped?.retryable,
         item.cache_hits, item.stale_cache_hits, item.live_requests,
@@ -1431,14 +1450,13 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
       row.push(offer?.status, offer?.kind, offer?.id, offer?.name, offer?.price?.amount,
         offer?.price?.currency, offer?.currency_basis, offer?.price?.base_amount, offer?.price?.discount_percent,
         offer?.amount_in_home ?? bestPrice?.amount_in_home, offer?.source,
-        best ? best.home_price.amount - Math.min(...best.alternatives.map(p => p.amount_in_home)) : null,
+        priceDifference(best),
         best ? percentageDifference(best) : null, price.discount_calculated, offer?.price?.discount_calculated, item.manually_added === true);
       const primary = group.primary[price.region], primaryComparison = group.comparison;
-      const primaryFactor = group.factors[price.region];
       row.push(selectedOfferBasis(), primary?.kind, primary?.id, primary?.price?.amount,
-        primary?.price && Number.isFinite(primaryFactor) ? primary.price.amount * primaryFactor : null,
+        primary?.amount_in_home,
         primary?.price?.discount_percent, Boolean(primary?.price?.effective_discount),
-        primaryComparison ? primaryComparison.home_price.amount - Math.min(...primaryComparison.alternatives.map(p => p.amount_in_home)) : null,
+        priceDifference(primaryComparison),
         primaryComparison ? percentageDifference(primaryComparison) : null);
       rows.push(row);
     }
@@ -1708,6 +1726,7 @@ try {
       direction = view.direction === -1 ? -1 : 1;
       availability = ["all", "hide", "only"].includes(view.availability) ? view.availability :
         view.showUnavailable === true ? "all" : "hide";
+      pricesInCurrency.restore(displayedWishlist.data.items, displayedWishlist.request.home, displayedWishlist.data.rates);
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
       if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {
         pendingCurrency = saved.pending; retryCurrency = {home: pendingCurrency.request.home, regions: pendingCurrency.request.regions};

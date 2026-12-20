@@ -431,10 +431,9 @@
       for (const region of creatorRegions) {
         const differences = [];
         for (const item of compared) {
-          const home = item.comparison.home_price.amount;
+          const home = item.comparison.home_price;
           const reference = item.comparison.alternatives.find(price => price.region === region)?.amount_in_home;
-          if (!Number.isFinite(home) || !Number.isFinite(reference) || reference <= 0) continue;
-          const difference = (home - reference) / reference * 100;
+          const difference = pricesInCurrency.percent(home.amount, reference, home.currency);
           if (Number.isFinite(difference)) differences.push(difference);
         }
         const average = differences.length ? differences.reduce((sum, value) => sum + value / differences.length, 0) : null;
@@ -857,6 +856,7 @@
       }
       showFree.checked = saved.showFree === true;
       $("creator-show-credits").checked = saved.showCredits === true;
+      pricesInCurrency.restore(saved.results || [], creatorHome, creatorRates);
       for (const item of removals.filter(saved.results || [])) if (/^[0-9]{1,12}$/.test(item.app_id)) results.set(item.app_id, item);
       for (const catalog of saved.catalogs || []) {
         const group = groups.get(catalog.id);

@@ -16,6 +16,7 @@ function setup(selectors = {}, extras = {}, ownedLibraryEnabled = false) {
       new Element("div").append(get(prefix + "-scrollbar"));
     }
   }
+  vm.runInContext(fs.readFileSync("web/money.js", "utf8"), context);
   vm.runInContext(fs.readFileSync("web/app.js", "utf8"), context);
   return {get, dispatchDocument: (name, event) => documentEvents.get(name)?.(event), ready: () => { const callback = documentEvents.get("DOMContentLoaded"); documentEvents.delete("DOMContentLoaded"); callback?.(); }, run: source => vm.runInContext(source, context)};
 }

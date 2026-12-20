@@ -487,7 +487,8 @@ are excluded from the displayed list.
 Each developer's or publisher's icon and name sit above its games, beside an average percentage
 difference for each selected foreign storefront. Each compared, loaded product
 has equal weight: `(baseline price - converted foreign price) / converted foreign
-price * 100`. The mean uses unrounded differences; negative means cheaper in the
+price * 100`. The mean uses unrounded percentages calculated from displayed prices.
+Negative means cheaper in the
 baseline, positive means pricier. Missing, pending, free, and zero-reference
 products do not contribute. Each average shows its own sample count. Below each
 average, the median shows the middle product difference after sorting; with an
@@ -698,6 +699,30 @@ Local network permission denial stops retrieval rather than using stale rates.
 Cache schema 9 retains each rate's source and records complete-table fetch times;
 legacy Table A rows and Steam price observations are preserved on migration.
 
+### Displayed-price equality
+
+The comparison uses the prices shown in the baseline currency. To convert a
+foreign price, multiply the original Steam amount by its NBP quote in PLN and
+divide by the baseline currency's NBP quote. PLN has a quote of 1. Keep the
+ratio exact until rounding the result. A midpoint rounds up.
+
+| Baseline currency | Decimal places |
+| --- | ---: |
+| CLP, JPY, KRW, VND | 0 |
+| KWD | 3 |
+| All other supported currencies | 2 |
+
+Apply the same precision to the baseline price itself. For example, 2.50 USD
+at a sample rate of 3.751 PLN per USD converts to 9.3775 PLN. That displays as
+9.38 PLN and ties a 9.38 PLN baseline. The difference is 0.00 PLN and 0.0%.
+If the displayed reference is zero, the percentage is unavailable.
+
+The first selected alternative wins a displayed tie. Default game prices,
+Steam offers and mixed primary offers follow the same rule. Sorting, filters
+and catalog statistics use these amounts. Average and median calculations use
+the individual percentages before rounding them to one decimal for display.
+The original Steam amounts and NBP quotes remain available for other analyses.
+
 `FAIR` means the baseline price is no higher than **every** selected foreign price
 converted to the baseline currency. This is a currency-conversion indicator, not a complete
 judgment of consumer fairness or a checkout quote:
@@ -878,8 +903,12 @@ reuse the enriched cache. Already completed results from an older server may sti
 have blank credits; run another comparison to obtain them. Exporting itself adds
 no Steam or NBP requests.
 
-CSV is intended for spreadsheets and analysis; numeric values use decimal points,
-without currency symbols, grouping, or display rounding. Booleans are `true`/`false`.
+CSV numeric values use decimal points without currency symbols or grouping.
+Baseline amounts and differences follow displayed-price equality. Percentages
+retain their calculation precision. For a conversion before display rounding,
+use `final_price × rate_to_pln / baseline_rate_to_pln` with decimal arithmetic.
+Both original quotes are available even when the ratio has a repeating decimal.
+Booleans are `true`/`false`.
 Unknown or inapplicable values are empty fields; zero remains numeric zero. The file
 has a UTF-8 BOM, comma separators, quoted fields, and CRLF row endings. Quotes,
 commas, and line breaks inside text are preserved. Credit names and comparison

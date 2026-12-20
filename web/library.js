@@ -153,6 +153,7 @@
         && new Set(body.regions).size === body.regions.length && body.regions.every(region => Object.hasOwn(storefronts,region) && region !== body.home)
         && Array.isArray(saved.items) && saved.items.every(item => /^[0-9]{1,12}$/.test(item.app_id) && typeof item.name === "string")) {
       lastRequest = body; items = saved.items; rates = Array.isArray(saved.rates) ? saved.rates : []; home = body.home;
+      pricesInCurrency.restore(items, home, rates);
       state = terminal.has(saved.state) ? saved.state : "ready"; message = saved.message || "Restored library comparison.";
       filter = ["all","fair","expensive","discounts","skipped"].includes(saved.filter) ? saved.filter : "all";
       sort = validTableSort(saved.sort, saved.request?.regions || []);
