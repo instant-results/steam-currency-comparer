@@ -430,7 +430,7 @@
       $("creators-panel").classList.toggle("credit-column-visible", $("creator-show-credits").checked);
       $("creator-columns-colgroup").replaceChildren(...tableColumns());
       refreshHeading();
-      setComparisonLayout($("creator-columns-table"), creatorRegions, $("creator-show-credits").checked);
+      setComparisonLayout($("creator-columns-table"), creatorHome, creatorRegions, $("creator-show-credits").checked);
       for (const group of groups.values()) {
         // Preserve unavailable paid products; missing prices alone do not mean free.
         group.products = group.products.filter(product => {
@@ -440,7 +440,7 @@
         renderStatistics(group);
         group.columns.replaceChildren(...tableColumns());
         group.head.replaceChildren(tableHeading(creatorHome), storefrontLabelRow());
-        setComparisonLayout(group.table, creatorRegions, $("creator-show-credits").checked);
+        setComparisonLayout(group.table, creatorHome, creatorRegions, $("creator-show-credits").checked);
         const visibleProducts = group.products.filter(matchesFilter);
         const displayedIds = new Set(visibleProducts.map(item => item.app_id));
         const loadedIds = new Set(group.products.map(item => item.app_id));

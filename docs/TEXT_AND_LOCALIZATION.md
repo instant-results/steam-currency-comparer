@@ -218,6 +218,12 @@ In Methodology & Details, **How are discounts calculated?** (Polish proposal
 and effective savings. Keep the ≈ symbol in examples. Use the regular price
 of the standalone game as the reference for effective savings.
 
+For discounted games, show the current price, discount badge and crossed-out
+regular price in that order. Use the same baseline unit for both prices
+(e.g. zł). Other storefronts also show both amounts in the original currency.
+Expanded mobile cards stack the regular prices. Collapsed cards omit them.
+Keep the standalone game reference explicit for effective discounts.
+
 Expanded mobile cards with a calculated game discount show one note above
 the prices, even when several storefronts have calculated discounts. Use
 "≈ Discount calculated from regular and current prices." (Polish proposal

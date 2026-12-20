@@ -40,7 +40,7 @@
   }
   function render() {
     const regions = comparisonRegions(lastRequest?.regions, items);
-    setComparisonLayout($("table"), regions);
+    setComparisonLayout($("table"), home, regions);
     sort = validTableSort(sort, regions);
     updateStorefronts($("storefront-headings"), home, regions, sortLibrary, "library-");
     $("home-heading").textContent = `PRICE IN ${storefronts[home].name.toUpperCase()}`;

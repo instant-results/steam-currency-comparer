@@ -971,7 +971,18 @@ td:first-child { min-width: 0; }
   border-radius: 3px;
   font-weight: 600;
 }
-.sale-note s { font-size: 12px; }
+.regular-prices {
+  display: flex;
+  flex: 0 0 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.regular-original { margin-inline-start: auto; }
 .foreign > span {
   display: block;
   font-size: 16px;
@@ -1302,6 +1313,10 @@ td:first-child { min-width: 0; }
   --difference-content-inset: 18px;
 }
 .comparison-area.matrix-with-credits { --credit-width: 125px; }
+@media (width > 1000px) {
+  :is(.comparison-area, .comparison-matrix).wide-prices { --region-width: max(216px, calc(510px / var(--region-count, 3))); }
+  :is(.comparison-area, .comparison-matrix).wide-baseline { --home-width: 166px; --region-width: 284px; --region-cap: 284px; }
+}
 .regional-scrollbar-shell {
   position: sticky; top: 0; z-index: 6;
   padding: 8px var(--difference-width) 8px calc(var(--game-width) + var(--credit-width) + var(--home-width));
@@ -1348,7 +1363,7 @@ td:first-child { min-width: 0; }
   min-width: 0; min-height: 42px; padding: 10px 0; font-size: 14px; line-height: 1.5;
 }
 .comparison-matrix .foreign, .creator-catalog .comparison-matrix .foreign {
-  display: grid; grid-template-columns: repeat(var(--region-count), min(var(--region-width), 255px));
+  display: grid; grid-template-columns: repeat(var(--region-count), min(var(--region-width), var(--region-cap, 255px)));
   justify-content: center; gap: 0;
   width: calc(var(--region-count) * var(--region-width));
 }
@@ -1402,6 +1417,8 @@ td:first-child { min-width: 0; }
 /* Medium screens keep the pinned identity above the price columns. */
 @media (700px < width <= 1000px) {
   .comparison-area, .comparison-matrix { --game-width: 0px; --home-width: 88px; --difference-width: 100px; --region-width: max(125px, calc((100cqw - 188px) / var(--region-count, 3))); --difference-content-inset: 14px; }
+  :is(.comparison-area, .comparison-matrix).wide-prices { --region-width: max(184px, calc((100cqw - var(--home-width) - var(--difference-width)) / var(--region-count, 3))); }
+  :is(.comparison-area, .comparison-matrix).wide-baseline { --home-width: 132px; --region-width: max(234px, calc((100cqw - 232px) / var(--region-count, 3))); }
   .comparison-area.matrix-with-credits, .comparison-matrix.matrix-with-credits { --credit-width: 0px; }
   .comparison-matrix, .comparison-matrix thead:not(.creator-accessible-head), .comparison-matrix tbody { display: block; }
   .comparison-matrix colgroup { display: none; }
@@ -1508,9 +1525,12 @@ td:first-child { min-width: 0; }
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: 2px 8px; font-size: 14px; line-height: 1.5;
 }
-.regional-price-line .converted-price { white-space: nowrap; }
+.regional-price-line .converted-price, .comparison-matrix tbody td.pinned-home.price {
+  white-space: normal; overflow-wrap: anywhere;
+}
 .comparison-matrix .regional-price-line .original-price {
-  display: inline-flex; gap: 4px; margin: 0 0 0 auto;
+  display: inline-flex; flex-wrap: wrap; gap: 0 4px; margin: 0 0 0 auto;
+  max-width: 100%; justify-content: flex-end;
   font-size: 12px; font-weight: 400; line-height: 1.5;
   color: #64748b; white-space: nowrap;
 }
@@ -1958,7 +1978,7 @@ td:first-child { min-width: 0; }
     display: grid; place-items: center; float: right; width: 44px; height: 44px;
     margin: -3px -6px -3px 0; border: 0; color: var(--blue-light); background: transparent;
   }
-  .comparison-matrix tbody tr:not(.expanded) :is(.wishlist-credits, .best-offer, .sale-note s),
+  .comparison-matrix tbody tr:not(.expanded) :is(.wishlist-credits, .best-offer, .regular-prices),
   .comparison-matrix tbody tr:not(.expanded) .primary-offer .offer-name { display: none; }
   .card-developer {
     display: block; color: var(--muted); font-weight: 400; font-size: 12px;
@@ -1993,8 +2013,10 @@ td:first-child { min-width: 0; }
   }
   .comparison-matrix tbody .foreign .regional-price-line { display: block; line-height: 22px; }
   .comparison-matrix tbody .regional-price-line .original-price {
-    display: flex; color: #9cacc4; font-size: 12px; margin: 1px 0 0; flex-wrap: wrap; white-space: normal;
+    display: flex; color: #9cacc4; font-size: 12px; margin: 1px 0 0; justify-content: flex-start; white-space: normal;
   }
+  .comparison-matrix .regular-prices { display: grid; gap: 1px; }
+  .comparison-matrix .regular-original { margin-inline-start: 0; }
   .comparison-matrix .original-price-currency { text-align: left; }
   .comparison-matrix tbody .card-currency { display: block; line-height: 18px; font-size: 12px; font-weight: 400; color: #9cacc4; margin-top: 1px; }
   .comparison-matrix tbody tr.expanded .card-storefront { white-space: normal; }

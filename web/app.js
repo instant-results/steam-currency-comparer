@@ -412,12 +412,18 @@ function scheduleOfferAlignment(table) {
     alignBestOffers(table);
   }));
 }
-function setComparisonLayout(table, regions, credits = false) {
+function setComparisonLayout(table, home, regions, credits = false) {
   table.classList.toggle("comparison-matrix", true);
   table.classList.toggle("matrix-with-credits", credits);
   const count = String(Math.max(regions.length, 1));
   const area = table.closest?.(".comparison-area");
   area?.classList.toggle("matrix-with-credits", credits);
+  // Reserve room for seven-digit amounts without widening ordinary comparisons.
+  const largeUnits = region => ["IDR", "VND", "COP"].includes(storefronts[region]?.currency);
+  for (const surface of [area, table]) {
+    surface?.classList.toggle("wide-baseline", largeUnits(home));
+    surface?.classList.toggle("wide-prices", largeUnits(home) || regions.some(largeUnits));
+  }
   area?.style.setProperty("--region-count", count);
   table.style.setProperty("--region-count", count);
   table.parentElement?.refreshScrollControls?.();
@@ -618,7 +624,7 @@ function discountLabel(price, negative = false) {
   const percent = calculated ? Math.floor(price.discount_percent) : price.discount_percent;
   return `${calculated ? "≈" : ""}${negative && percent > 0 ? "−" : ""}${percent}%`;
 }
-function saleNote(price, currency) {
+function saleNote(price, displayUnit, rateToHome = null) {
   const note = node("div", undefined, "sale-note");
   if (price.discount_percent == null || price.base_amount == null) {
     note.append(node("small", "Sale details unavailable"));
@@ -629,7 +635,14 @@ function saleNote(price, currency) {
     badge.title = calculated
       ? "Calculated by this app from the regular and current prices, rounded down to a whole percentage point."
       : "Discount percentage provided by Steam.";
-    note.append(badge, node("s", `${money(price.base_amount)} ${currency}`));
+    const regular = node("div", undefined, "regular-prices");
+    if (Number.isFinite(rateToHome) && rateToHome > 0) {
+      regular.append(node("s", `${money(price.base_amount * rateToHome)} ${displayUnit}`),
+        node("s", `${money(price.base_amount)} ${price.currency}`, "regular-original"));
+    } else {
+      regular.append(node("s", `${money(price.base_amount)} ${displayUnit}`));
+    }
+    note.append(badge, regular);
   }
   return note;
 }
@@ -855,15 +868,16 @@ function regionalPriceLine(converted, currency, original, originalCurrency) {
   line.append(native);
   return line;
 }
-function offerPriceBlock(offer, converted, currency, originalPrice = null, label = "Steam best offer") {
+function offerPriceBlock(offer, currency, rateToHome, label) {
   const block = node("div", undefined, "best-offer");
   block.append(node("small", label, "offer-label"));
   if (!offer?.price) {
     block.append(node("small", offer?.status === "subscription_unsupported" ? "Subscription offer not compared" : "Offer unavailable", "offer-value offer-unavailable"));
     return block;
   }
-  const value = originalPrice ? regionalPriceLine(converted, currency, originalPrice.amount, originalPrice.currency)
-    : node("span", `${money(converted)} ${currency}`, "offer-price");
+  const value = Number.isFinite(rateToHome)
+    ? regionalPriceLine(offer.price.amount * rateToHome, currency, offer.price.amount, offer.price.currency)
+    : node("span", `${money(offer.price.amount)} ${currency}`, "offer-price");
   value.className += " offer-value";
   block.append(value);
   const link = node("a", offer.kind === "game" ? "Game only" : `${offer.name} (${offer.kind})`, "offer-name");
@@ -871,9 +885,9 @@ function offerPriceBlock(offer, converted, currency, originalPrice = null, label
     link.href = `https://store.steampowered.com/${offer.kind === "game" ? "app" : offer.kind === "bundle" ? "bundle" : "sub"}/${encodeURIComponent(offer.id)}/`;
     link.target = "_blank"; link.rel = "noopener noreferrer";
   }
-  block.append(link);
   block.title = `${money(offer.price.amount)} ${offer.price.currency} · ${formatProvenance(offer.source)} · Currency: ${offer.currency_basis || "storefront context"}`;
   if (offer.price.effective_discount) {
+    block.append(link);
     const note = node("div", undefined, "sale-note effective-discount-note");
     if (offer.price.discount_percent == null) note.append(node("small", "Effective discount unavailable"));
     else {
@@ -882,8 +896,11 @@ function offerPriceBlock(offer, converted, currency, originalPrice = null, label
       note.append(badge, node("small", `vs game normally ${money(offer.price.base_amount)} ${offer.price.currency}`));
     }
     block.append(note);
-  } else if (offer.price.base_amount == null) block.append(node("small", "Regular-price discount unavailable"));
-  else block.append(saleNote(offer.price, offer.price.currency));
+  } else {
+    if (offer.price.base_amount == null) block.append(node("small", "Regular-price discount unavailable"));
+    else block.append(saleNote(offer.price, currency, rateToHome));
+    block.append(link);
+  }
   return block;
 }
 const cheapestAlternativeLabel = "Cheapest alternative storefront:";
@@ -901,8 +918,8 @@ function appendBestOffers(tr, item, home, regions) {
   const blockFor = (region, primary) => {
     const offer = (primary ? group.primary : secondary)[region];
     const converted = Number.isFinite(group.factors[region]);
-    const block = offerPriceBlock(offer, converted ? offer?.price?.amount * group.factors[region] : offer?.price?.amount,
-      converted ? currency : storefronts[region].currency, region !== home && converted ? offer?.price : null,
+    const block = offerPriceBlock(offer, converted ? currency : storefronts[region].currency,
+      region !== home && converted ? group.factors[region] : null,
       primary ? primaryBest ? "Primary · best offer" : "Primary · game" : primaryBest ? "Game price" : "Steam best offer");
     if (primary) block.className = "primary-offer";
     return block;
@@ -1003,10 +1020,13 @@ function preparePriceCard(row, item, home, regions) {
   }
   const label = region => node("span", storefronts[region].name, "card-storefront");
   (primary || baselineCell).prepend(label(home));
-  const currency = () => node("small", storefronts[home].currency, "card-currency");
-  if (primary) {
-    for (const price of baselineCell.querySelectorAll(".offer-price")) price.after(currency());
-  } else baselineCell.querySelector(".sale-note").before(currency());
+  // Only add the ISO code when the price itself uses a different symbol.
+  if (storefronts[home].currency === "PLN") {
+    const currency = () => node("small", storefronts[home].currency, "card-currency");
+    if (primary) {
+      for (const price of baselineCell.querySelectorAll(".offer-price")) price.after(currency());
+    } else baselineCell.querySelector(".sale-note").before(currency());
+  }
   const prices = alternatives.firstElementChild.children;
   regions.forEach((region, index) => prices[index].prepend(label(region)));
 }
@@ -1079,7 +1099,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     const home = node("td", `${money(c.home_price.amount)} ${unit()}`, "price");
     const homeProvenance = formatProvenance(c.home_price.source);
     if (homeProvenance) home.title = homeProvenance;
-    home.append(saleNote(c.home_price, baseline().currency)); tr.append(home);
+    home.append(saleNote(c.home_price, unit())); tr.append(home);
     const td = node("td"), alternatives = node("div", undefined, "foreign");
     for (const region of regions) {
       const p = c.alternatives.find(value => value.region === region);
@@ -1088,7 +1108,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       price.append(regionalPriceLine(p.amount_in_home, unit(), p.original_amount, p.currency));
       const altProvenance = formatProvenance(p.source);
       price.title = `${money(p.original_amount)} ${p.currency} × ${p.rate_to_home}${altProvenance ? ` · ${altProvenance}` : ""}`;
-      price.append(saleNote(p, p.currency));
+      price.append(saleNote(p, Number.isFinite(p.rate_to_home) && p.rate_to_home > 0 ? unit() : p.currency, p.rate_to_home));
       alternatives.append(price);
     }
     td.append(alternatives); tr.append(td);
@@ -1146,7 +1166,7 @@ function render() {
   const regions = comparisonRegions(lastRequest?.regions, items);
   sort = validTableSort(sort, regions);
   updateStorefronts($("wishlist-storefront-headings"), resultHome, regions, sortWishlist);
-  setComparisonLayout($("wishlist-table"), regions);
+  setComparisonLayout($("wishlist-table"), resultHome, regions);
   $("export-csv").disabled = !items.length;
   syncCardFilter($("wishlist-panel"), filter);
   $("filter-help").hidden = filter !== "skipped";
