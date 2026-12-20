@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const { Element, catalogSortButtons } = require("./helpers/dom.cjs");
-const { game, skipped, savedLibrary } = require("./helpers/fixtures.cjs");
+const { game, skipped, savedLibrary, offerFixture } = require("./helpers/fixtures.cjs");
 const { setup, settle, creatorSetup } = require("./helpers/setup.cjs");
 
 // Signed differences are +5, +8, -5, +10. Relative differences are +100%, +36%, -20%, +33%.
@@ -15,9 +15,38 @@ function sortingGames() {
   });
 }
 const ascendingIds = {
-  name:["2","3","4","1"], home:["1","3","2","4"],
+  name:["2","3","4","1"], home:["1","3","2","4"], "region-us":["1","2","3","4"],
   difference:["3","1","2","4"], percentage:["3","4","2","1"]
 };
+test("storefront sorting respects displayed ties, missing prices and column changes", () => {
+  const ctx = setup(), data = sortingGames();
+  for (const [i, price] of [15.004, 15.001, 12].entries()) {
+    data[i].comparison.alternatives.push({region:"de", currency:"EUR", amount_in_home:price, original_amount:5});
+  }
+  ctx.run(`lastRequest = {regions:["us","de"]}; items = ${JSON.stringify(data)}; render()`);
+  const heading = ctx.get("wishlist-storefront-headings").children[1];
+  const ids = () => ctx.get("rows").children.map(row => row.dataset.appId);
+  assert.equal(heading.children[1].listeners?.click, undefined);
+  heading.firstElementChild.listeners.click();
+  assert.deepEqual(ids(), ["3","1","2","4"]);
+  heading.firstElementChild.listeners.click();
+  assert.deepEqual(ids(), ["1","2","3","4"]);
+  ctx.run('lastRequest.regions = ["de","us","gb"]; render()');
+  assert.equal(ctx.run("sort"), "region-de");
+  ctx.run('lastRequest.regions = ["us"]; render()');
+  assert.equal(ctx.run("sort"), "arrival");
+});
+
+test("storefront sorting follows the primary offer", () => {
+  const ctx = setup(), data = [offerFixture(), game("2", "Second")];
+  Object.assign(data[1].comparison.alternatives[0], {amount_in_home:40,original_amount:10});
+  ctx.run(`lastRequest = {regions:["us"]}; items = ${JSON.stringify(data)}; showBestOffers = true; sort = "region-us"; render()`);
+  assert.equal(ctx.get("rows").firstElementChild.dataset.appId, "2");
+  ctx.run('primaryOfferMode = "best"; render()');
+  assert.equal(ctx.get("rows").firstElementChild.dataset.appId, "330020");
+  assert.equal(ctx.get("rows").children.length, 2);
+});
+
 function sortedIdsWithSkipped(column, descending = false) {
   const ids = [...ascendingIds[column]];
   if (descending) ids.reverse();
@@ -25,7 +54,7 @@ function sortedIdsWithSkipped(column, descending = false) {
   return column === "name" && !descending ? ["5", ...ids] : [...ids, "5"];
 }
 
-for (const kind of ["developer", "publisher"]) for (const column of ["name","home","difference","percentage"]) {
+for (const kind of ["developer", "publisher"]) for (const column of ["region-us","name","home","difference","percentage"]) {
   test(`${kind} ${column} sorting cycles within groups, keeps missing values last and restores without requests`, async () => {
     const data = [...sortingGames(), skipped("5","request_failure")];
     const second = {id:kind+'-'+'f'.repeat(24),name:"Second studio",selector:{kind,name:"Second studio"}};

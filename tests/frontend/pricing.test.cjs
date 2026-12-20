@@ -293,9 +293,9 @@ test("partial defaults remain visible and a selected offer can rescue an uncompa
 
 test("regional headings identify the country while rows retain converted and original prices separately", () => {
   const ctx = setup();
-  const headings = ctx.run('regionalHeadings(["us", "de"])');
-  assert.equal(headings[0].textContent, "USD");
-  assert.equal(headings[0].children[0].textContent, "United States " + String.fromCharCode(183) + " US");
+  const headings = ctx.run('["us", "de"].map(region => storefrontHeading(region))');
+  assert.equal(headings[0].children[0].textContent, "USD");
+  assert.equal(headings[0].children[1].textContent, "United States " + String.fromCharCode(183) + " US");
   const item = game("1", "Original prices");
   item.comparison.alternatives[0].original_amount = 12345.67;
   ctx.run(`items = ${JSON.stringify([item])}; render();`);

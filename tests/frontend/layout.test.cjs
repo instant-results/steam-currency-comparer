@@ -140,8 +140,8 @@ for (const kind of ["developer", "publisher"]) test(`${kind} headers separate fi
     const labels = head.children[1];
     assert.equal(labels.className, "storefront-label-row");
     assert.equal(labels.children.length, credits ? 5 : 4);
-    assert.deepEqual(labels.children[foreignIndex].children[0].children.map(el => el.textContent), ["USD", "EUR"]);
-    assert.equal(labels.children[0].attributes["aria-hidden"], "true");
+    assert.deepEqual(labels.children[foreignIndex].children[0].children.map(el => el.firstElementChild.dataset.sort), ["region-us", "region-de"]);
+    assert.equal(labels.children[0].firstElementChild.dataset.sort, "name");
     // Each catalog keeps the same two-level accessible headings as the shared header.
     const accessibleHead = ctx.group().children[1].children[0].children[0].children[1];
     assert.equal(accessibleHead.children.length, 2);
