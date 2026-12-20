@@ -27,57 +27,41 @@ test("regional slots and best-offer placeholders keep all headers aligned even w
   assert.equal(csv.rows.find(value=>value.storefront==="jp").best_offer_name,"");
 });
 
-test("sticky currency titles follow scrolling, refresh their labels, and stop at the comparison boundary", () => {
+test("page scrolling leaves header placement to CSS and horizontal scrolling follows any surface", () => {
   const listeners = [];
   const ctx = setup({}, {window:{addEventListener:(name, handler) => { if (name === "scroll") listeners.push(handler); }}});
-  const wrap = ctx.get("wishlist-scroll"), rail = ctx.get("wishlist-scrollbar"), shell = new Element("div");
+  const wrap = ctx.get("test-scroll"), rail = ctx.get("test-scrollbar"), shell = new Element("div");
   shell.append(rail);
-  const table = wrap.querySelector("table"), source = table.querySelector(".storefront-label-cell .storefront-headings");
-  let sourceTop = 200, areaBottom = 1000, clones = 0, sourceWidth = 720;
-  let differenceLeft = 880, surfaceRight = 900;
-  source.innerHTML = "USD EUR";
-  source.cloneNode = () => { clones++; const copy = new Element("div"); copy.setAttribute("id", "wishlist-storefront-headings"); return copy; };
-  table.classList.contains = () => false;
-  table.style.setProperty("--region-count", "2");
-  source.getBoundingClientRect = () => ({top:sourceTop,height:60,left:500-wrap.scrollLeft,right:500-wrap.scrollLeft+sourceWidth,width:sourceWidth});
-  table.querySelector(".storefront-label-row .pinned-home").getBoundingClientRect = () => ({right:500});
-  table.querySelector(".storefront-label-row .pinned-difference").getBoundingClientRect = () => ({left:differenceLeft});
-  wrap.getBoundingClientRect = () => ({top:0,left:0,right:surfaceRight});
-  wrap.closest = () => ({getBoundingClientRect:() => ({bottom:areaBottom})});
-  shell.getBoundingClientRect = () => ({bottom:29,left:0});
-  wrap.clientWidth = 900; wrap.scrollWidth = 2700; rail.clientWidth = 380;
-  wrap.refreshScrollControls();
-  const titles = shell.children[1];
-  assert.equal(titles.hidden, true);
-  assert.equal(titles.attributes["aria-hidden"], "true");
-  assert.equal(titles.firstElementChild.attributes.id, undefined);
-  assert.equal(titles.style.left,"500px");
-  assert.equal(titles.style.width,"380px");
-  assert.equal(titles.style.getPropertyValue("--region-width"),"360px");
-  sourceTop = 20; listeners.forEach(listener => listener());
-  assert.equal(titles.hidden, false);
+  new Element("div").append(wrap);
+  const table = wrap.querySelector("table"), row = new Element("tr");
+  const head = new Element("thead"), body = new Element("tbody");
+  head.rows = [{offsetHeight:70}, row];
+  table.tHead = head; table.tBodies = [body];
+  body.childElementCount = 5;
+  wrap.getAttribute = () => "Scroll regional storefront comparisons";
+  let top = 200;
+  table.getBoundingClientRect = () => ({top});
+  shell.offsetHeight = 30;
+  shell.getBoundingClientRect = () => ({bottom:shell.offsetHeight});
+  wrap.clientWidth = head.clientWidth = 900; head.scrollWidth = 2700; rail.clientWidth = 380;
+  ctx.run('bindComparisonScroll("test", $("test-scroll"))');
+  assert.equal(head.style.getPropertyValue("--heading-top"), "-40px");
+  let writes = 0;
+  head.style.setProperty = () => { writes++; };
+  row.style.setProperty = () => { writes++; };
+  top = -100;
+  listeners.forEach(listener => listener());
+  assert.equal(writes, 0);
+  assert.equal(body.tabIndex, 0);
   rail.scrollLeft = 340; rail.listeners.scroll();
-  assert.equal(titles.firstElementChild.style.transform, "translateX(-340px)");
-  assert.equal(clones, 1);
-  source.innerHTML = "GBP JPY"; wrap.refreshScrollControls();
-  assert.equal(clones, 2);
-  assert.equal(titles.style.getPropertyValue("--region-count"), "2");
-  areaBottom = 80; listeners.forEach(listener => listener());
-  assert.equal(titles.hidden, true);
-  // Currency context remains sticky even when all selected columns fit.
-  areaBottom = 1000; wrap.scrollWidth = wrap.clientWidth; wrap.scrollLeft = 0;
-  wrap.refreshScrollControls();
-  assert.equal(rail.hidden, true);
-  assert.equal(titles.hidden, false);
-  // Three currencies fit inside a wider surface: stop at the actual Difference
-  // cell rather than extending to the surface's far edge.
-  sourceWidth = 510; differenceLeft = 1010; surfaceRight = 1400;
-  table.style.setProperty("--region-count", "3");
-  wrap.refreshScrollControls();
-  assert.equal(titles.style.left,"500px");
-  assert.equal(titles.style.width,"510px");
-  assert.equal(titles.style.getPropertyValue("--region-width"),"170px");
-  assert.equal(titles.firstElementChild.style.transform,"translateX(0px)");
+  assert.equal(head.scrollLeft, 340);
+  assert.equal(body.scrollLeft, 340);
+  body.scrollLeft = 420; body.listeners.scroll();
+  assert.equal(head.scrollLeft, 420);
+  assert.equal(rail.scrollLeft, 420);
+  head.scrollLeft = 200; head.listeners.scroll();
+  assert.equal(body.scrollLeft, 200);
+  assert.equal(rail.scrollLeft, 200);
 });
 
 test("top regional scrollbar preserves the table range and synchronizes dragging, table scrolling and layout changes", () => {
