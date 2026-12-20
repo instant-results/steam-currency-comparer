@@ -225,7 +225,7 @@ test("default hides unavailable products while retaining technical failures", ()
   run(`items = ${JSON.stringify([game("1","Zebra"), skipped("2","no_regional_price"), skipped("3","app_unavailable"), skipped("4","temporary_failure")])}; render();`);
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["1","4"]);
   assert.match(get("row-count").textContent, /2 unavailable hidden/);
-  get("show-unavailable").checked = true; run("render()");
+  run('availability = "all"'); run("render()");
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["1","2","3","4"]);
 });
 
@@ -245,7 +245,7 @@ test("the Uncompared filter respects search and the visibility of unavailable ga
   const {get,run} = setup();
   run(`items = ${JSON.stringify([game("1","Zebra"),skipped("missing","app_unavailable"),skipped("error","invalid_response")])}; filter = "skipped"; render();`);
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["error"]);
-  get("show-unavailable").checked = true; get("search").value = "missing"; run("render();");
+  run('availability = "all"'); get("search").value = "missing"; run("render();");
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["missing"]);
 });
 
@@ -253,7 +253,15 @@ test("saved request restores profile attribution and retry context", () => {
   const {get,run} = setup();
   assert.equal(run('restoreRequest({request:{identifier:"https://steamcommunity.com/profiles/76561198000000000/",regions:["de"],order:"date_added"}})'), true);
   assert.match(get("identifier").value, /76561198000000000/);
-  assert.match(get("profile-attribution").textContent, /76561198000000000/);
+  assert.doesNotMatch(get("profile-help").textContent, /76561198000000000/);
+  run(`items = ${JSON.stringify([game("1","Loaded")])}; render();`);
+  assert.equal(get("profile-help").textContent, "Loaded wishlist: https://steamcommunity.com/profiles/76561198000000000/");
+  assert.equal(get("profile-attribution").hidden, true);
+  get("identifier").value = "Portal";
+  run('items.push({...items[0], app_id:"2", manually_added:true}); render();');
+  assert.match(get("profile-help").textContent, /76561198000000000/);
+  run('showProfile("selection")');
+  assert.doesNotMatch(get("profile-help").textContent, /76561198000000000/);
   assert.equal(run('lastRequest.regions[0]'), "de");
   assert.equal(run('lastRequest.order'), "date_added");
   assert.equal(get("wishlist-order").value, "date_added");
@@ -365,7 +373,7 @@ test("wishlist recheck is reserved for successful comparisons, including restore
 
 test("wishlist switch preserves rows, rates, view and CSV while pending, then publishes one snapshot", async () => {
   const ctx = await loadedWishlist();
-  ctx.get("search").value = "game"; ctx.get("show-unavailable").checked = true;
+  ctx.get("search").value = "game"; ctx.run('availability = "all"');
   ctx.run('sort = "name"; direction = -1; render();');
   const row = ctx.get("rows").children[0], csv = ctx.run('buildCsv(false,"fixed")');
   chooseCurrencies(ctx,"gb",["us"]);
@@ -384,7 +392,7 @@ test("wishlist switch preserves rows, rates, view and CSV while pending, then pu
   assert.equal(ctx.run("resultHome"),"gb");
   assert.equal(ctx.run("currentRates[0].currency"),"GBP");
   assert.equal(ctx.get("search").value,"game");
-  assert.equal(ctx.get("show-unavailable").checked,true);
+  assert.equal(ctx.run("availability"),"all");
   assert.equal(ctx.run("sort + direction"),"name-1");
   assert.equal(ctx.run("job.id"),"u".repeat(32));
   assert.equal(parseCsv(ctx.run("buildCsv(false)")).rows[0].baseline_currency,"GBP");
@@ -513,13 +521,14 @@ test("wishlist cancellation targets the pending job and expired pending work can
 
 test("wishlist reload restores displayed view and reconnects pending currencies independently", async () => {
   const ctx = await loadedWishlist();
-  ctx.get("search").value = "game"; ctx.run('filter = "fair"; sort = "home"; direction = -1; render();');
+  ctx.get("search").value = "game"; ctx.run('filter = "fair"; discountFilter = "same"; sort = "home"; direction = -1; render();');
   chooseCurrencies(ctx,"gb",["us"]); ctx.snapshots.push(switchedWishlist("running",{items:[]}));
   ctx.get("update-currencies").listeners.click(); await settle();
   const restored = creatorSetup(Object.fromEntries(ctx.storage),"developer",false,[switchedWishlist("running",{items:[]})]);
   await settle();
   assert.equal(restored.run("resultHome"),"pl");
   assert.equal(restored.get("search").value,"game");
+  assert.equal(restored.run("discountFilter"),"same");
   assert.equal(restored.run("filter + sort + direction"),"fairhome-1");
   assert.equal(restored.run("selectedHome()"),"gb");
   assert.equal(restored.run("comparisonCoordinator.busy"),true);
@@ -544,4 +553,40 @@ test("wishlist currency update locks other tabs and survives unavailable session
   assert.equal(ctx.calls.filter(c => c.path === "/api/creator-jobs").length,0);
   ctx.snapshots.push(switchedWishlist()); await ctx.run("pollWishlistCurrencies()"); await settle();
   assert.equal(ctx.calls.filter(c => c.path === "/api/creator-jobs").length,1);
+});
+
+test("wishlist price buttons combine with discounts and pause them for uncompared games", () => {
+  const {run,get} = setup();
+  const fair = game("1","Fair"), expensive = game("2","Pricier");
+  for (const item of [fair, expensive]) {
+    item.comparison.home_price.discount_percent = 0;
+    item.comparison.alternatives[0].discount_percent = item === fair ? 0 : 25;
+  }
+  expensive.comparison.is_fair = false;
+  run(`items = ${JSON.stringify([fair,expensive,skipped("3","request_failed")])}; render();`);
+  function select(key) {
+    run(`setWishlistFilter("${key}"); render();`);
+    return get("rows").children.map(row => row.dataset.appId);
+  }
+  assert.deepEqual(select("same"), ["1"]);
+  assert.equal(get("count-skipped").textContent, 1);
+  assert.deepEqual(select("skipped"), ["3"]);
+  assert.deepEqual(select("expensive"), []);
+  assert.equal(get("count-discounts").textContent, 1);
+  assert.deepEqual(select("discounts"), ["2"]);
+  assert.deepEqual(select("fair"), []);
+  assert.deepEqual(select("any"), ["1"]);
+});
+
+test("availability separates unavailable products from failed comparisons and keeps manual additions visible", () => {
+  const {run,get} = setup();
+  const manual = {...skipped("4","no_regional_price"), manually_added:true};
+  run(`items=${JSON.stringify([game("1","Game"),skipped("2","app_unavailable"),skipped("3","request_failed"),manual])}; render();`);
+  const visible = () => get("rows").children.map(row => row.dataset.appId);
+  assert.deepEqual(visible(), ["1","3","4"]);
+  assert.equal(get("products-only").textContent, 2);
+  run('availability="only"; render()');
+  assert.deepEqual(visible(), ["2","4"]);
+  run('availability="all"; render()');
+  assert.equal(visible().length, 4);
 });

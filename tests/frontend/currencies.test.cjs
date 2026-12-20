@@ -24,7 +24,7 @@ test("currency panel reopens without changing selections, displayed prices or st
   const calls = ctx.calls.length, prices = ctx.run("JSON.stringify(items)"), selected = ctx.run("JSON.stringify(currencySelection())");
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.get("currency-panel-body").hidden, false);
-  assert.equal(ctx.get("currency-panel-toggle").textContent, "Hide currencies");
+  assert.equal(ctx.get("currency-panel-toggle").textContent, "Cancel");
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.get("currency-panel-body").hidden, true);
   assert.equal(ctx.get("currency-panel-toggle").textContent, "Change currencies");
@@ -59,6 +59,8 @@ test("collapsed setup summarizes the selection separately from the displayed com
   ctx.run('updateSelections({target:{name:"region"}})');
   assert.match(ctx.get("currency-selection-summary").textContent, /Selected: PLN · no comparison currencies/);
   assert.match(ctx.get("currency-update-help").textContent, /Displayed: PLN against USD and EUR/);
+  assert.equal(ctx.get("wishlist-currencies").hidden, false);
+  assert.equal(ctx.get("wishlist-currencies").textContent, "Displayed: PLN against USD and EUR");
   ctx.get("select-all-currencies").listeners.click();
   assert.equal(ctx.get("currency-selection-summary").textContent, "Selected: PLN against 36 storefronts");
   assert.equal(ctx.get("update-currencies").disabled, false);
@@ -208,15 +210,14 @@ test("currency actions follow edits, invalid choices and manual reversal", async
   const toggle = ctx.get("currency-panel-toggle"), help = ctx.get("currency-edit-help");
   chooseCurrencies(ctx, "gb", ["no"]);
   assert.equal(toggle.textContent, "Cancel");
-  assert.equal(help.textContent, "Update currencies to apply your selection to this tab.");
-  assert.equal(help.hidden, false);
+  assert.equal(help.hidden, true);
   chooseCurrencies(ctx, "pl", []);
   assert.equal(toggle.textContent, "Cancel");
   assert.equal(help.textContent, "Select at least one comparison currency.");
   assert.equal(ctx.get("update-currencies").disabled, true);
   chooseCurrencies(ctx, "pl", ["us", "de"]);
-  assert.equal(toggle.textContent, "Hide currencies");
-  assert.equal(help.textContent, "Currency changes apply to the current tab.");
+  assert.equal(toggle.textContent, "Cancel");
+  assert.equal(help.hidden, true);
   assert.equal(ctx.get("update-currencies").disabled, true);
 });
 
@@ -271,7 +272,7 @@ test("automatic currency-update collapse and hiding locked selectors retain the 
   assert.equal(ctx.run("JSON.stringify(currencySelection())"),expected);
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.get("update-currencies").disabled,true);
-  assert.equal(ctx.get("currency-panel-toggle").textContent, "Hide currencies");
+  assert.equal(ctx.get("currency-panel-toggle").textContent, "Cancel");
   assert.equal(ctx.get("currency-edit-help").hidden, true);
   ctx.get("currency-panel-toggle").listeners.click();
   assert.equal(ctx.run("JSON.stringify(currencySelection())"),expected);
@@ -396,4 +397,16 @@ test("all-currency wishlist updates preserve the old matrix and restore pending 
   assert.equal(csv.rows.length,37);
   assert.equal(new Set(csv.rows.map(row=>row.baseline_currency)).size,1);
   assert.equal(csv.rows[0].baseline_currency,"JPY");
+});
+
+test("applying valid setup choices before loading results keeps them without a request", () => {
+  const ctx = creatorSetup();
+  const calls = ctx.calls.length;
+  chooseCurrencies(ctx, "gb", ["no"]);
+  const update = ctx.get("update-currencies");
+  assert.equal(update.disabled, false);
+  update.listeners.click();
+  assert.equal(ctx.get("currency-panel-body").hidden, true);
+  assert.equal(ctx.run("currencySelection().home"), "gb");
+  assert.equal(ctx.calls.length, calls);
 });

@@ -169,7 +169,7 @@ test("discount filter and badge distinguish mismatches and preserve search", () 
   const mismatch = game("1", "Alpha");
   mismatch.comparison.home_price.discount_percent = 0;
   mismatch.comparison.alternatives[0].discount_percent = 50;
-  run(`items = ${JSON.stringify([mismatch,game("2","Beta"),skipped("3","temporary_failure")])}; filter = "discounts"; render();`);
+  run(`items = ${JSON.stringify([mismatch,game("2","Beta"),skipped("3","temporary_failure")])}; discountFilter = "discounts"; render();`);
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["1"]);
   const badge = get("rows").children[0].children[0].children.at(-1);
   assert.equal(badge.textContent, "Different regional discounts");
@@ -447,7 +447,7 @@ test("best-offer checkbox reveals separate offers without replacing default pric
 
 test("best-offer rendering retains columns when default offers are missing", () => {
   const ctx=setup();const item=offerFixture();delete item.comparison;item.skipped={reason:"No regional price",category:"no_regional_price"};
-  ctx.run(`showBestOffers=true; items=${JSON.stringify([item])}; $("show-unavailable").checked=true; render();`);
+  ctx.run(`showBestOffers=true; items=${JSON.stringify([item])}; availability="all"; render();`);
   const row=ctx.get("rows").children[0];
   assert.equal(row.children.length,4);
   assert.match(contentText(row.children[3]),/Secondary comparison/);
@@ -480,4 +480,13 @@ test("calculated discounts display whole percentages and approximation without c
   const csv=parseCsv(ctx.run(`buildPriceCsv(${JSON.stringify([item])},"pl",[])`));
   assert.equal(csv.rows[0].discount_calculated,"true");
   assert.equal(csv.rows[0].best_offer_discount_calculated,"true");
+});
+
+test("matching discounts require known equal percentages and include zero", () => {
+  const {run} = setup();
+  for (const [home, foreign, expected] of [[0,0,true],[25,25,true],[25,0,false],[0,null,false],[null,null,false]]) {
+    const comparison = {home_price:{discount_percent:home}, alternatives:[{discount_percent:foreign}]};
+    assert.equal(run(`hasSameDiscounts(${JSON.stringify(comparison)})`), expected);
+  }
+  assert.equal(run("hasSameDiscounts(null)"), false);
 });
