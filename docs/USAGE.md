@@ -913,7 +913,10 @@ that external host.
 
 Wishlist search sits above **Game name**. It filters loaded titles locally
 and preserves the sort order. On desktop the second row stays below the
-horizontal scrollbar while you scroll through the comparison.
+horizontal scrollbar while you scroll through the comparison. The **Go to top**
+button (**Top** on narrower tables) above the game artwork fades in as you scroll down. It brings the
+comparison summary or the first catalog's statistics back into view without
+changing your horizontal scroll position.
 
 Select **Game name**, a bold currency code, or one of the two **Difference**
 controls. The first click sorts ascending, the second descending and the third

@@ -453,14 +453,55 @@ function cardNavigation(wrap, shell) {
   };
 }
 
+function comparisonJump(panel, shell, catalog) {
+  const button = node("button", undefined, "comparison-jump");
+  const icon = node("span", undefined, "jump-icon");
+  icon.setAttribute("aria-hidden", "true");
+  button.append(icon, node("span", "Go to top", "jump-label"), node("span", "Top", "jump-label-short"));
+  button.type = "button";
+  button.title = catalog ? "Jump to first catalog statistics" : "Jump to comparison statistics";
+  button.hidden = true;
+  const target = () => panel.querySelector(catalog ? ".creator-group-heading" : ".summary");
+  // Catalog statistics follow the sticky header. Wishlist statistics precede it.
+  const inset = row => 12 + (catalog ? shell.offsetHeight + row.offsetHeight : 0);
+  button.addEventListener("click", () => {
+    const summary = target();
+    if (!summary) return;
+    const top = window.scrollY + summary.getBoundingClientRect().top - inset(button.closest("tr"));
+    summary.setAttribute("tabindex", "-1");
+    summary.focus({preventScroll: true});
+    window.scrollTo({top, behavior: "auto"});
+  });
+  return (row, distance) => {
+    const cell = row.querySelector(".pinned-game");
+    if (!cell) return;
+    if (button.parentElement !== cell) cell.prepend(button);
+    if (catalog) {
+      const summary = target();
+      distance = summary ? inset(row) - summary.getBoundingClientRect().top - 12 : 0;
+    }
+    const opacity = Math.max(0, Math.min(1, distance / 360));
+    button.hidden = opacity === 0;
+    button.style.opacity = String(opacity);
+    button.disabled = opacity < 0.3;
+  };
+}
+
 function bindComparisonScroll(prefix, wrap) {
   const rail = $(prefix + "-scrollbar"), extent = $(prefix + "-scrollbar-extent");
   const table = wrap.querySelector("table"), shell = rail.parentElement;
   const catalog = wrap.parentElement?.classList.contains("creator-columns");
+  const refreshJump = comparisonJump($(prefix + "-panel"), shell, catalog);
   const navigation = cardLayout && cardNavigation(wrap, shell);
   const head = table.tHead, body = table.tBodies?.[0];
   const split = !catalog && head && body;
   let cardMode;
+  const refreshJumpVisibility = () => {
+    if (cardLayout?.matches || !wrap.clientWidth || !head?.rows[1]) return;
+    const distance = catalog ? 0 : shell.getBoundingClientRect().bottom
+      - table.getBoundingClientRect().top - head.rows[0].offsetHeight;
+    refreshJump(head.rows[1], distance);
+  };
   // Only horizontal scrolling needs synchronization. Ignore late events from
   // a programmatic assignment when a new drag has already changed the leader.
   const followers = new Map();
@@ -499,6 +540,7 @@ function bindComparisonScroll(prefix, wrap) {
       const offset = (shell.offsetHeight - head.rows[0].offsetHeight) + "px";
       if (catalog) wrap.parentElement.style.top = offset;
       else head.style.setProperty("--heading-top", offset);
+      refreshJumpVisibility();
     }
   };
   for (const surface of surfaces) surface.addEventListener("scroll", () => {
@@ -513,6 +555,7 @@ function bindComparisonScroll(prefix, wrap) {
     if (cardLayout.matches) refresh();
   });
   window.addEventListener?.("resize", refresh);
+  window.addEventListener?.("scroll", refreshJumpVisibility, {passive: true});
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(refresh);
     observer.observe(wrap);

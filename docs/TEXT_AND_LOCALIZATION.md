@@ -192,6 +192,12 @@ its currency code, country label and price. Keep the conversion caption under
 **OTHER STOREFRONTS**. Catalog headings use
 **Developer catalog** and **Publisher catalog** (Polish proposals **Katalog
 producenta** and **Katalog wydawcy**).
+Align **Game name** with the titles below. The jump control pairs a circular
+arrow with **Go to top** or **Top** when artwork is 86px wide. Both labels
+can use **W górę** in Polish. Use the heading font size at medium weight.
+The visible label names the whole button, including the icon. Its tooltip
+reads **Jump to comparison statistics** (**Przejdź do statystyk porównania**)
+or **Jump to first catalog statistics** (**Przejdź do statystyk pierwszego katalogu**).
 The sticky second row contains Game name, each currency and both Difference
 controls. Only the bold label and arrow activate sorting. Provide accessible
 names such as "Sort by price in Germany (EUR)" ("Sortuj według ceny w Niemczech
