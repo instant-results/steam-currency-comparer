@@ -34,7 +34,7 @@ Desktop game identity normally uses 300–480px, expanding beyond that range to
 fill spare width when all selected storefronts fit. Calculate its width after
 reserving the baseline, optional credit column, difference and 510px regional
 area. At 1000px and below retain the stacked identity/price layout and existing
-regional slots. Use the same widths for table headers, rows, sticky copies and
+regional slots. Use the same widths for table headers, rows and
 scrollbar boundaries. Artwork retains its current dimensions.
 
 Verify expanded and collapsed states, keyboard disclosure, saved comparisons,
@@ -42,11 +42,11 @@ active-job locking, long titles and both catalog credit modes. Check widths on
 both sides of breakpoints and 1/2/3/36 alternatives, including best and missing
 offers, horizontal scroll extremes and sticky titles.
 
-The sticky storefront-label copy uses the original heading width and rendered
-baseline/Difference cell edges. Clip it to that visible currency interval, retain
-the original track sizing and scroll offset, and draw matching 2px side dividers
-inside the clipped strip. The surrounding scroll surface can be wider than the
-table, so its outer edge is not a reliable endpoint for the sticky labels.
+Keep the interactive second header row below the regional scrollbar until the
+comparison ends. Use native sticky positioning for vertical scrolling. Keep
+horizontal overflow on the table head and body so the page remains the sticky
+scroll container. Synchronize their horizontal positions with the top scrollbar.
+Catalogs share one sticky heading across groups.
 
 When all selected storefronts fit on desktop, let the Game name column grow
 beyond its normal 480px limit to fill unused comparison width. Preserve the

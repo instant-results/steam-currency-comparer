@@ -1323,6 +1323,7 @@ td:first-child { min-width: 0; }
 .regional-scrollbar-extent { height: 1px; }
 .regional-scrollbar:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .comparison-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.page-table tbody:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .comparison-matrix {
   width: calc(var(--game-width) + var(--credit-width) + var(--home-width) + var(--region-count) * var(--region-width) + var(--difference-width));
   min-width: 0 !important; table-layout: fixed; border-collapse: separate; border-spacing: 0;
@@ -1461,20 +1462,33 @@ td:first-child { min-width: 0; }
 
 /* Keep regional context below the sticky scrollbar without moving the table head. */
 .regional-scrollbar-shell.without-scrollbar { padding-top: 0; padding-bottom: 0; }
-.sticky-storefront-titles.comparison-matrix {
-  position: absolute; top: 100%;
-  /* Bounds and track width are copied from the rendered table cells. */
-  overflow: hidden; background: var(--panel); border-bottom: 1px solid var(--line);
-  pointer-events: none;
+@media (width > 1000px) {
+  .page-table tr {
+    display: grid;
+    grid-template-columns: var(--game-width) var(--home-width) calc(var(--region-count) * var(--region-width)) var(--difference-width);
+  }
+  .page-table .comparison-matrix thead tr:first-child { height: auto; min-height: 68px; }
+  .page-table thead tr:first-child th { display: grid; align-items: center; }
 }
-.sticky-storefront-titles::before, .sticky-storefront-titles::after {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 2px;
-  background: var(--line); z-index: 1;
+@media (width > 700px) {
+  .creator-columns { position: sticky; z-index: 5; background: var(--panel); }
+  /* Keep the page as the vertical scroll container. The header and rows
+     scroll sideways independently so overflow cannot trap the sticky header. */
+  .comparison-scroll.page-table { overflow: visible; }
+  .page-table .comparison-matrix { display: block; width: 100%; }
+  .page-table colgroup { display: none; }
+  .page-table :is(thead, tbody) {
+    display: block; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  }
+  .page-table :is(thead, tbody)::-webkit-scrollbar { display: none; }
+  .page-table thead {
+    position: sticky; top: var(--heading-top, 0px); z-index: 5; background: var(--panel);
+  }
+  .page-table tr { width: max-content; }
+  .page-table td:first-child { width: auto; }
+  .comparison-matrix tbody tr { scroll-margin-top: 140px; }
+  .comparison-matrix .storefront-label-cell .sort { scroll-margin-inline: calc(var(--game-width) + var(--credit-width) + var(--home-width)) var(--difference-width); }
 }
-.sticky-storefront-titles::before { left: 0; }
-.sticky-storefront-titles::after { right: 0; }
-
-.sticky-storefront-titles .foreign > .storefront-heading { padding-top: 5px; padding-bottom: 5px; }
 
 /* Keep converted prices at the start and original-currency codes at the end. */
 .comparison-matrix .foreign .regional-price-line {
@@ -1882,7 +1896,7 @@ td:first-child { min-width: 0; }
     --artwork-width: 78px;
   }
   .regional-scrollbar-shell { padding: 0; background: var(--bg); }
-  .regional-scrollbar, .sticky-storefront-titles { display: none; }
+  .regional-scrollbar { display: none; }
   .card-navigation { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--muted); }
   .card-navigation button { border: 0; background: transparent; color: var(--blue-light); min-width: 44px; min-height: 44px; font-size: 22px; }
   .card-navigation button:disabled { color: #64748b; }

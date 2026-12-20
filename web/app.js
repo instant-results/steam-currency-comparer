@@ -255,7 +255,7 @@ function syncCurrencyPanel(hasComparison) {
 }
 function preserveComparisonScroll(update) {
   const x = window.scrollX || 0, y = window.scrollY || 0;
-  const wraps = [...document.querySelectorAll('.table-wrap')].map(el => [el, el.scrollLeft]);
+  const wraps = [...document.querySelectorAll('.table-wrap, .page-table thead, .page-table tbody')].map(el => [el, el.scrollLeft]);
   update();
   for (const [el, left] of wraps) el.scrollLeft = left;
   window.scrollTo?.({left: x, top: y, behavior: "instant"});
@@ -432,79 +432,71 @@ function cardNavigation(wrap, shell) {
 
 function bindComparisonScroll(prefix, wrap) {
   const rail = $(prefix + "-scrollbar"), extent = $(prefix + "-scrollbar-extent");
-  let synchronizedLeft, stickyTitles, headingSignature;
-  const navigation = cardLayout && cardNavigation(wrap, rail.parentElement);
-  const refreshStickyTitles = () => {
-    // The original headings stay in the table for layout and accessibility.
-    // Show a visual copy beneath the sticky scrollbar only after reaching it.
-    if (cardLayout?.matches || typeof wrap.getBoundingClientRect !== "function") return;
-    const table = wrap.querySelector("table"), source = table.querySelector(".storefront-label-cell .storefront-headings");
-    const area = wrap.closest(".comparison-area"), shell = rail.parentElement;
-    if (!source || !area) return;
-    if (!stickyTitles) {
-      stickyTitles = node("div", undefined, "sticky-storefront-titles comparison-matrix");
-      stickyTitles.setAttribute("aria-hidden", "true");
-      shell.append(stickyTitles);
+  const table = wrap.querySelector("table"), shell = rail.parentElement;
+  const catalog = wrap.parentElement?.classList.contains("creator-columns");
+  const navigation = cardLayout && cardNavigation(wrap, shell);
+  const head = table.tHead, body = table.tBodies?.[0];
+  const split = !catalog && head && body;
+  let cardMode;
+  // Only horizontal scrolling needs synchronization. Ignore late events from
+  // a programmatic assignment when a new drag has already changed the leader.
+  const followers = new Map();
+  const surfaces = split ? [head, body, rail] : [wrap, rail];
+  function sync(source) {
+    for (const other of surfaces) {
+      if (other !== source && Math.abs(other.scrollLeft - source.scrollLeft) > .5) {
+        other.scrollLeft = source.scrollLeft;
+        followers.set(other, other.scrollLeft);
+      }
     }
-    if (headingSignature !== source.innerHTML) {
-      const copy = source.cloneNode(true);
-      copy.removeAttribute("id");
-      stickyTitles.replaceChildren(copy);
-      headingSignature = source.innerHTML;
-    }
-    stickyTitles.classList.toggle("matrix-with-credits", table.classList.contains("matrix-with-credits"));
-    const count = table.style.getPropertyValue("--region-count") || "1";
-    stickyTitles.style.setProperty("--region-count", count);
-    const sourceBox = source.getBoundingClientRect(), shellBox = shell.getBoundingClientRect();
-    const wrapBox = wrap.getBoundingClientRect();
-    const homeBox = table.querySelector(".storefront-label-row .pinned-home").getBoundingClientRect();
-    const differenceBox = table.querySelector(".storefront-label-row .pinned-difference").getBoundingClientRect();
-    // Use rendered cell edges: the table can be narrower than its scroll surface,
-    // and this copy lives outside the table's container-query sizing context.
-    const left = Math.max(sourceBox.left, homeBox.right, wrapBox.left);
-    const right = Math.min(sourceBox.right, differenceBox.left, wrapBox.right);
-    stickyTitles.style.left = `${left - shellBox.left}px`;
-    stickyTitles.style.width = `${Math.max(0, right - left)}px`;
-    stickyTitles.style.setProperty("--region-width", `${sourceBox.width / Number(count)}px`);
-    stickyTitles.firstElementChild.style.transform = `translateX(${sourceBox.left - left}px)`;
-    const top = shellBox.bottom;
-    stickyTitles.hidden = wrap.clientWidth === 0 || right <= left || sourceBox.top > top || area.getBoundingClientRect().bottom <= top + sourceBox.height;
-  };
+  }
   const refresh = () => {
-    const overflow = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    const mobile = Boolean(cardLayout?.matches);
+    if (split && cardMode !== mobile) {
+      // Keep the keyboard scroll target on the element that scrolls at this width.
+      cardMode = mobile;
+      wrap.tabIndex = mobile ? 0 : -1;
+      body.tabIndex = mobile ? -1 : 0;
+      body.setAttribute("aria-label", wrap.getAttribute("aria-label"));
+    }
+    const surface = split && !mobile ? head : wrap;
+    const overflow = Math.max(0, surface.scrollWidth - surface.clientWidth);
     if (!Number.isFinite(overflow)) return;
-    if (cardLayout?.matches) {
-      rail.parentElement.hidden = false;
+    rail.parentElement.hidden = false;
+    if (mobile) {
       navigation(overflow);
       return;
     }
     rail.hidden = overflow < 1;
-    rail.parentElement.hidden = false;
     rail.parentElement.classList.toggle("without-scrollbar", overflow < 1);
-    // The proxy covers only the visible regional columns, but has exactly the
-    // same scroll range as the table with its pinned columns at either edge.
     extent.style.width = `${rail.clientWidth + overflow}px`;
-    if (Math.abs(rail.scrollLeft - wrap.scrollLeft) > .5) {
-      synchronizedLeft = wrap.scrollLeft;
-      rail.scrollLeft = wrap.scrollLeft;
+    sync(surface);
+    if (head?.rows[1]) {
+      // Only the sorting row stays on screen, immediately below the rail.
+      const offset = (shell.offsetHeight - head.rows[0].offsetHeight) + "px";
+      if (catalog) wrap.parentElement.style.top = offset;
+      else head.style.setProperty("--heading-top", offset);
     }
-    refreshStickyTitles();
   };
-  rail.addEventListener("scroll", () => {
+  for (const surface of surfaces) surface.addEventListener("scroll", () => {
     if (cardLayout?.matches) return;
-    // A delayed event from a programmatic update must not rewind a newer drag.
-    if (synchronizedLeft !== undefined && Math.abs(rail.scrollLeft - synchronizedLeft) < .5) return;
-    synchronizedLeft = undefined;
-    wrap.scrollLeft = rail.scrollLeft;
-    refresh();
+    const expected = followers.get(surface);
+    followers.delete(surface);
+    if (expected !== undefined && Math.abs(expected - surface.scrollLeft) < .5) return;
+    if (surface === body && !body.childElementCount) return;
+    sync(surface);
   });
-  wrap.addEventListener("scroll", refresh);
+  if (navigation) wrap.addEventListener("scroll", () => {
+    if (cardLayout.matches) refresh();
+  });
   window.addEventListener?.("resize", refresh);
-  window.addEventListener?.("scroll", refreshStickyTitles, {passive: true});
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(refresh);
     observer.observe(wrap);
-    observer.observe(wrap.querySelector("table"));
+    observer.observe(table);
+    if (head) observer.observe(head);
+    if (head?.rows[0]) observer.observe(head.rows[0]);
+    observer.observe(shell);
   }
   wrap.refreshScrollControls = refresh;
   refresh();
