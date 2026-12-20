@@ -102,16 +102,17 @@ choices sit above the result filters.
   Techland. Publishers starts with Devolver Digital (US), THQ Nordic (Austria),
   and 11 bit studios (Poland). **Load more** expands the products
   credited to each name in that role, including paid DLC and soundtracks.
-  Free products are hidden after checking.
+  Enable **Show free products** to include free titles without affecting averages or medians.
 - Each catalog's summary shows average and median percentage differences for
   each comparison currency, sample sizes, and coverage of loaded products.
-  Statistics cover the displayed selection rather than the entire catalog.
+  Statistics cover loaded, compared products, including filtered rows.
 - Developers and Publishers each search their own role after four seconds without
   edits, with **Add** on the left of each match. Their search/add step precedes
-  currency setup. Catalog headers sort titles within each group by name, baseline
-  price, absolute difference or percentage difference, retaining group order.
-  The same five result filters apply within each catalog, with separate remembered
-  selections per tab; statistics and CSV continue to cover all loaded products.
+  currency setup. Catalog headers search loaded games across groups and sort
+  titles within each group by name, storefront price or price difference.
+  Each tab remembers its availability, discount uniformity and price filters.
+  The interactive summary counts a shared game once per tab. Each catalog
+  keeps its own averages and medians. CSV includes filtered products.
   Contextual retry controls recover failed/cancelled comparisons, catalog additions
   and page expansion using their original currencies and selections, including
   after reload. Initial catalog-loading failures also have a retry action.

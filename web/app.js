@@ -4,6 +4,28 @@ let items = [], filter = "all", discountFilter = "any", availability = "hide", s
 let displayedWishlist = null, pendingCurrency = null, retryCurrency = null, wishlistExpired = false;
 const money = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format;
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
+// Each tab owns its filter selection and counts, with the same controls and labels.
+for (const toolbar of document.querySelectorAll("[data-filter-prefix]")) {
+  const block = $("comparison-filters").content.cloneNode(true);
+  const prefix = toolbar.dataset.filterPrefix;
+  for (const element of block.querySelectorAll("[id]")) element.id = prefix + element.id;
+  for (const group of block.querySelectorAll("[aria-labelledby]")) {
+    group.setAttribute("aria-labelledby", prefix + group.getAttribute("aria-labelledby"));
+  }
+  toolbar.after(block.querySelector(".price-stripe"));
+  toolbar.append(block);
+}
+const matchLabels = {
+  add: "+ Add", queued: "Queued", adding: "", added: "✓ Added", retry: "↻ Retry", retryAll: "Retry all"
+};
+const matchDescriptions = {
+  add: game => `Add ${game}`,
+  queued: game => `Queued for comparison: ${game}`,
+  adding: game => `Adding ${game}`,
+  added: game => `Added to comparison: ${game}`,
+  retry: game => `Retry adding ${game}`,
+  retryAll: game => `Retry all queued games, including ${game}`
+};
 // One viewport stack across tabs. Row payloads exist only in these short-lived entries.
 const removalNotices = (() => {
   const entries = [];
@@ -287,6 +309,7 @@ function refreshCurrencyAction() {
   if (!reminder.hidden) reminder.textContent = `Displayed: ${currencyLabel(displayed)}`;
   $("currency-update-help").hidden = collapsed || !displayed;
   $("currency-update-help").textContent = displayed ? `Displayed: ${currencyLabel(displayed)}.${!catalog && wishlistExpired ? " Updating currencies will reload this saved comparison." : ""}` : "";
+  window.creatorPane?.syncCurrencyReminder();
   window.gameAdditions?.refreshControls();
 }
 function updateSelections(event) {
@@ -460,21 +483,18 @@ function cardNavigation(wrap, shell) {
   };
 }
 
-function comparisonJump(panel, shell, catalog) {
+function comparisonJump(panel) {
   const button = node("button", undefined, "comparison-jump");
   const icon = node("span", undefined, "jump-icon");
   icon.setAttribute("aria-hidden", "true");
   button.append(icon, node("span", "Go to top", "jump-label"), node("span", "Top", "jump-label-short"));
   button.type = "button";
-  button.title = catalog ? "Jump to first catalog statistics" : "Jump to comparison statistics";
+  button.title = "Jump to comparison statistics";
   button.hidden = true;
-  const target = () => panel.querySelector(catalog ? ".creator-group-heading" : ".summary");
-  // Catalog statistics follow the sticky header. Wishlist statistics precede it.
-  const inset = row => 12 + (catalog ? shell.offsetHeight + row.offsetHeight : 0);
   button.addEventListener("click", () => {
-    const summary = target();
+    const summary = panel.querySelector(".summary");
     if (!summary) return;
-    const top = window.scrollY + summary.getBoundingClientRect().top - inset(button.closest("tr"));
+    const top = window.scrollY + summary.getBoundingClientRect().top - 12;
     summary.setAttribute("tabindex", "-1");
     summary.focus({preventScroll: true});
     window.scrollTo({top, behavior: "auto"});
@@ -483,10 +503,6 @@ function comparisonJump(panel, shell, catalog) {
     const cell = row.querySelector(".pinned-game");
     if (!cell) return;
     if (button.parentElement !== cell) cell.prepend(button);
-    if (catalog) {
-      const summary = target();
-      distance = summary ? inset(row) - summary.getBoundingClientRect().top - 12 : 0;
-    }
     const opacity = Math.max(0, Math.min(1, distance / 360));
     button.hidden = opacity === 0;
     button.style.opacity = String(opacity);
@@ -498,15 +514,16 @@ function bindComparisonScroll(prefix, wrap) {
   const rail = $(prefix + "-scrollbar"), extent = $(prefix + "-scrollbar-extent");
   const table = wrap.querySelector("table"), shell = rail.parentElement;
   const catalog = wrap.parentElement?.classList.contains("creator-columns");
-  const refreshJump = comparisonJump($(prefix + "-panel"), shell, catalog);
+  const refreshJump = comparisonJump($(prefix + "-panel"));
   const navigation = cardLayout && cardNavigation(wrap, shell);
   const head = table.tHead, body = table.tBodies?.[0];
   const split = !catalog && head && body;
   let cardMode;
   const refreshJumpVisibility = () => {
     if (cardLayout?.matches || !wrap.clientWidth || !head?.rows[1]) return;
-    const distance = catalog ? 0 : shell.getBoundingClientRect().bottom
-      - table.getBoundingClientRect().top - head.rows[0].offsetHeight;
+    // A catalog table sticks as a whole. Measure its stationary container instead.
+    const distance = catalog ? -shell.parentElement.getBoundingClientRect().top - head.rows[0].offsetHeight
+      : shell.getBoundingClientRect().bottom - table.getBoundingClientRect().top - head.rows[0].offsetHeight;
     refreshJump(head.rows[1], distance);
   };
   // Only horizontal scrolling needs synchronization. Ignore late events from
@@ -772,7 +789,7 @@ function sortGames(games, column, direction, home, regions, getItem = game => ga
     if (region || column === "home") {
       value = region ? comparison?.alternatives.find(p => p.region === region)?.amount_in_home : comparison?.home_price.amount;
       // A paired offer can have a displayed price even if another region is missing.
-      if (!comparison && showBestOffers && item?.best_offers && !item.pending) {
+      if (!comparison && showBestOffers && item?.best_offers && !item.pending && !item.catalogFree) {
         const offers = offerGroup(item, home, regions), key = region || home;
         if (offers.hasAlternative) value = offers.primary[key]?.price?.amount * offers.factors[key];
       }
@@ -858,7 +875,7 @@ function offerGroup(item, home, regions) {
     comparison: comparison(chosen), defaultComparison: comparison(defaults), bestComparison: comparison(best)};
 }
 function displayItem(item, home, regions) {
-  if (!item || item.pending || selectedOfferBasis() !== "best") return item;
+  if (!item || item.pending || item.catalogFree || selectedOfferBasis() !== "best") return item;
   const group = offerGroup(item, home, regions);
   return {...item, originalItem: item.originalItem || item, comparison: group.comparison, skipped: group.comparison ? null : item.skipped};
 }
@@ -907,7 +924,7 @@ function offerPriceBlock(offer, currency, rateToHome, label) {
 }
 const cheapestAlternativeLabel = "Cheapest alternative storefront:";
 function appendBestOffers(tr, item, home, regions) {
-  if (!showBestOffers || item.pending) return;
+  if (!showBestOffers || item.pending || item.catalogFree) return;
   const raw = item.originalItem || item;
   if (!raw.best_offers) { tr.children[0].append(node("small", "Refresh comparison to load Steam best offers.", "offer-refresh")); return; }
   const group = offerGroup(raw, home, regions);
@@ -1149,21 +1166,33 @@ const priceFilters = ["all", "fair", "expensive", "skipped"];
 const discountFilters = ["any", "same", "discounts"];
 function matchesPrice(item, key) {
   if (key === "all") return true;
-  if (key === "skipped") return !item.comparison;
+  if (key === "skipped") return !item.pending && !item.comparison;
   return item.comparison?.is_fair === (key === "fair");
 }
 function matchesDiscount(item, key) {
   if (key === "any") return true;
   return key === "same" ? hasSameDiscounts(item.comparison) : hasDifferentDiscounts(item.comparison);
 }
-function filterWishlist(eligible) {
+function filterComparison(searched, filter, discountFilter, availability, get, emptyTotal = 0) {
+  const matching = searched.filter(item => matchesPrice(item, filter) &&
+    (filter === "skipped" || matchesDiscount(item, discountFilter)));
+  const unavailable = matching.filter(unavailableProduct).length;
+  get("products-all").textContent = matching.length;
+  get("products-hide").textContent = matching.length - unavailable;
+  get("products-only").textContent = unavailable;
+  for (const key of ["all", "hide", "only"]) {
+    const button = get("availability-" + key);
+    button.classList.toggle("active", key === availability);
+    button.setAttribute("aria-pressed", String(key === availability));
+  }
+  const eligible = searched.filter(item => matchesAvailability(item, availability));
   const discount = filter === "skipped" ? "any" : discountFilter;
   const counts = {all:0, fair:0, expensive:0, skipped:0, any:0, same:0, discounts:0};
   const visible = eligible.filter(item => {
     const priceMatch = matchesPrice(item, filter);
     const discountMatch = matchesDiscount(item, discountFilter);
     // Uncompared pauses the discount selection, including in its prospective count.
-    if (!item.comparison) counts.skipped++;
+    if (!item.pending && !item.comparison) counts.skipped++;
     if (discountMatch) {
       counts.all++;
       if (item.comparison) counts[item.comparison.is_fair ? "fair" : "expensive"]++;
@@ -1175,16 +1204,13 @@ function filterWishlist(eligible) {
     return filter === "skipped" || discountMatch;
   });
   for (const [key, count] of Object.entries(counts)) {
-    if (key !== "all") $("count-" + key).textContent = count;
-  }
-  $("count-total").textContent = items.length ? counts.all : (running || demoMode || wishlistRemovals.size ? "0" : "—");
-  document.querySelectorAll('.filter:not(.library-filter)').forEach(button => {
-    const key = button.dataset.filter;
+    get(key === "all" ? "count-total" : "count-" + key).textContent = key === "all" && !searched.length ? emptyTotal : count;
+    const button = get("filter-" + key);
     const active = key === filter || key === discount;
     button.disabled = filter === "skipped" && discountFilters.includes(key) && key !== "any";
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
-  });
+  }
   return visible;
 }
 function matchesWishlistSearch(item, query) {
@@ -1208,7 +1234,8 @@ function render() {
   const search = $("search").value.trim();
   const hiddenCount = availability === "hide" ? viewItems.filter(unavailableProduct).length : 0;
   const searched = viewItems.filter(item => matchesWishlistSearch(item, search));
-  const visible = filterWishlist(filterAvailability(searched));
+  const visible = filterComparison(searched, filter, discountFilter, availability, $,
+    items.length ? 0 : running || demoMode || wishlistRemovals.size ? "0" : "—");
   sortGames(visible, sort, direction, resultHome, regions);
   const rows = $("rows");
   const visibleIds = new Set(visible.map(item => item.app_id));
@@ -1454,7 +1481,7 @@ $("retry").addEventListener("click", () => {
   else if(lastRequest) start(lastRequest);
 });
 $("search").addEventListener("input", render);
-document.querySelectorAll("[data-availability]").forEach(button => button.addEventListener("click", () => {
+document.querySelectorAll("#wishlist-panel [data-availability]").forEach(button => button.addEventListener("click", () => {
   availability = button.dataset.availability;
   render();
 }));
@@ -1594,27 +1621,13 @@ for (const control of bestOfferControls) {
   });
 }
 syncOfferControls();
-document.querySelectorAll('.filter:not(.library-filter)').forEach(button => button.addEventListener("click", () => {
+document.querySelectorAll('#wishlist-panel [data-filter]').forEach(button => button.addEventListener("click", () => {
   setWishlistFilter(button.dataset.filter);
   render();
 }));
 function matchesAvailability(item, key) {
   if (key === "only") return unavailableProduct(item);
   return key === "all" || !unavailableProduct(item);
-}
-function filterAvailability(searched) {
-  const matching = searched.filter(item => matchesPrice(item, filter) &&
-    (filter === "skipped" || matchesDiscount(item, discountFilter)));
-  const unavailable = matching.filter(unavailableProduct).length;
-  $("products-all").textContent = matching.length;
-  $("products-hide").textContent = matching.length - unavailable;
-  $("products-only").textContent = unavailable;
-  document.querySelectorAll("[data-availability]").forEach(button => {
-    const active = button.dataset.availability === availability;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
-  return searched.filter(item => matchesAvailability(item, availability));
 }
 function hasSameDiscounts(comparison) {
   const percent = comparison?.home_price?.discount_percent;

@@ -405,19 +405,26 @@ to add to the current comparison." or "Choose a publisher to add to the current
 comparison." Each tab retains its own matches; clearing the query clears its
 results block.
 
-The catalog filter bar offers All games, Cheaper / equal, Pricier, Different
-discounts and Uncompared, using the same default-game-price rules as Wishlist.
-One selection applies within each group in the active tab; group order stays
-unchanged. Developers and Publishers remember separate selections through reload,
-expansion, currency updates and Undo. Pending products appear under All games;
-Uncompared covers checked products with missing prices or failed requests.
+**Search Steam** finds organizations. **Recheck prices** beside it updates
+the loaded comparison. Scroll longer match lists within the results area.
+Each match shows its add, loading, added or retry state. Use **Search loaded
+games** in the table header to filter by title across the current tab.
 
-Filtered groups show the visible count out of their loaded products, and remain
-visible with an explanation if nothing matches. Statistics and CSV always cover
-all loaded, checked products, including those hidden by these filters. Sorting
-applies to visible rows. Filters use the selected primary offer; secondary offers
-follow their parent game.
-Changing a filter performs no Steam requests.
+Each tab remembers its own search within loaded games, availability, discount
+uniformity and price filters. New tabs default to **Available**. Use
+**Any** to include unavailable products. **Same percentage** includes games
+with no discount anywhere. **Uncompared** pauses the uniformity filter.
+Pending games appear under **All games** until checked.
+
+One interactive summary covers all loaded catalogs in a tab. Each Steam App ID
+counts once in that summary, even when the game appears under multiple credits.
+Filtering preserves groups and their order. Each group shows the number of
+matching products and keeps its **Load more** action when more are available.
+Filtering and title searches use loaded data and make no Steam requests.
+
+Catalog averages, medians and CSV include checked products hidden by display
+filters. Changing the primary offer updates the statistics and the comparison.
+See **How are catalog averages and medians calculated?** in Methodology & Details.
 
 Open **Developers** or **Publishers** beside **Your wishlist**. Developers starts
 with three selected games each from Supergiant Games, CD PROJEKT RED, and Techland.
@@ -428,8 +435,11 @@ using the currency panel's baseline and comparison currencies.
 Names and artwork appear immediately; prices and differences fill in as requests
 complete. **Load more** expands products whose Steam store pages credit that
 exact name as developer or publisher, depending on the tab. Catalogs include
-paid DLC, soundtracks, and other products. Free products, including demos, are
-removed after checking; missing regional prices alone do not imply free.
+paid DLC, soundtracks, and other products. **Show free products** is off by default
+and remembered separately in Developers and Publishers. It reveals loaded
+free titles, including demos, without a new request. They appear as Uncompared
+and stay out of catalog averages, medians and CSV. Search and filters still
+apply. Missing regional prices alone do not imply free.
 
 Steam can return its default 25-entry search page despite the requested 12 entries.
 Pagination advances through every returned slot, including skipped packages and
@@ -922,7 +932,7 @@ Wishlist search sits above **Game name**. It filters loaded titles locally
 and preserves the sort order. On desktop the second row stays below the
 horizontal scrollbar while you scroll through the comparison. The **Go to top**
 button (**Top** on narrower tables) above the game artwork fades in as you scroll down. It brings the
-comparison summary or the first catalog's statistics back into view without
+tab’s comparison summary back into view without
 changing your horizontal scroll position.
 
 Select **Game name**, a bold currency code, or one of the two **Difference**
@@ -1074,12 +1084,13 @@ selection limit is now one to 36 alternatives, using one representative country
 for each of the 37 supported live currencies.
 
 On phones, open **Display options** to find the checkbox. On wider screens,
-the checkbox sits directly above the comparison table in each tab. Wishlist
-places its primary offer choices to the right when space permits. The Availability
+the checkbox sits directly above the comparison table in each tab. Wishlist and
+both catalog tabs place the primary offer choices to its right when space permits.
+The Availability
 row can show all products, hide unavailable ones or show only unavailable ones.
-Request failures alone do not count as unavailable. Discounts across storefronts
-compares percentages. Catalog display checkboxes also appear above their filters. The blue
-circular i button after its label opens an explanation without
+Request failures alone do not count as unavailable. Discount uniformity
+compares percentages across storefronts. The blue circular i button after
+the offer label opens an explanation without
 changing the checkbox. Close it with its circular X, the i button or Escape.
 Clicking elsewhere leaves it open. The bubble opens centered on the i, adjusting
 near viewport edges, and scrolls with the page. Its setting is shared across tabs

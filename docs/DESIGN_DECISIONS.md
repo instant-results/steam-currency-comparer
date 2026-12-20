@@ -254,7 +254,7 @@ available form width. Keep results in the separate block below the form.
 On desktop, Wishlist's loading-order caption occupies the prompt band above its
 select, while the large prompt stays within the adjacent input column. Both input
 fields remain aligned; the caption returns to normal flow when fields stack.
-Keep retry actions in the catalog results controls. Reuse the existing refresh
+Place retry actions alongside Search Steam. Reuse the existing refresh
 button, switching its label to Retry comparison, Retry loading NAME, Retry loading
 catalogs or Retry currency update according to the interrupted operation. Bound
 and wrap long organization names. Avoid adding comparison recovery to Search Steam,
@@ -305,11 +305,13 @@ Both use 16px native checkboxes with the blue accent, an 8px text gap and
 matching 14px, regular-weight muted labels with 24px line height. Align each
 checkbox with its label's first line, including when the offer text wraps.
 
-Place Wishlist's five result filters at the start of this wrapping row. Use the
-same button states, typography and keyboard behavior. Preserve group headings,
-statistics, expansion and removal controls when no rows match; explain the empty
-view and show visible/loaded counts. Filters change row visibility, leaving loaded
-membership, statistics and CSV intact. Keep a separate saved filter per role.
+Use the shared Availability and Discount uniformity rows followed by one
+interactive price summary per tab. Count distinct Steam App IDs in the summary.
+Keep each game in every matching catalog. Preserve headings, statistics,
+expansion and removal controls when no rows match. Explain the empty view and
+show visible and loaded counts. Title search and filters affect row visibility
+while preserving each catalog’s statistics, membership and CSV. Save the view
+separately for each role.
 
 ## Catalog workflow order
 

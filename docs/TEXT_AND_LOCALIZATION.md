@@ -125,7 +125,7 @@ NAME is the supplied organization name rendered as text. Registry initialization
 uses Retry loading catalogs. Currency updates use Retry currency update, including
 partial technical failures. The action repeats original settings, so notices must
 not imply it applies subsequent currency-panel edits. Search Steam remains the
-name-search action. Wrap long retry labels within the results heading.
+name-search action. Place Recheck prices beside Search Steam and wrap long retry labels within the action area.
 
 ## Many-currency comparisons
 
@@ -184,15 +184,14 @@ remain centered in the column.
 On desktop, centre the price headings and Difference vertically beside the
 wishlist search. Left-align **PRICE IN POLAND** (or the chosen baseline) with
 its currency code, country label and price. Keep the conversion caption under
-**OTHER STOREFRONTS**. Catalog headings use
-**Developer catalog** and **Publisher catalog** (Polish proposals **Katalog
-producenta** and **Katalog wydawcy**).
+**OTHER STOREFRONTS**. The catalog header uses **Search loaded games**
+(**Szukaj we wczytanych grach**). Its accessible name identifies the active role.
 Align **Game name** with the titles below. The jump control pairs a circular
 arrow with **Go to top** or **Top** when artwork is 86px wide. Both labels
 can use **W górę** in Polish. Use the heading font size at medium weight.
 The visible label names the whole button, including the icon. Its tooltip
 reads **Jump to comparison statistics** (**Przejdź do statystyk porównania**)
-or **Jump to first catalog statistics** (**Przejdź do statystyk pierwszego katalogu**).
+and targets the active tab’s statistics stripe.
 The sticky second row contains Game name, each currency and both Difference
 controls. Only the bold label and arrow activate sorting. Provide accessible
 names such as "Sort by price in Germany (EUR)" ("Sortuj według ceny w Niemczech
@@ -213,13 +212,13 @@ In Methodology & Details, **How are discounts calculated?** (Polish proposal
 and effective savings. Keep the ≈ symbol in examples. Use the regular price
 of the standalone game as the reference for effective savings.
 
-Wishlist uses Availability (Dostępność) and Discounts across storefronts
-(Rabaty w poszczególnych sklepach). Availability includes Any,
+Wishlist, Developers and Publishers use Availability (Dostępność) and
+Discount uniformity (Jednolitość rabatów). Availability includes Any,
 Available and Unavailable. The discount choices compare percentages,
 including Same percentage (Taki sam procent) and Different percentage
 (Inny procent).
 
-Wishlist display options precede the full-width regional discount filters and
+Display options precede the full-width filter rows and
 the centered price comparison buttons. All discount values (Wszystkie wartości
 rabatów) clears only the discount filter. Same percentage
 requires matching known percentages, including zero across every storefront.
@@ -270,10 +269,14 @@ Keep compact country labels inline with amounts on narrow screens.
 ## Best-offer display control
 
 Place **Show Steam's best purchase offers alongside game prices** directly above
-the comparison table in every tab. Wishlist places the primary offer choices beside the checkbox when space allows.
+the comparison table in every tab. Wishlist and both catalog tabs place the primary offer choices beside the checkbox when space allows.
 The internal library retains its unavailable products checkbox.
-Catalog credit and best-offer checkboxes also precede their filters, after the
-overview. Match checkbox typography; narrower
+In Developers and Publishers, place **Show free products** (**Pokaż bezpłatne
+produkty**) with the credit and best-offer checkboxes. Use **Free product**
+(**Bezpłatny produkt**) for the uncompared row.
+Both catalog CSV buttons reference a visible explanation that free products
+are excluded even when shown (**Bezpłatne produkty nie trafiają do pliku CSV,
+nawet gdy są widoczne w tabeli**). Match checkbox typography; narrower
 layouts wrap complete controls and allow the long offer label to wrap naturally.
 
 Place a small blue circular i button immediately after the offer label, outside
@@ -405,13 +408,18 @@ button. Polish equivalents are "Wyniki wyszukiwania gier na Steam" and
 
 Added means the game is in the comparison, including when its price is
 unavailable. Removing it restores Add and Undo restores Added. Manual rows
-use "Manually added". Developer/publisher catalog actions retain "Add".
+use "Manually added". Catalog actions share the Add, Adding, Added and Retry states.
+Use the organization name and role in the accessible label.
 
 "View in comparison" locates the game by Steam App ID. When a game is hidden,
 the dialog names the conflicting wishlist search, filter or availability
 setting. Show only the changes needed to reveal the game. Give Cancel and
 the confirmation action equal visual weight and allow both labels to wrap.
 Cancel and Escape leave the comparison unchanged.
+
+The catalog averages and medians explanation lives under **How are catalog
+averages and medians calculated?** (**Jak obliczamy średnie i mediany w katalogach?**).
+Distinguish the unique game count for the tab from each catalog’s own statistics.
 
 Catalog matches use the same separate results block and row styling as Wishlist.
 Use "Choose a developer to add to the current comparison." and "Choose a publisher

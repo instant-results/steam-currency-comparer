@@ -39,9 +39,15 @@
     input.focus();
   });
   const anyBusy = () => [...panes.values()].some(pane => pane.busy);
+  function freeProduct(item) {
+    const price = item?.comparison?.home_price;
+    // A temporary 100% sale still has a paid regular price.
+    return item?.is_free === true || (price?.amount === 0 && !(price.base_amount > 0) && price.discount_percent !== 100);
+  }
   function createPane(kind) {
     const plural = kind + "s";
     const $ = id => document.getElementById(id.replace(/^creators-/, plural + "-").replace(/^creator-/, kind + "-"));
+    const showFree = $("creator-show-free");
     let active = false, busy = false, initialized = false, initializing = false;
     let creators = [], creatorJob = null, pollTimer = null;
     let creatorHome = "pl", creatorRegions = ["us", "de"], creatorRates = [];
@@ -50,8 +56,16 @@
     let comparisonRetry = null, initializationFailed = false;
     let searching = false, searchChoices = [], searchTimer = null, searchRevision = 0, searchPending = false;
     let catalogSort = "arrival", catalogDirection = 1;
-    const filterNames = ["all", "fair", "expensive", "discounts", "skipped"];
-    let catalogFilter = "all";
+    let catalogFilter = "all", uniformity = "any", availability = "hide";
+    const filterElement = id => $("creator-" + id);
+    const loadedSearch = node("input");
+    loadedSearch.type = "search";
+    loadedSearch.placeholder = "Search loaded games";
+    loadedSearch.setAttribute("aria-label", `Search loaded games in all ${kind} catalogs`);
+    const searchLabel = node("label", undefined, "search wishlist-table-search");
+    const searchIcon = document.getElementById("search").parentElement?.querySelector("svg");
+    if (searchIcon) searchLabel.append(searchIcon.cloneNode(true));
+    searchLabel.append(loadedSearch);
     const groups = new Map(), results = new Map(), defaultIds = new Set();
     const removedCatalogs = new Set(), finalizedCatalogs = new Set(), orphanedProducts = new Set(), catalogSources = new Map(), catalogOrder = new Map();
     let cleanupRunning = false, cleanupTimer = null;
@@ -176,9 +190,9 @@
     function save() {
       try {
         sessionStorage.setItem(storageKey, JSON.stringify({job: creatorJob, request: savedRequest, creators: creators.filter(c => c.selector),
-          featuredIds: [...defaultIds], showCredits: $("creator-show-credits").checked, home: creatorHome, regions: creatorRegions, catalogs: [...groups].map(([id, group]) => ({id,
+          featuredIds: [...defaultIds], showFree: showFree.checked, showCredits: $("creator-show-credits").checked, home: creatorHome, regions: creatorRegions, catalogs: [...groups].map(([id, group]) => ({id,
             products: group.products, nextStart: group.nextStart, hasMore: group.hasMore, total: group.total, expanded: group.expanded, discoveryHome: group.discoveryHome, statisticsExpanded: group.statisticsExpanded})),
-          results: [...results.values()], rates: creatorRates, catalogSort, catalogDirection, catalogFilter, currencyUpdating, currencyRetry, comparisonRetry, completedComparison, removals: removals.serialize(),
+          results: [...results.values()], rates: creatorRates, catalogSort, catalogDirection, catalogFilter, uniformity, availability, loadedQuery: loadedSearch.value, currencyUpdating, currencyRetry, comparisonRetry, completedComparison, removals: removals.serialize(),
           removedCatalogs: [...removedCatalogs], orphanedProducts: cleanupProductIds(),
           catalogSources: [...catalogSources].map(([id, source]) => ({id, token: source.token, legacyProducts: source.legacyProducts}))}));
       } catch (_) { /* A full or unavailable session store does not interrupt comparisons. */ }
@@ -195,17 +209,22 @@
       $("creators-refresh").textContent = !busy && initializationFailed ? "Retry loading catalogs ↻"
         : !busy && currencyRetry ? "Retry currency update ↻"
         : !busy && comparisonRetry ? `${comparisonRetryLabel()} ↻` : "Recheck prices ↻";
-      $("creators-export").disabled = ![...groups.values()].some(group => group.products.some(product => results.has(product.app_id)));
+      $("creators-export").disabled = ![...groups.values()].some(group => group.products.some(exportable));
       $("creators-refresh").disabled = comparisonCoordinator.busy || (!initialized && !initializationFailed);
+      $("creators-refresh").hidden = busy;
       $("creators-cancel").hidden = !busy;
       $("creators-cancel").disabled = !creatorJob || cancelRequested;
       $("creators-cancel").textContent = cancelRequested ? "Cancelling…" : "Cancel comparison";
       for (const group of groups.values()) group.more.disabled = comparisonCoordinator.busy;
       $("creator-search-submit").disabled = searching || !initialized;
-      for (const {creator, button, action} of searchChoices) {
-        const added = groups.has(creator.id);
-        button.textContent = added ? "Added" : action;
-        button.disabled = added || comparisonCoordinator.busy || !initialized;
+      for (const {creator, button} of searchChoices) {
+        const firstPage = comparisonRetry?.mode === "catalog" && comparisonRetry.creator_id === creator.id &&
+          comparisonRetry.start === 0;
+        const state = !groups.has(creator.id) ? "add" : firstPage ? (busy ? "adding" : "retry") : "added";
+        button.dataset.state = state;
+        button.textContent = matchLabels[state];
+        button.setAttribute("aria-label", matchDescriptions[state](`${creator.name}, ${creator.role}`));
+        button.disabled = state === "added" || state === "adding" || comparisonCoordinator.busy || !initialized;
       }
     }
 
@@ -222,13 +241,19 @@
       return columnNames().map(name => node("col", undefined, `${name}-column`));
     }
 
-    function tableHeading(home) {
+    function tableHeading(home, searchable = false) {
       const row = node("tr");
       const labels = [kind === "developer" ? "DEVELOPER CATALOG" : "PUBLISHER CATALOG", `PRICE IN ${storefronts[home].name.toUpperCase()}`, "OTHER STOREFRONTS", "DIFFERENCE"];
       if ($("creator-show-credits").checked) labels.splice(1, 0, kind === "developer" ? "PUBLISHER" : "DEVELOPER");
       for (const label of labels) {
         const th = node("th", undefined, label === "OTHER STOREFRONTS" ? "catalog-foreign-heading storefront-group-heading" : "");
         th.scope = "col";
+        if (searchable && label === labels[0]) {
+          th.className = "wishlist-search-cell";
+          th.append(searchLabel);
+          row.append(th);
+          continue;
+        }
         const stack = node("span", undefined, "header-stack");
         stack.append(node("span", label));
         if (label === "OTHER STOREFRONTS") stack.append(node("small", `CONVERTED TO ${storefronts[home].currency}`));
@@ -276,7 +301,7 @@
           sortButtons.push(control);
           return control;
         };
-        $("creator-columns-head").replaceChildren(tableHeading(creatorHome), storefrontLabelRow(makeButton));
+        $("creator-columns-head").replaceChildren(tableHeading(creatorHome, true), storefrontLabelRow(makeButton));
       }
       catalogSort = validTableSort(catalogSort, creatorRegions);
       updateSortIndicators(sortButtons, catalogSort, catalogDirection);
@@ -339,9 +364,14 @@
       renderGroups();
     }
 
+    function exportable(product) {
+      const item = results.get(product.app_id);
+      return item && !freeProduct(item);
+    }
+
     function catalogCsv(exportedAt = new Date().toISOString()) {
       const exportItems = creators.flatMap(creator => (groups.get(creator.id)?.products || [])
-        .filter(product => results.has(product.app_id))
+        .filter(exportable)
         .map(product => ({...results.get(product.app_id), catalog_id: creator.id, catalog_role: kind, catalog_name: creator.name})));
       return buildPriceCsv(exportItems, creatorHome, creatorRates, {sourceTab: kind, regions: creatorRegions}, exportedAt);
     }
@@ -362,8 +392,8 @@
       }
     }
 
-    function renderStatistics(group) {
-      const loaded = [...new Set(group.products.map(product => product.app_id))].map(id => displayItem(results.get(id), creatorHome, creatorRegions));
+    function renderStatistics(group, displayed) {
+      const loaded = [...new Set(group.products.map(product => product.app_id))].map(id => displayed.get(id)).filter(item => !item.catalogFree);
       const compared = loaded.filter(item => item?.comparison);
       const uncompared = loaded.filter(item => item?.skipped).length;
       const pending = loaded.length - compared.length - uncompared;
@@ -409,49 +439,57 @@
       target.append(coverage);
     }
 
-    function matchesFilter(product) {
-      if (catalogFilter === "all") return true;
-      const item = displayItem(results.get(product.app_id), creatorHome, creatorRegions), comparison = item?.comparison;
-      if (catalogFilter === "skipped") return !!item?.skipped && !comparison;
-      if (catalogFilter === "discounts") return hasDifferentDiscounts(comparison);
-      return !!comparison && comparison.is_fair === (catalogFilter === "fair");
+    function syncCurrencyReminder() {
+      const displayed = {home: creatorHome, regions: creatorRegions};
+      const reminder = $("creators-currencies");
+      reminder.hidden = !results.size || !$("currency-panel-body").hidden || sameCurrencies(currencySelection(), displayed);
+      if (!reminder.hidden) reminder.textContent = `Displayed: ${currencyLabel(displayed)}`;
     }
 
     function renderGroups() {
-      for (const name of filterNames) {
-        const button = $("creator-filter-" + name);
-        button.classList.toggle("active", catalogFilter === name);
-        button.setAttribute("aria-pressed", String(catalogFilter === name));
-      }
-      syncCardFilter($("creators-panel"), catalogFilter);
       $("creators-filter-help").hidden = catalogFilter !== "skipped";
-      $("creators-currencies").hidden = !results.size;
-      $("creators-currencies").textContent = `Displayed: ${currencyLabel({home: creatorHome, regions: creatorRegions})}`;
+      $("creator-expensive-label").textContent = `Pricier in ${storefronts[creatorHome].name}`;
+      const displayed = new Map();
+      for (const group of groups.values()) {
+        for (const product of group.products) {
+          // Count shared titles once. Keep free products in membership for instant toggling.
+          const id = product.app_id;
+          if (displayed.has(id)) continue;
+          const item = results.get(id);
+          if (freeProduct(item)) {
+            const restricted = item.skipped?.category === "app_unavailable";
+            displayed.set(id, {...item, catalogFree: true, comparison: null,
+              skipped: restricted ? item.skipped : {reason: "Free product"}});
+          } else {
+            displayed.set(id, displayItem(item, creatorHome, creatorRegions) || {...product, pending: true});
+          }
+        }
+      }
+      const query = loadedSearch.value.trim().toLocaleLowerCase();
+      const searched = [...displayed.values()].filter(item => (showFree.checked || !item.catalogFree) &&
+        (!query || item.name.toLocaleLowerCase().includes(query)));
+      const visible = filterComparison(searched, catalogFilter, uniformity, availability, filterElement);
+      const visibleIds = new Set(visible.map(item => item.app_id));
       $("creators-panel").classList.toggle("credit-column-visible", $("creator-show-credits").checked);
       $("creator-columns-colgroup").replaceChildren(...tableColumns());
       refreshHeading();
       setComparisonLayout($("creator-columns-table"), creatorHome, creatorRegions, $("creator-show-credits").checked);
       for (const group of groups.values()) {
-        // Preserve unavailable paid products; missing prices alone do not mean free.
-        group.products = group.products.filter(product => {
-          const item = results.get(product.app_id);
-          return !removals.has(product.app_id) && !item?.is_free && item?.comparison?.home_price?.amount !== 0;
-        });
-        renderStatistics(group);
+        renderStatistics(group, displayed);
         group.columns.replaceChildren(...tableColumns());
         group.head.replaceChildren(tableHeading(creatorHome), storefrontLabelRow());
         setComparisonLayout(group.table, creatorHome, creatorRegions, $("creator-show-credits").checked);
-        const visibleProducts = group.products.filter(matchesFilter);
+        const visibleProducts = group.products.filter(product => visibleIds.has(product.app_id));
         const displayedIds = new Set(visibleProducts.map(item => item.app_id));
         const loadedIds = new Set(group.products.map(item => item.app_id));
         for (const row of [...group.body.children]) if (!displayedIds.has(row.dataset.appId)) row.remove();
         for (const id of group.rowCache.keys()) if (!loadedIds.has(id)) group.rowCache.delete(id);
         const sortedProducts = [...visibleProducts];
         sortGames(sortedProducts, catalogSort, catalogDirection, creatorHome, creatorRegions,
-          product => displayItem(results.get(product.app_id), creatorHome, creatorRegions));
+          product => displayed.get(product.app_id));
         for (let index = 0; index < sortedProducts.length; index++) {
           const product = sortedProducts[index];
-          const item = displayItem(results.get(product.app_id), creatorHome, creatorRegions) || {...product, pending: true};
+          const item = displayed.get(product.app_id);
           const showCredits = $("creator-show-credits").checked;
           const signature = creatorHome + creatorRegions.join(",") + showCredits + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
           let cached = group.rowCache.get(product.app_id);
@@ -469,9 +507,13 @@
           if (group.body.children[index] !== cached.row) group.body.insertBefore(cached.row, group.body.children[index] || null);
         }
         group.more.hidden = !group.hasMore && group.discoveryHome === creatorHome;
-        const count = catalogFilter === "all" ? `${group.products.length}` : `${visibleProducts.length} of ${group.products.length}`;
+        const total = showFree.checked ? group.products.length :
+          group.products.filter(product => !displayed.get(product.app_id).catalogFree).length;
+        const filtered = query || catalogFilter !== "all" || uniformity !== "any" || availability === "only" ||
+          visibleProducts.length < total;
+        const count = !filtered ? `${total}` : `${visibleProducts.length} of ${total}`;
         group.count.textContent = `${count} products shown${group.total != null && group.discoveryHome === creatorHome ? ` · ${group.total} in Steam catalog` : group.expanded ? "" : " · featured games"}`;
-        group.empty.hidden = catalogFilter === "all" || visibleProducts.length > 0;
+        group.empty.hidden = !filtered || visibleProducts.length > 0;
       }
       if (active && creatorRates.length) renderRates(creatorRates, $("rates"));
       refreshControls();
@@ -721,18 +763,20 @@
           const group = rows.get(key);
           if (group.ids.has(creator.id)) continue;
           group.ids.add(creator.id);
-          const action = "Add";
-          const button = node("button", action); button.type = "button";
+          const button = node("button", matchLabels.add); button.type = "button";
+          button.dataset.labels = Object.values(matchLabels).join("\n");
           button.title = `Compare products listing ${creator.name} as ${kind}`;
           button.setAttribute("aria-label", `Add ${creator.name}, ${creator.role}`);
           button.addEventListener("click", () => {
-            if (comparisonCoordinator.busy || groups.has(creator.id)) return;
+            if (comparisonCoordinator.busy) return;
+            if (button.dataset.state === "retry") { retryComparison(); return; }
+            if (groups.has(creator.id)) return;
             if (creators.length >= 20) { message("Up to 20 catalogs can be displayed in one tab. Open a new tab to start another selection.", true); return; }
             if (pendingCatalog(creator.id)) { removalNotices.undo(catalogOwner, creator.id); return; }
             removedCatalogs.delete(creator.id); finalizedCatalogs.delete(creator.id);
             creators.push(creator); buildGroups(); save(); loadMore(creator.id);
           });
-          searchChoices.push({creator, button, action}); group.actions.append(button);
+          searchChoices.push({creator, button}); group.actions.append(button);
         }
         $("creator-search-status").textContent = rows.size
           ? `Choose a ${kind} to add to the current comparison.`
@@ -764,7 +808,11 @@
       for (const [id, group] of groups) if (removedCatalogs.has(id)) { group.section.remove(); groups.delete(id); }
       catalogSort = validTableSort(saved.catalogSort, creatorRegions);
       catalogDirection = saved.catalogDirection === -1 ? -1 : 1;
-      catalogFilter = filterNames.includes(saved.catalogFilter) ? saved.catalogFilter : "all";
+      catalogFilter = priceFilters.includes(saved.catalogFilter) ? saved.catalogFilter : "all";
+      uniformity = discountFilters.includes(saved.uniformity) ? saved.uniformity : saved.catalogFilter === "discounts" ? "discounts" : "any";
+      // Legacy catalog views included unavailable products.
+      availability = ["hide", "only"].includes(saved.availability) ? saved.availability : "all";
+      loadedSearch.value = typeof saved.loadedQuery === "string" ? saved.loadedQuery : "";
       removals.restore(saved.removals);
       completedComparison = saved.completedComparison ?? !!saved.results?.length;
       currencyRetry = validCurrencies(saved.currencyRetry) ? saved.currencyRetry : null;
@@ -783,6 +831,7 @@
         document.querySelectorAll('[name="region"]').forEach(el => el.checked = selected.regions.includes(el.value));
         updateSelections();
       }
+      showFree.checked = saved.showFree === true;
       $("creator-show-credits").checked = saved.showCredits === true;
       for (const item of removals.filter(saved.results || [])) if (/^[0-9]{1,12}$/.test(item.app_id)) results.set(item.app_id, item);
       for (const catalog of saved.catalogs || []) {
@@ -880,9 +929,16 @@
     $("creators-refresh").addEventListener("click", refreshOrRetry);
     $("creator-search-form").addEventListener("submit", searchCreators);
     $("creator-query").addEventListener("input", scheduleSearch);
-    for (const name of filterNames) $("creator-filter-" + name).addEventListener("click", () => {
-      catalogFilter = name; renderGroups(); save();
+    loadedSearch.addEventListener("input", () => { renderGroups(); save(); });
+    for (const name of [...priceFilters, ...discountFilters]) $("creator-filter-" + name).addEventListener("click", () => {
+      if (priceFilters.includes(name)) catalogFilter = name;
+      else uniformity = name;
+      renderGroups(); save();
     });
+    for (const key of ["all", "hide", "only"]) $("creator-availability-" + key).addEventListener("click", () => {
+      availability = key; renderGroups(); save();
+    });
+    showFree.addEventListener("change", () => { renderGroups(); save(); });
     $("creator-show-credits").addEventListener("change", () => { renderGroups(); save(); });
     $("creators-cancel").addEventListener("click", async () => {
       if (!creatorJob) return;
@@ -890,7 +946,7 @@
       try { await request(`/api/jobs/${creatorJob.id}/cancel`, {method: "POST", body: "{}", headers: {Authorization: `Bearer ${creatorJob.token}`}}); }
       catch (error) { cancelRequested = false; refreshControls(); message(error.message, true); }
     });
-    return {kind, get busy() { return busy; }, activate, initialize, refreshControls, render: renderGroups, updateCurrencies,
+    return {kind, get busy() { return busy; }, activate, initialize, refreshControls, syncCurrencyReminder, render: renderGroups, updateCurrencies,
       currencyState: () => (completedComparison || (!busy && comparisonRetry)) && [...groups.values()].some(group => group.products.length)
         ? {home: creatorHome, regions: creatorRegions} : null};
   }
@@ -925,6 +981,7 @@
     refreshCurrencyAction();
   }
   window.creatorPane = {get active() { return selectedTab === "developer" || selectedTab === "publisher"; }, get busy() { return anyBusy(); },
+    syncCurrencyReminder: () => panes.get(selectedTab)?.syncCurrencyReminder(),
     currencyState: () => panes.get(selectedTab)?.currencyState(),
     updateCurrencies: () => panes.get(selectedTab)?.updateCurrencies(),
     refreshControls() { for (const pane of panes.values()) pane.refreshControls(); },

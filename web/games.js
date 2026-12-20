@@ -100,17 +100,6 @@
   function save() {
     try { sessionStorage.setItem(storageKey, JSON.stringify({queued: [...queued], batch, paused})); } catch (_) {}
   }
-  const matchLabels = {
-    add: "+ Add", queued: "Queued", adding: "", added: "✓ Added", retry: "↻ Retry", retryAll: "Retry all"
-  };
-  const matchDescriptions = {
-    add: game => `Add ${game}`,
-    queued: game => `Queued for comparison: ${game}`,
-    adding: game => `Adding ${game}`,
-    added: game => `Added to comparison: ${game}`,
-    retry: game => `Retry adding ${game}`,
-    retryAll: game => `Retry all queued games, including ${game}`
-  };
   function matchState(id) {
     if (batch?.ids.includes(id)) return "adding";
     if (queued.has(id)) {
@@ -162,7 +151,7 @@
       reasons.replaceChildren();
       if (query) reasons.append(node("li", `Clear the wishlist search “${query}”.`));
       if (category) {
-        const active = [...document.querySelectorAll('.filter:not(.library-filter)')].find(el => el.dataset.filter === category);
+        const active = [...document.querySelectorAll('#wishlist-panel [data-filter]')].find(el => el.dataset.filter === category);
         reasons.append(node("li", `Change the “${(active.querySelector(".filter-label") || active).textContent.trim()}” filter to “All games”.`));
       }
       if (discount) reasons.append(node("li", "Change the regional discount filter to All discount values."));
