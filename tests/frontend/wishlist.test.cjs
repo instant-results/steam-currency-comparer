@@ -578,12 +578,14 @@ test("wishlist price buttons combine with discounts and pause them for uncompare
   assert.deepEqual(select("any"), ["1"]);
 });
 
-test("availability separates unavailable products from failed comparisons and keeps manual additions visible", () => {
+test("availability counts manual and wishlist games alike and keeps request failures separate", () => {
   const {run,get} = setup();
   const manual = {...skipped("4","no_regional_price"), manually_added:true};
   run(`items=${JSON.stringify([game("1","Game"),skipped("2","app_unavailable"),skipped("3","request_failed"),manual])}; render();`);
   const visible = () => get("rows").children.map(row => row.dataset.appId);
-  assert.deepEqual(visible(), ["1","3","4"]);
+  assert.deepEqual(visible(), ["1","3"]);
+  assert.equal(get("products-all").textContent, 4);
+  assert.equal(get("products-hide").textContent, 2);
   assert.equal(get("products-only").textContent, 2);
   run('availability="only"; render()');
   assert.deepEqual(visible(), ["2","4"]);

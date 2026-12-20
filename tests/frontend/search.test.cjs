@@ -457,9 +457,11 @@ test('permanently removed games can be explicitly re-added without exclusions on
   assert.equal(ctx.calls[0].body.excluded_app_ids,undefined);
 });
 
-test('manual unavailable games remain visible and their CSV never implies wishlist ownership', () => {
+test('manual unavailable games follow availability filters and their CSV never implies wishlist ownership', () => {
   const ctx=additionsSetup();
   ctx.run(`items=[${JSON.stringify({...skipped('10','no_regional_price'),manually_added:true})}]; render();`);
+  assert.equal(ctx.get('rows').children.length,0);
+  ctx.run('availability="only"; render()');
   assert.equal(ctx.get('rows').children.length,1);
   const csv=ctx.run(`buildPriceCsv(items,'pl',[],{sourceTab:'wishlist',includeOwner:true,profile:'secret-profile',regions:['us']})`);
   assert.match(csv,/manually_added/);
