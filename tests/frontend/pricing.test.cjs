@@ -227,9 +227,13 @@ for (const kind of ['developer','publisher']) test(`${kind} primary prices drive
   ctx.get('creator-filter-fair').listeners.click();
   assert.equal(ctx.body().children.length,1);
   ctx.get('show-best-offers').checked=true;ctx.get('show-best-offers').listeners.change();
+  assert.equal(statistics(),before);
   ctx.get('show-best-offers-best').checked=true;ctx.get('show-best-offers-best').listeners.change();
   assert.equal(ctx.body().children.length,0);
   assert.notEqual(statistics(),before);
+  const metric = ctx.group().children[0].children[1].children[0];
+  assert.equal(metric.children[1].textContent, "+149.9%");
+  assert.equal(metric.children[3].children[1].textContent, "+149.9%");
   ctx.get('creator-filter-expensive').listeners.click();
   assert.equal(ctx.body().children.length,1);
   assert.equal(ctx.calls.length,count);

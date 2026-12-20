@@ -9,6 +9,47 @@ const {
 } = require("./helpers/fixtures.cjs");
 const { pageHtml, settle, creatorSetup, expireRemoval, chooseCurrencies } = require("./helpers/setup.cjs");
 
+for (const kind of ["developer", "publisher"]) test(`${kind} combines filters and loaded title search with unique global counts`, async () => {
+  const key = `polisher-${kind}-job`;
+  const ctx = creatorSetup({[key]: JSON.stringify(filteredCatalogFixture(kind))}, kind);
+  ctx.get("creators-tab").listeners.click(); await settle();
+  const calls = ctx.calls.length;
+  const ids = () => ctx.get("creator-groups").children.map(group =>
+    descendants(group).filter(el => el.tagName === "tr" && el.dataset.appId).map(row => row.dataset.appId));
+  const select = name => ctx.get("creator-filter-" + name).listeners.click();
+  const search = descendants(ctx.get("creator-columns-head")).find(el => el.type === "search");
+  const stats = () => contentText(ctx.group().children[0].children[1]);
+  const initial = stats();
+  assert.equal(ctx.get("creator-count-total").textContent, 6);
+  assert.equal(ctx.get("creator-count-skipped").textContent, 2);
+  assert.equal(ctx.get("creator-products-only").textContent, 1);
+  select("fair");
+  select("discounts");
+  assert.deepEqual(ids(), [["4"], []]);
+  assert.equal(ctx.get("creator-count-total").textContent, 1);
+  assert.equal(ctx.get("creator-count-same").textContent, 1);
+  select("skipped");
+  assert.equal(ctx.get("creator-filter-discounts").disabled, true);
+  assert.deepEqual(ids(), [["6"], ["3"]]);
+  ctx.get("creator-availability-only").listeners.click();
+  assert.deepEqual(ids(), [["6"], []]);
+  ctx.get("creator-availability-hide").listeners.click();
+  select("fair");
+  assert.equal(ctx.get("creator-filter-discounts").attributes["aria-pressed"], "true");
+  select("same");
+  search.value = "zEBra";
+  search.listeners.input();
+  assert.deepEqual(ids(), [["1"], ["1"]]);
+  assert.equal(ctx.get("creator-count-total").textContent, 1);
+  assert.equal(stats(), initial);
+  assert.equal(ctx.calls.length, calls);
+  const restored = creatorSetup({[key]:ctx.storage.get(key)}, kind);
+  restored.get("creators-tab").listeners.click(); await settle();
+  assert.equal(restored.get("creator-availability-hide").attributes["aria-pressed"], "true");
+  assert.equal(restored.get("creator-filter-same").attributes["aria-pressed"], "true");
+  assert.equal(descendants(restored.get("creator-columns-head")).find(el => el.type === "search").value, "zEBra");
+});
+
 for (const kind of ["developer", "publisher"]) test(`${kind} filters each group without altering statistics, CSV, membership or starting requests`, async () => {
   const ctx = creatorSetup({[`polisher-${kind}-job`]:JSON.stringify(filteredCatalogFixture(kind))}, kind);
   ctx.get("creators-tab").listeners.click(); await settle();
@@ -17,7 +58,7 @@ for (const kind of ["developer", "publisher"]) test(`${kind} filters each group 
   const summary = () => ctx.get("creator-groups").children.map(group => descendants(group.children[0].children[1]).map(el => el.textContent || "").join("|"));
   const statistics = summary(), count = ctx.calls.length;
   const expected = {all:[["1","2","4","6"],["1","3","5"]], fair:[["1","4"],["1"]],
-    expensive:[["2"],[]], discounts:[["4"],[]], skipped:[["6"],["3"]]};
+    expensive:[["2"],[]], skipped:[["6"],["3"]]};
   for (const [name, visible] of Object.entries(expected)) {
     ctx.get("creator-filter-"+name).listeners.click();
     assert.deepEqual(ids(), visible);
@@ -204,8 +245,8 @@ test("expanded catalogs retain soundtracks, avoid duplicate examples, and refres
   assert.equal(restored.group().children[1].children[1].children[0].textContent, "4 products shown");
 });
 
-test("creator catalogs hide free products but retain paid soundtracks and unavailable products", async () => {
-  const ctx = creatorSetup(); ctx.get("creators-tab").listeners.click(); await settle();
+for (const kind of ["developer", "publisher"]) test(`${kind} shows free products on demand without changing catalog statistics`, async () => {
+  const ctx = creatorSetup({}, kind); ctx.get("creators-tab").listeners.click(); await settle();
   const zero = game("5", "Free game"); zero.comparison.home_price.amount = 0;
   ctx.snapshots.push({state:"complete",message:"Done",catalogs:{studio:{products:[
     {app_id:"4",name:"Demo"},{app_id:"5",name:"Free game"},{app_id:"6",name:"Paid soundtrack"},{app_id:"7",name:"Coming soon"}
@@ -213,12 +254,30 @@ test("creator catalogs hide free products but retain paid soundtracks and unavai
     {...skipped("4","no_regional_price"),is_free:true},zero,game("6","Paid soundtrack"),skipped("7","no_regional_price")
   ],rates:[],warnings:[]});
   ctx.group().children[1].children[1].children[1].listeners.click(); await settle();
+  assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["1","2","3","6"]);
+  ctx.get("creator-availability-all").listeners.click();
   assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["1","2","3","6","7"]);
-  ctx.get("creators-refresh").listeners.click(); await settle();
-  assert.deepEqual(ctx.calls.filter(call => call.path === "/api/creator-jobs").at(-1).body.app_ids,["1","2","3","6","7"]);
-  const restored = creatorSetup({"polisher-developer-job":ctx.storage.get("polisher-developer-job")});
+  const toggle = ctx.get("creator-show-free");
+  const statistics = () => contentText(ctx.group().children[0].children[1]);
+  const before = statistics(), calls = ctx.calls.length;
+  toggle.checked = true; toggle.listeners.change();
+  assert.equal(ctx.body().children.length, 7);
+  assert.equal(ctx.get("creator-count-skipped").textContent, 3);
+  assert.equal(statistics(), before);
+  ctx.get("creator-availability-hide").listeners.click();
+  assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["1","2","3","4","5","6"]);
+  assert.match(contentText(ctx.body().children[3]), /Free product/);
+  toggle.checked = false; toggle.listeners.change();
+  assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["1","2","3","6"]);
+  assert.equal(ctx.calls.length, calls);
+  toggle.checked = true; toggle.listeners.change();
+  const restored = creatorSetup(Object.fromEntries(ctx.storage),kind);
   restored.get("creators-tab").listeners.click(); await settle();
-  assert.deepEqual(restored.body().children.map(row => row.dataset.appId),["1","2","3","6","7"]);
+  assert.equal(restored.get("creator-show-free").checked, true);
+  assert.equal(restored.body().children.length, 6);
+  assert.equal(restored.get((kind === "developer" ? "publisher" : "developer")+"-show-free").checked, false);
+  ctx.get("creators-refresh").listeners.click(); await settle();
+  assert.deepEqual(ctx.calls.filter(call => call.path === "/api/creator-jobs").at(-1).body.app_ids,["1","2","3","4","5","6","7"]);
 });
 
 test("free-only catalog pages still advance to later paid products", async () => {
@@ -273,7 +332,7 @@ test("creator averages weight products equally and update after loading more", a
   assert.match(statistics().children[2].textContent,/3 of 4 compared · 1 cheaper\/equal · 2 pricier · 1 uncompared/);
   ctx.radios.forEach(el => el.checked = el.value === "gb");
   assert.equal(statistics().children[0].children[0].textContent,"Average PLN vs USD");
-  ctx.snapshots.push({state:"complete",message:"Done",catalogs:{},items:[comparison("1",40,100,50,true)],rates:[],warnings:[]});
+  ctx.snapshots.push({state:"complete",message:"Done",catalogs:{},items:[comparison("1",40,100,50,true),{...skipped("5","no_regional_price"),is_free:true}],rates:[],warnings:[]});
   ctx.get("creators-refresh").listeners.click(); await settle();
   assert.equal(statistics().children[0].children[0].textContent,"Average GBP vs USD");
   assert.equal(statistics().children[0].children[1].textContent,"−60.0%");
@@ -359,7 +418,7 @@ test("developer and publisher tabs retain independent searches, groups, prices, 
   assert.equal(ctx.body().children[0],retained);
   assert.equal(ctx.get("creator-groups").children.length,2);
   assert.equal(ctx.get("creator-query").value,"Valve");
-  assert.equal(ctx.get("creator-search-results").children[0].children[0].children[0].textContent,"Added");
+  assert.equal(ctx.get("creator-search-results").children[0].children[0].children[0].textContent,"✓ Added");
   const restored = creatorSetup(Object.fromEntries(ctx.storage));
   restored.get("creators-tab").listeners.click(); await settle();
   restored.get("publishers-tab").listeners.click(); await settle();
@@ -469,6 +528,7 @@ test("credit columns retain separate pinned cells for pending and uncompared pri
   const ctx = creatorSetup();
   ctx.snapshots.push({state:"running",message:"Checking…",catalogs:{},items:[skipped("1","app_unavailable")],rates:[],warnings:[]});
   ctx.get("creators-tab").listeners.click(); await settle();
+  ctx.get("creator-availability-all").listeners.click();
   ctx.get("creator-show-credits").checked = true; ctx.get("creator-show-credits").listeners.change();
   const rows = ctx.body().children;
   assert.equal(rows[0].children[1].textContent,"Unavailable");
@@ -539,7 +599,12 @@ for (const kind of ["developer", "publisher"]) for (const outcome of ["failed", 
       state:outcome, message:"Stopped",error:outcome === "failed" ? "Discovery failed" : null,
       catalogs:outcome === "partial" ? {[id]:{products:[{app_id:"4",name:"New game"}],next_start:25,has_more:true,total:50}} : {},
       items:outcome === "partial" ? [skipped("4","request_failure")] : [],rates:[],warnings:[]});
-    ctx.get("creator-search-results").children[0].children[0].children[0].listeners.click(); await settle();
+    const button = ctx.get("creator-search-results").children[0].children[0].children[0];
+    button.listeners.click();
+    assert.equal(button.dataset.state, "adding");
+    await settle();
+    assert.equal(button.dataset.state, "retry");
+    assert.equal(button.disabled, false);
     const original = ctx.calls.filter(call => call.path === "/api/creator-jobs").at(-1).body;
     assert.equal(ctx.get("creators-refresh").textContent,"Retry loading New studio ↻");
     assert.equal(ctx.get("creators-refresh").disabled,false);
@@ -547,7 +612,10 @@ for (const kind of ["developer", "publisher"]) for (const outcome of ["failed", 
     ctx.radios.forEach(radio => radio.checked = radio.value === "gb");
     ctx.snapshots.push({state:"complete",message:"Done",catalogs:{[id]:{products:[{app_id:"4",name:"New game"}],next_start:25,has_more:true,total:50}},
       items:[game("4","New game")],rates:[],warnings:[]});
-    ctx.get("creators-refresh").listeners.click(); await settle();
+    if (outcome === "failed") button.listeners.click();
+    else ctx.get("creators-refresh").listeners.click();
+    await settle();
+    assert.equal(button.dataset.state, "added");
     assert.deepEqual(ctx.calls.filter(call => call.path === "/api/creator-jobs").at(-1).body, original);
     const saved = JSON.parse(ctx.storage.get(`polisher-${kind}-job`));
     assert.deepEqual(saved.catalogs.find(group => group.id === id).products.map(item => item.app_id),["4"]);

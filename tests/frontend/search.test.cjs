@@ -53,7 +53,7 @@ for (const kind of ["developer", "publisher"]) test(`${kind} search shows Add be
   const row = ctx.get("creator-search-results").children[0], button = row.children[0].children[0];
   assert.equal(row.tagName, "li");
   assert.equal(ctx.get("creator-search-status").textContent, `Choose a ${kind} to add to the current comparison.`);
-  assert.equal(button.textContent, "Add");
+  assert.equal(button.textContent, "+ Add");
   assert.equal(row.children[1].children[0].textContent, "Studio Name");
   assert.match(button.attributes["aria-label"], /Add Studio Name/);
 });
@@ -109,7 +109,7 @@ test("developer search adds a dynamic catalog while retaining featured rows and 
   button.listeners.click(); await settle();
   assert.equal(ctx.get("creator-groups").children.length,2);
   assert.equal(ctx.body().children[0],retained);
-  assert.equal(button.textContent,"Added");
+  assert.equal(button.textContent,"✓ Added");
   assert.equal(button.disabled,true);
   const submitted = ctx.calls.filter(c => c.path === "/api/creator-jobs").at(-1).body;
   assert.deepEqual(submitted.selector,creator.selector);
@@ -154,7 +154,7 @@ test("developer search ignores homepage and publisher options and deduplicates n
   assert.equal(rows.length,1);
   assert.equal(rows[0].children[1].children[0].textContent,"Valve");
   const buttons = rows[0].children[0].children;
-  assert.deepEqual(buttons.map(button => button.textContent),["Add"]);
+  assert.deepEqual(buttons.map(button => button.textContent),["+ Add"]);
   buttons[0].listeners.click(); await settle();
   assert.deepEqual(ctx.calls.filter(call => call.path === "/api/creator-jobs").at(-1).body.selector,developer.selector);
   assert.equal(buttons[0].disabled,true);
@@ -281,7 +281,7 @@ async function searchWithQueue() {
     button.textContent = ["All games", "Cheaper / equal", "Pricier"][i];
     return button;
   });
-  const ctx = additionsSetup({selectors:{'.filter:not(.library-filter)':filters}, fetch: async url => ({ok:true, json:async () => {
+  const ctx = additionsSetup({selectors:{'#wishlist-panel [data-filter]':filters}, fetch: async url => ({ok:true, json:async () => {
     if (url === '/api/games/search') return {games};
     if (url === '/api/jobs') return {id:'a'.repeat(32),token:'b'.repeat(43)};
     return new Promise(resolve => pending.push(resolve));
@@ -535,7 +535,7 @@ for (const kind of ["developer", "publisher"]) test(`${kind} URL resolves below 
   const searches = ctx.calls.filter(call => call.path === "/api/creators/search");
   assert.deepEqual(searches.at(-1).body,{query,home:"pl",role:kind});
   const row = ctx.get("creator-search-results").children[0];
-  assert.equal(row.children[0].children[0].textContent,"Add");
+  assert.equal(row.children[0].children[0].textContent,"+ Add");
   assert.equal(row.children[1].children[0].textContent,"Linked Studio");
   assert.equal(ctx.calls.filter(call => call.path === "/api/creator-jobs").length,before);
   row.children[0].children[0].listeners.click(); await settle();
