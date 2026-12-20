@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {test} = require("node:test");
-const { game, skipped } = require("./helpers/fixtures.cjs");
+const { game, skipped, savedCatalogPair } = require("./helpers/fixtures.cjs");
 const { setup, settle, creatorSetup, fireCatalogTimer } = require("./helpers/setup.cjs");
-const { Element } = require("./helpers/dom.cjs");
+const { Element, descendants, findCatalogRemoveButton } = require("./helpers/dom.cjs");
 
 for (const kind of ["developer", "publisher"]) test(`${kind} name search debounces edits, submits immediately and cancels on leaving`, async () => {
   const ctx = creatorSetup({}, kind); ctx.get("creators-tab").listeners.click(); await settle();
@@ -95,6 +95,55 @@ test("a catalog query typed during registry initialization still runs automatica
   assert.equal(ctx.calls.filter(call => call.path === "/api/creators/search").length,1);
 });
 
+for (const kind of ["developer", "publisher"]) test(`${kind} navigation targets the selected catalog even when shared titles are filtered out`, async () => {
+  const saved = savedCatalogPair(kind);
+  const ctx = creatorSetup({[`polisher-${kind}-job`]:JSON.stringify(saved)}, kind);
+  ctx.get("creators-tab").listeners.click(); await settle();
+  ctx.searches.push({exact_matches:[{id:"studio"}, saved.creators[0]]});
+  ctx.get("creator-query").value = "studio";
+  await ctx.get("creator-search-form").listeners.submit({preventDefault(){}});
+  const views = descendants(ctx.get("creator-search-results")).filter(el => el.classList.contains("view-game"));
+  assert.equal(views.length, 2);
+  assert.match(views[1].attributes["aria-label"], /View in comparison: Other studio/);
+  const groups = ctx.get("creator-groups").children;
+  const [first, second] = groups;
+  const titles = groups.map(group => descendants(group).find(el => el.tagName === "h3"));
+  const head = ctx.get("creator-columns-head");
+  const search = descendants(head).find(el => el.type === "search");
+  search.value = "Exclusive"; search.listeners.input();
+  assert.ok(!descendants(second).some(el => el.dataset.appId));
+  const shell = new Element("div");
+  shell.append(ctx.get("creators-scrollbar"));
+  shell.offsetHeight = 16;
+  head.children[1].offsetHeight = 72;
+  const visits = [];
+  for (const group of groups) group.scrollIntoView = options => {
+    assert.equal(options.behavior, "instant");
+    visits.push(group);
+  };
+  const requests = ctx.calls.length;
+  views[0].listeners.click();
+  views[1].listeners.click();
+  assert.equal(visits[0], first);
+  assert.equal(visits[1], second);
+  assert.equal(second.style.scrollMarginTop, "88px");
+  assert.equal(titles[1].focused, true);
+  assert.equal(titles[0].classList.contains("located-catalog"), false);
+  assert.equal(titles[1].classList.contains("located-catalog"), true);
+  fireCatalogTimer(ctx, 1800);
+  assert.equal(titles[1].classList.contains("located-catalog"), false);
+  assert.equal(search.value, "Exclusive");
+  assert.equal(ctx.calls.length, requests);
+  findCatalogRemoveButton(second).listeners.click({detail:1});
+  assert.equal(views[1].hidden, true);
+  views[1].listeners.click();
+  assert.equal(visits.length, 2);
+  ctx.get("removal-notices").children[0].children[1].listeners.click();
+  assert.equal(views[1].hidden, false);
+  views[1].listeners.click();
+  assert.equal(visits[2], second);
+});
+
 test("developer search adds a dynamic catalog while retaining featured rows and restores its catalog", async () => {
   const ctx = creatorSetup(); ctx.get("creators-tab").listeners.click(); await settle();
   const retained = ctx.body().children[0];
@@ -102,11 +151,16 @@ test("developer search adds a dynamic catalog while retaining featured rows and 
   ctx.searches.push({creators:[],exact_matches:[creator]});
   ctx.get("creator-query").value = "ConcernedApe";
   await ctx.get("creator-search-form").listeners.submit({preventDefault(){}});
-  const button = ctx.get("creator-search-results").children[0].children[0].children[0];
+  const match = ctx.get("creator-search-results").children[0];
+  const button = match.children[0].children[0], view = match.querySelector(".view-game");
+  assert.equal(view.hidden, true);
   ctx.snapshots.push({state:"complete",message:"Done",catalogs:{[creator.id]:{
     products:[{app_id:"4",name:"Stardew Valley"}],next_start:12,has_more:true,total:15}},
     items:[game("4","Stardew Valley")],rates:[],warnings:[]});
-  button.listeners.click(); await settle();
+  button.listeners.click();
+  assert.equal(view.hidden, true);
+  await settle();
+  assert.equal(view.hidden, false);
   assert.equal(ctx.get("creator-groups").children.length,2);
   assert.equal(ctx.body().children[0],retained);
   assert.equal(button.textContent,"✓ Added");
