@@ -409,7 +409,10 @@ button. Polish equivalents are "Wyniki wyszukiwania gier na Steam" and
 Added means the game is in the comparison, including when its price is
 unavailable. Removing it restores Add and Undo restores Added. Manual rows
 use "Manually added". Catalog actions share the Add, Adding, Added and Retry states.
-Use the organization name and role in the accessible label.
+For an added catalog, show **View in comparison ↓** (Polish proposal
+**Pokaż w porównaniu ↓**) below the name. The accessible label includes the
+organization and role, for example “View in comparison: Techland, Developer”
+or “Pokaż w porównaniu: Techland, producent”. Allow the action to wrap.
 
 "View in comparison" locates the game by Steam App ID. When a game is hidden,
 the dialog names the conflicting wishlist search, filter or availability

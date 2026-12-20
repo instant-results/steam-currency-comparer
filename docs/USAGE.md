@@ -407,8 +407,14 @@ results block.
 
 **Search Steam** finds organizations. **Recheck prices** beside it updates
 the loaded comparison. Scroll longer match lists within the results area.
-Each match shows its add, loading, added or retry state. Use **Search loaded
-games** in the table header to filter by title across the current tab.
+Each match shows its add, loading, added or retry state. For an added organization,
+choose **View in comparison** to jump to its catalog. The heading briefly lights
+up and receives keyboard focus. Your filters and searches stay in place, even
+if they hide every game in that catalog. Removing the catalog hides the link
+and Undo restores it.
+
+Use **Search loaded games** in the table header to filter by title across the
+current tab.
 
 Each tab remembers its own search within loaded games, availability, discount
 uniformity and price filters. New tabs default to **Available**. Use

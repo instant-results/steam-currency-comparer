@@ -26,6 +26,13 @@ const matchDescriptions = {
   retry: game => `Retry adding ${game}`,
   retryAll: game => `Retry all queued games, including ${game}`
 };
+function comparisonLink(description, locate) {
+  const view = node("button", "View in comparison ↓", "view-game");
+  view.type = "button";
+  view.setAttribute("aria-label", `View in comparison: ${description}`);
+  view.addEventListener("click", locate);
+  return view;
+}
 // One viewport stack across tabs. Row payloads exist only in these short-lived entries.
 const removalNotices = (() => {
   const entries = [];

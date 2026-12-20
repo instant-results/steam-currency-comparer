@@ -276,6 +276,11 @@ desktop and phones. Empty results blocks take no space; status, errors and
 no-match explanations remain visible when present. Match the prompt wording:
 "Choose a developer/publisher to add to the current comparison."
 
+Resolve **View in comparison** by organization ID within the active role tab
+when clicked. Games can belong to multiple catalogs. Target the persistent
+catalog heading even when its rows are filtered out. Allow for the sticky
+controls, move focus once and leave subsequent scrolling to the user.
+
 ## Catalog sorting
 
 The shared catalog header uses the wishlist sort controls and direction indicators.

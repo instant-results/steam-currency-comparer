@@ -317,11 +317,7 @@
           else add(game.app_id, game.name);
         });
         const details = node("span", `${game.name} · ${game.kind} · App ID ${game.app_id}`);
-        const view = node("button", "View in comparison ↓", "view-game");
-        view.type = "button";
-        view.setAttribute("aria-label", `View in comparison: ${game.name}, App ID ${game.app_id}`);
-        view.addEventListener("click", () => viewGame(game.app_id));
-        details.append(view);
+        details.append(comparisonLink(`${game.name}, App ID ${game.app_id}`, () => viewGame(game.app_id)));
         row.append(button, details); matches.append(row);
       }
       const count = matches.children.length;

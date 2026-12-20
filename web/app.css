@@ -1152,7 +1152,12 @@ td:first-child { min-width: 0; }
 .organization-warning-actions .primary { background: #3b82f6; color: white; }
 .organization-warning-actions button:focus-visible { outline: 2px solid #15334b; outline-offset: 3px; }
 .creator-identity img { display: block; border-radius: 10px; background: var(--surface); object-fit: contain; }
-.creator-identity h3 { margin: 5px 0 0; font-size: 18px; line-height: 1.35; letter-spacing: -.3px; overflow-wrap: anywhere; }
+.creator-identity h3 { justify-self: start; margin: 5px 0 0; font-size: 18px; line-height: 1.35; letter-spacing: -.3px; overflow-wrap: anywhere; }
+.creator-identity .located-catalog {
+  background: #1b365a;
+  box-shadow: 0 0 0 4px #1b365a;
+  border-radius: 3px;
+}
 .creator-identity a:hover { color: var(--blue-light); }
 .creator-identity .hint { margin: 0; }
 .creator-catalog { min-width: 0; }
@@ -1724,7 +1729,7 @@ td:first-child { min-width: 0; }
 .search-matches li { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start; }
 .game-discovery button { padding: 10px 14px; border: 1px solid var(--blue-border); background: var(--panel); color: var(--text); font-size: 13px; }
 .game-discovery button:hover:not(:disabled) { background: var(--blue-subtle); }
-#game-matches .view-game {
+.search-matches .view-game {
   display: block;
   padding: 5px 0;
   border: 0;
@@ -1732,7 +1737,7 @@ td:first-child { min-width: 0; }
   color: #93c5fd;
   text-align: start;
 }
-#game-matches .view-game:hover { text-decoration: underline; }
+.search-matches .view-game:hover { text-decoration: underline; }
 #reveal-game {
   width: min(460px, 94vw);
   padding: clamp(16px, 4vw, 24px);

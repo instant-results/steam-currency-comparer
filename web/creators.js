@@ -217,10 +217,11 @@
       $("creators-cancel").textContent = cancelRequested ? "Cancelling…" : "Cancel comparison";
       for (const group of groups.values()) group.more.disabled = comparisonCoordinator.busy;
       $("creator-search-submit").disabled = searching || !initialized;
-      for (const {creator, button} of searchChoices) {
+      for (const {creator, button, view} of searchChoices) {
         const firstPage = comparisonRetry?.mode === "catalog" && comparisonRetry.creator_id === creator.id &&
           comparisonRetry.start === 0;
         const state = !groups.has(creator.id) ? "add" : firstPage ? (busy ? "adding" : "retry") : "added";
+        view.hidden = state !== "added";
         button.dataset.state = state;
         button.textContent = matchLabels[state];
         button.setAttribute("aria-label", matchDescriptions[state](`${creator.name}, ${creator.role}`));
@@ -307,6 +308,27 @@
       updateSortIndicators(sortButtons, catalogSort, catalogDirection);
     }
 
+    let highlightedTitle, highlightTimer;
+    function viewCatalog(id) {
+      const group = groups.get(id);
+      if (!active || !group) return;
+      clearTimeout(highlightTimer);
+      highlightedTitle?.classList.toggle("located-catalog", false);
+      const {title, section} = group;
+      highlightedTitle = title;
+      title.classList.toggle("located-catalog", true);
+      title.focus({preventScroll: true});
+      // Desktop pins the sorting row under the rail. Cards pin only the rail.
+      const rail = $("creators-scrollbar").parentElement;
+      const sorting = $("creator-columns-head").children[1];
+      section.style.scrollMarginTop = `${rail.offsetHeight + (cardLayout?.matches ? 0 : sorting.offsetHeight)}px`;
+      section.scrollIntoView({block: "start", inline: "nearest", behavior: "instant"});
+      highlightTimer = setTimeout(() => {
+        title.classList.toggle("located-catalog", false);
+        highlightedTitle = null;
+      }, 1800);
+    }
+
     function buildGroups() {
       for (const creator of creators) {
         if (removedCatalogs.has(creator.id)) continue;
@@ -320,7 +342,7 @@
         icon.loading = "lazy"; icon.referrerPolicy = "no-referrer";
         icon.addEventListener("error", () => { icon.src = "/steam-logo.svg"; }, {once: true});
         icon.src = creator.icon || "/steam-logo.svg";
-        const title = node("h3"); title.id = `creator-${creator.id}`;
+        const title = node("h3"); title.tabIndex = -1; title.id = `creator-${creator.id}`;
         const link = node("a", creator.name + " ↗");
         link.href = creator.homepage; link.target = "_blank"; link.rel = "noopener noreferrer";
         const control = node("span", undefined, "game-artwork-control creator-icon-control");
@@ -357,7 +379,7 @@
         $("creator-groups").append(section);
         groups.set(creator.id, {products: [...creator.examples], nextStart: 0, hasMore: true, total: null,
           discoveryHome: creatorHome,
-          expanded: !creator.examples.length, section, body, head, columns, table, wrap, statistics, count, more, empty, rowCache: new Map(),
+          expanded: !creator.examples.length, section, title, body, head, columns, table, wrap, statistics, count, more, empty, rowCache: new Map(),
           order: new Map(creator.examples.map((product, index) => [product.app_id, index]))});
         wrap.addEventListener("scroll", () => syncColumns(wrap));
       }
@@ -757,7 +779,7 @@
             const row = node("li", undefined, "creator-search-result");
             const label = node("div"); label.append(node("span", creator.name));
             const actions = node("div", undefined, "creator-search-actions");
-            row.append(actions, label); rows.set(key, {row, actions, ids: new Set()});
+            row.append(actions, label); rows.set(key, {label, actions, ids: new Set()});
             $("creator-search-results").append(row);
           }
           const group = rows.get(key);
@@ -776,7 +798,9 @@
             removedCatalogs.delete(creator.id); finalizedCatalogs.delete(creator.id);
             creators.push(creator); buildGroups(); save(); loadMore(creator.id);
           });
-          searchChoices.push({creator, button}); group.actions.append(button);
+          const view = comparisonLink(`${creator.name}, ${creator.role}`, () => viewCatalog(creator.id));
+          group.label.append(view);
+          searchChoices.push({creator, button, view}); group.actions.append(button);
         }
         $("creator-search-status").textContent = rows.size
           ? `Choose a ${kind} to add to the current comparison.`
