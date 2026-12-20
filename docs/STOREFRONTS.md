@@ -73,8 +73,8 @@ Catalog summaries show per-currency average/median/sample sizes. With more than
 four alternatives these metrics are grouped under expandable Regional statistics.
 The overall DIFFERENCE still compares the baseline with the cheapest selected
 alternative and now identifies that storefront. Missing required regional prices
-still make a product uncompared; Show unavailable products and retained partial
-best offers use the existing rules. More countries do not change that arithmetic.
+still make a product uncompared. The **Availability** filter distinguishes
+unavailable products from technical failures. Selecting **Any** includes both.
 
 With one or two comparison currencies, the desktop regional area keeps a 510px
 minimum. A single currency uses a centered 255px content slot; two use 255px each.

@@ -1,9 +1,16 @@
 # Development roadmap
 
-Updated: 2026-10-25. These are development directions, without delivery dates or
+These are development directions, without delivery dates or
 release commitments. See the [README](../README.md) for current features, the
 [usage guide](USAGE.md) for behavior and limitations, and the
 [changelog](../CHANGELOG.md) for completed changes.
+
+## Current frontend
+
+The three comparison tabs share display controls, availability and discount
+uniformity filters, an interactive price summary and responsive results.
+Catalog searches can now jump directly to an added organization. See the
+[usage guide](USAGE.md#developer-and-publisher-catalogs) for the current behavior.
 
 ## Completed in 0.11.0
 
@@ -73,9 +80,20 @@ identity width are aligned with the price columns. See the changelog for details
 
 ### Interface clarity
 
-Review the remaining decorative arrows and distinguish them from useful link,
-sorting and dropdown indicators. Keep labels, keyboard behavior and narrow-screen
-layouts consistent across the comparison tabs.
+The current layout stays in place. These are optional follow-ups for a future review.
+
+- Evaluate a separate on-sale filter. Discount uniformity compares percentages
+  across storefronts and includes a uniform 0%. Decide whether a sale must
+  apply in the baseline, any storefront or every storefront.
+- Compare compact per-currency averages and medians with the current catalog
+  summaries. Check that sample sizes remain readable with many storefronts.
+- Revisit right-aligned prices only if they improve scanning. Keep current and
+  crossed-out amounts paired in their respective currencies.
+- Review decorative arrows in currency setup and empty states. Preserve the
+  direction cues for sorting, navigation and external links.
+- Check singular and plural catalog counts in English and Polish, including
+  a single visible product and filtered counts.
+- Refresh the historical README screenshots when the next release layout is final.
 
 ### Loading performance
 
@@ -128,7 +146,7 @@ individual shades. Review in this order:
    timestamps against their actual backgrounds.
 3. **Actions and feedback.** Compare selected tabs, filters and currencies,
    sorting, keyboard focus, hover, disabled controls, queued additions, retry,
-   Undo and the temporary highlight on a located game. Keep both choices in
+   Undo and the temporary highlight on a located game or catalog. Keep both choices in
    the reveal dialog equally prominent.
 4. **Structure and identity.** Review panel boundaries, sticky columns, row
    dividers, mobile cards, popovers, loading artwork and the two price tags.

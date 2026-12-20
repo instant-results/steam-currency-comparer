@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Combine the interactive price summary with availability and discount uniformity
+  filters across Wishlist, Developers and Publishers.
+- Show the loaded wishlist below the input and group currency actions together.
+- Add catalog search across loaded titles and direct navigation from organization
+  matches. Keep free products optional and exclude them from statistics on price
+  differences and from catalog CSV exports.
+
 ## 0.12.0 — 2026-12-20
 
 - Refresh the visual identity, simplify example results and clarify price
