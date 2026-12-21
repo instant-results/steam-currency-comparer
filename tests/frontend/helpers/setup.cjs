@@ -74,7 +74,7 @@ function removalWishlist(count = 3) {
   ctx.run(`job = {id:"a".repeat(32), token:"b".repeat(43)};
     lastRequest = {identifier:"example",home:"pl",regions:["us"],order:"priority"};
     displayedWishlist = {request:lastRequest,data:{items:${JSON.stringify(data)},rates:[],state:"complete",total:${count}}};
-    applyWishlistSnapshot(displayedWishlist.data,lastRequest); wishlistRemovals.register(job);`);
+    applyWishlistSnapshot(displayedWishlist.data,lastRequest);`);
   return ctx;
 }
 function expireRemoval(ctx, owner, id) {

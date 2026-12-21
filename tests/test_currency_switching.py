@@ -219,6 +219,61 @@ class CurrencySwitchingTests(unittest.TestCase):
             self.change(source, owner="different-connection")
         self.execute(changed)
 
+    def test_local_exclusions_filter_only_the_currency_job_before_price_requests(self):
+        source = self.initial(app_ids=("20", "10"), added_app_ids=("10", "20"))
+        original = source.response()
+        response = self.request(source, {"regions": ["gb"], "excluded_app_ids": ["20", "99"]})
+        self.assertEqual(response["status"], 202)
+        changed = self.manager.jobs[response["body"]["id"]]
+        self.assertEqual(changed.data["total"], 1)
+        self.assertEqual(changed.request_app_ids, ("10",))
+        self.assertEqual(changed.added_app_ids, ("10",))
+        self.assertFalse(changed.excluded_app_ids)
+        self.execute(changed)
+        self.assertEqual([row["app_id"] for row in changed.snapshot()["items"]], ["10"])
+        self.assertIn(("10", "gb"), self.http.values)
+        self.assertNotIn(("20", "gb"), self.http.values)
+        again = self.execute(self.change(changed, regions=("de",)))
+        self.assertEqual([row["app_id"] for row in again.snapshot()["items"]], ["10"])
+        self.assertNotIn(("20", "de"), self.http.values)
+        self.assertEqual(source.response(), original)
+        self.assertEqual(source.request_app_ids, ("20", "10"))
+        self.assertEqual(source.added_app_ids, ("10", "20"))
+        self.steam.get_wishlist.assert_not_called()
+
+    def test_excluding_all_loaded_games_skips_retrieval_and_keeps_source(self):
+        source = self.initial()
+        original = source.response()
+        calls = len(self.http.calls)
+        response = self.request(source, {"regions": ["gb"], "excluded_app_ids": ["20", "10"]})
+        self.assertEqual(response["status"], 202)
+        changed = self.execute(self.manager.jobs[response["body"]["id"]])
+        self.assertEqual(changed.snapshot()["items"], [])
+        self.assertEqual(changed.data["total"], 0)
+        self.assertEqual(len(self.http.calls), calls)
+        self.assertEqual(source.response(), original)
+
+    def test_currency_exclusions_are_bounded_validated_and_wishlist_only(self):
+        source = self.initial()
+        payload = {"regions": ["gb"], "excluded_app_ids": ["10"]}
+        self.assertEqual(self.request(source, payload, token="wrong")["status"], 404)
+        ids = [str(10000 + i) for i in range(9999)] + ["10"]
+        for invalid in (["10", "10"], ["x"], [1], ["1234567890123"], None, ids + ["20"]):
+            self.assertEqual(self.request(source, {**payload, "excluded_app_ids": invalid})["status"], 400)
+        for settings in ({"library": True}, {"creator_request": {"mode": "featured"}}):
+            other = self.manager.submit("example", ComparisonConfig(), "other", **settings)
+            self.manager.queue.get_nowait()
+            self.manager.queue.task_done()
+            other.loaded_items = source.loaded_items
+            other.update(state="complete")
+            with patch.object(self.app, "owned_library_enabled", True):
+                self.assertEqual(self.request(other, payload)["status"], 400)
+        response = self.request(source, {**payload, "excluded_app_ids": ids})
+        self.assertEqual(response["status"], 202)
+        changed = self.execute(self.manager.jobs[response["body"]["id"]])
+        self.assertEqual([item.app_id for item in changed.loaded_items], ["20"])
+        self.assertFalse(changed.excluded_app_ids)
+
     def test_unfinished_and_expired_sources_are_rejected(self):
         source = self.manager.submit("example", ComparisonConfig(), "initial")
         self.assertEqual(self.request(source, {"regions": ["us"]})["status"], 429)

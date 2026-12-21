@@ -4,6 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -74,7 +75,7 @@ class WebAppTests(unittest.TestCase):
         def respond(status, response_headers):
             result["status"] = int(status.split()[0]); result["headers"] = dict(response_headers)
         result["body"] = b"".join(self.app(env, respond))
-        if result["headers"]["Content-Type"].startswith("application/json"):
+        if result["headers"].get("Content-Type", "").startswith("application/json"):
             result["json"] = json.loads(result["body"])
         return result
 
@@ -164,6 +165,221 @@ class WebAppTests(unittest.TestCase):
         self.assertTrue(set(parser.references) <= set(parser.ids))
         self.assertLess(page.index('id="wishlist-tab"'), page.index('id="library-tab"'))
         self.assertLess(page.index('id="library-tab"'), page.index('id="developers-tab"'))
+
+    def test_unchanged_poll_skips_snapshot_after_auth_and_expiry_checks(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        path = "/api/jobs/" + job.id
+        first = self.request(path, token=job.token)
+        tag = first["headers"]["ETag"]
+        self.assertNotIn(job.token, tag)
+        self.assertEqual(self.request(path, token=job.token)["body"], first["body"])
+        updated = job.updated
+        with patch.object(job, "_snapshot", side_effect=AssertionError("copied unchanged job")):
+            for validator in (tag, '"other", W/' + tag, "*"):
+                result = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=validator)
+                self.assertEqual(result["status"], 304)
+                self.assertEqual(result["body"], b"")
+                self.assertEqual(result["headers"]["ETag"], tag)
+                self.assertEqual(result["headers"]["Cache-Control"], "no-store")
+            self.assertEqual(job.updated, updated)
+            denied = self.request(path, token="x" * 43, HTTP_IF_NONE_MATCH=tag)
+            self.assertEqual(denied["status"], 404)
+            self.assertNotIn("ETag", denied["headers"])
+        cancelled = self.request(path + "/cancel", "POST", {}, job.token, HTTP_IF_NONE_MATCH=tag)
+        self.assertEqual(cancelled["json"]["state"], "cancelled")
+        final = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)
+        self.assertEqual(final["json"], cancelled["json"])
+        job.updated -= 3601
+        expired = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=final["headers"]["ETag"])
+        self.assertEqual(expired["status"], 404)
+        self.assertNotIn("ETag", expired["headers"])
+
+    def test_poll_revisions_are_job_specific_and_return_full_current_snapshots(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        other = self.manager.submit(PROFILE, ComparisonConfig(), "other")
+        tag = self.request("/api/jobs/" + other.id, token=other.token)["headers"]["ETag"]
+        path = "/api/jobs/" + job.id
+        for change in (
+            lambda: None,
+            lambda: job.update(state="running", total=2),
+            lambda: job.update(message="Preparing prices"),
+            lambda: job.append({"app_id": "10"}),
+            lambda: job.append({"app_id": "20"}),
+            lambda: job.update(warnings=["Stale rates"]),
+            lambda: job.remove_titles(["10"]),
+            lambda: job.update(state="partial"),
+            lambda: job.remove_titles(["20"]),
+        ):
+            change()
+            response = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(response["json"], json.loads(json.dumps(job.snapshot())))
+            self.assertNotEqual(response["headers"]["ETag"], tag)
+            tag = response["headers"]["ETag"]
+            with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
+                self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
+
+    def test_progress_polls_skip_snapshots_and_isolate_validators(self):
+        job = self.manager.submit("selection", ComparisonConfig(), "owner", app_ids=["10", "20"],
+                                  added_app_ids=["20"])
+        path = "/api/jobs/" + job.id
+        headers = {"HTTP_X_JOB_PROGRESS": "1"}
+        queued = self.request(path, token=job.token, **headers)
+        self.assertEqual(queued["json"], {"state": "queued", "message": job.data["message"],
+                                          "total": 0, "checked": 0})
+        job.update(state="running", total=2)
+        job.append({"app_id": "10"})
+        full = self.request(path, token=job.token)
+        cursor = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start")
+        self.assertEqual(self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start",
+                                      **headers)["json"], cursor["json"])
+        updated = job.updated
+        with patch.object(job, "_snapshot", side_effect=AssertionError("copied rows for progress")):
+            progress = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=full["headers"]["ETag"], **headers)
+            self.assertEqual(progress["json"], {"state": "running", "message": job.data["message"],
+                                                "total": 2, "checked": 1})
+            tag = progress["headers"]["ETag"]
+            self.assertNotEqual(tag, cursor["headers"]["ETag"])
+            self.assertNotEqual(tag, full["headers"]["ETag"])
+            self.assertEqual(set(progress["headers"]["Vary"].split(", ")), {"X-Wishlist-Cursor", "X-Job-Progress"})
+            headers["HTTP_IF_NONE_MATCH"] = tag
+            unchanged = self.request(path, token=job.token, **headers)
+            self.assertEqual(unchanged["status"], 304)
+            self.assertEqual(unchanged["body"], b"")
+            self.assertEqual(unchanged["headers"]["Vary"], progress["headers"]["Vary"])
+            self.assertEqual(self.request(path, token="wrong", **headers)["status"], 404)
+            self.assertEqual(job.updated, updated)
+        self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["json"], full["json"])
+        job.update(state="cancelling", message="Cancelling")
+        self.assertEqual(self.request(path, token=job.token, **headers)["json"],
+                         {"state": "cancelling", "message": "Cancelling", "total": 2, "checked": 1})
+
+    def test_progress_currency_job_returns_full_snapshot_on_every_terminal_state(self):
+        source = self.manager.submit(PROFILE, ComparisonConfig(), "source")
+        source.loaded_items = (WishlistItem("10"), WishlistItem("20"))
+        source.update(state="complete")
+        for state in ("complete", "partial", "failed", "cancelled"):
+            with self.subTest(state=state):
+                job = self.manager.change_currencies(source, ComparisonConfig(), "switch")
+                path = "/api/jobs/" + job.id
+                job.update(state="running")
+                job.append({"app_id": "10"})
+                progress = self.request(path, token=job.token, HTTP_X_JOB_PROGRESS="1")
+                self.assertEqual(progress["json"]["checked"], 1)
+                self.assertNotIn("items", progress["json"])
+                if state == "complete":
+                    job.append({"app_id": "20"})
+                job.update(state=state, warnings=["Final warning"], error="Failure" if state == "failed" else None)
+                final = self.request(path, token=job.token, HTTP_X_JOB_PROGRESS="1",
+                                     HTTP_IF_NONE_MATCH=progress["headers"]["ETag"])
+                self.assertEqual(final["status"], 200)
+                self.assertEqual(final["body"], self.request(path, token=job.token)["body"])
+                job.updated -= 3601
+                self.assertEqual(self.request(path, token=job.token, HTTP_X_JOB_PROGRESS="1",
+                                              HTTP_IF_NONE_MATCH=final["headers"]["ETag"])["status"], 404)
+
+    def test_progress_header_leaves_catalogs_and_libraries_unchanged(self):
+        for job in (self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
+                    self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
+            job.append({"app_id": "10"})
+            self.assertEqual(job.poll(progress_only=True), job.poll())
+
+    def test_wishlist_cursor_delivers_suffix_through_completion(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        path = "/api/jobs/" + job.id
+        job.update(state="running", total=3)
+        job.append({"app_id": "10"})
+        first = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start")
+        cursor = first["json"]["row_cursor"]
+        self.assertEqual(cursor, {"generation": 0, "offset": 0, "checked": 1})
+        headers = {"HTTP_X_WISHLIST_CURSOR": f"{job.id}:0:1", "HTTP_IF_NONE_MATCH": first["headers"]["ETag"]}
+        self.assertEqual(self.request(path, token="bad", **headers)["status"], 404)
+        self.assertEqual(self.request(path, token=job.token, **headers)["status"], 304)
+        job.update(message="Checking storefronts")
+        progress = self.request(path, token=job.token, **headers)
+        self.assertEqual(progress["json"]["items"], [])
+        self.assertEqual(progress["json"]["message"], "Checking storefronts")
+        job.append({"app_id": "20"})
+        changed = self.request(path, token=job.token, **headers)
+        self.assertEqual(changed["json"]["items"], [{"app_id": "20"}])
+        self.assertEqual(changed["json"]["row_cursor"], {"generation": 0, "offset": 1, "checked": 2})
+        self.assertEqual(self.request(path, token=job.token, **headers)["json"], changed["json"])
+        self.assertEqual(self.request(path, token=job.token)["json"], json.loads(json.dumps(job.snapshot())))
+        job.append({"app_id": "30"})
+        job.update(state="complete")
+        final = self.request(path, token=job.token, **headers)
+        self.assertEqual(final["json"]["row_cursor"], {"generation": 0, "offset": 1, "checked": 3})
+        self.assertEqual(final["json"]["items"], [{"app_id": "20"}, {"app_id": "30"}])
+        self.assertEqual(first["json"]["items"] + final["json"]["items"], job.snapshot()["items"])
+        self.assertEqual(self.request(path, token=job.token, **headers)["json"], final["json"])
+        headers.update(HTTP_X_WISHLIST_CURSOR=f"{job.id}:0:3", HTTP_IF_NONE_MATCH=final["headers"]["ETag"])
+        self.assertEqual(self.request(path, token=job.token, **headers)["status"], 304)
+
+    def test_cursor_resets_on_removal_even_when_row_count_recovers(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        path = "/api/jobs/" + job.id
+        job.update(state="running", total=4)
+        for key in ("10", "20"):
+            job.append({"app_id": key})
+        job.remove_titles(["10"])
+        job.append({"app_id": "30"})
+        tag = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start")["headers"]["ETag"]
+        for cursor in (f"{job.id}:0:2", f"{job.id}:1:3", f"{job.id}:1:-1",
+                       f"{job.id}:1:" + "9" * 5000, "another:1:2", "start"):
+            response = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR=cursor, HTTP_IF_NONE_MATCH=tag)
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(response["json"]["row_cursor"], {"generation": 1, "offset": 0, "checked": 2})
+            self.assertEqual([r["app_id"] for r in response["json"]["items"]], ["20", "30"])
+        job.remove_titles(["10"])  # A cleanup retry must preserve the new cursor.
+        job.append({"app_id": "40"})
+        resumed = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR=f"{job.id}:1:2")
+        self.assertEqual(resumed["json"]["items"], [{"app_id": "40"}])
+
+    def test_terminal_cursor_decodes_only_missing_rows_and_preserves_metadata(self):
+        for state in ("complete", "partial", "failed", "cancelled"):
+            with self.subTest(state=state):
+                job = self.manager.submit(PROFILE, ComparisonConfig(), state)
+                job.update(state="running", total=2 if state == "complete" else 4)
+                job.append({"app_id": "10"})
+                job.append({"app_id": "20"})
+                active_tag, _ = job.poll(cursor="start")
+                job.update(state=state, warnings=["Final warning"], error="Failure" if state == "failed" else None)
+                full = json.loads(job.response())
+                self.assertNotIn("row_cursor", full)
+                retained = job.retained_bytes
+                with patch("steam_price_polisher.web_app.zlib.decompress", wraps=zlib.decompress) as decode:
+                    for offset in (1, 2):
+                        _, body = job.poll(active_tag, f"{job.id}:0:{offset}")
+                        result = json.loads(body)
+                        self.assertEqual(result.pop("row_cursor"), {"generation": 0, "offset": offset, "checked": 2})
+                        self.assertEqual(result, {**full, "items": full["items"][offset:]})
+                    self.assertEqual(decode.call_count, 1)
+                self.assertEqual(job.retained_bytes, retained)
+
+    def test_terminal_cursor_recovers_after_removal_and_on_reconnect(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        job.append({"app_id": "10"})
+        job.append({"app_id": "20"})
+        job.update(state="complete")
+        job.remove_titles(["10"])
+        tag, _ = job.poll(cursor="start")
+        for cursor in ("start", f"{job.id}:0:1", f"{job.id}:1:2", "invalid"):
+            _, body = job.poll(tag, cursor)
+            result = json.loads(body)
+            self.assertEqual(result["row_cursor"], {"generation": 1, "offset": 0, "checked": 1})
+            self.assertEqual(result["items"], [{"app_id": "20"}])
+
+    def test_row_cursor_keeps_other_flows_full(self):
+        source = self.manager.submit(PROFILE, ComparisonConfig(), "source")
+        source.loaded_items = (WishlistItem("10"),)
+        source.update(state="complete")
+        for job in (self.manager.change_currencies(source, ComparisonConfig(), "switch"),
+                    self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
+                    self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
+            job.append({"app_id": "10"})
+            _, result = job.poll(cursor=f"{job.id}:0:1")
+            self.assertNotIn("row_cursor", result)
+            self.assertEqual(result["items"], [{"app_id": "10"}])
 
     def test_cancel_waiting_job_releases_owner_and_full_queue_slot(self):
         manager = JobManager(self.directory.name, start_worker=False, max_jobs=2)

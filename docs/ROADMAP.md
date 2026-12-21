@@ -14,6 +14,12 @@ Catalog searches can now jump directly to an added organization. See the
 
 ## Backend progress (unreleased)
 
+- **Completed**. Unchanged progress checks return an empty response. Active
+  wishlist comparisons send newly checked rows through completion. Removing
+  a game locally preserves incremental polling. Currency updates skip finalized
+  exclusions and leave the original result intact.
+- **Completed**. Wishlist currency updates and manual additions download
+  progress while the previous table stays visible, then fetch the final result.
 - **Completed**. Finished comparisons use compressed rows and a larger
   retention budget. Discarded results no longer use capacity needed by other
   comparisons.

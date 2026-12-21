@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Download only progress while updating wishlist currencies or adding games.
+  The current table stays visible until the replacement results are ready.
+- Keep wishlist removals in the browser tab so checking prices can continue
+  without reloading earlier results. Currency updates skip removed games once
+  their Undo window closes.
+- Download only newly checked games throughout a wishlist comparison, including
+  the final batch. Progress and status updates can leave the table in place.
+  Refresh the full list after server-side removals.
+- Skip downloading and rendering comparison results again when a progress
+  check finds no changes.
 - Reuse the SQLite cache connection while comparing prices. Completed cache
   writes remain available if a comparison is cancelled.
 - Cancelling a queued comparison immediately frees its slot. The same user

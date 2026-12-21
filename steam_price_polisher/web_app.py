@@ -235,13 +235,13 @@ class RetainedRows(Sequence):
             return self.entries == other.entries
         return list(self) == other
 
-    def response(self, metadata):
-        """Build the ordinary API response without rebuilding the Python row graph."""
+    def response(self, metadata, offset=0):
+        """Decode only the requested rows, without rebuilding the Python row graph."""
         body = BytesIO()
         # Replace the closing brace with the final field. All values use json.dumps.
         body.write(json.dumps(metadata, allow_nan=False).encode()[:-1])
         body.write(b', "items": [')
-        for index, (_, payload) in enumerate(self.entries):
+        for index, (_, payload) in enumerate(self.entries[offset:]):
             if index:
                 body.write(b", ")
             body.write(zlib.decompress(payload))
@@ -271,6 +271,8 @@ class Job:
         self.lock = threading.RLock()
         self.updated = time.monotonic()
         self.created = self.updated
+        self._revision = 0
+        self._row_generation = 0
         self.retained_bytes = 0
         self.data = {"state": "queued", "message": "Queued — waiting for the current comparison.",
                      "profile": identifier, "home": config.home.region, "regions": [r.region for r in config.alternatives], "order": order,
@@ -280,6 +282,11 @@ class Job:
             self.data.update(profile="", source="creators", creator_request=self.creator_request, catalogs={})
         elif library:
             self.data.update(source="library", order="steam" if order == "priority" else order)
+
+    def _mark_changed(self):
+        """Publish a mutation while holding the job lock. Reads never extend expiry."""
+        self._revision += 1
+        self.updated = time.monotonic()
 
     def update(self, **values):
         with self.lock:
@@ -295,7 +302,11 @@ class Job:
                 self.data = {**result, "items": rows}
             else:
                 self.data.update(values)
-            self.updated = time.monotonic()
+            # Replacing rows (including removal) invalidates all existing offsets.
+            # Only append() can extend a prefix without changing its generation.
+            if "items" in values:
+                self._row_generation += 1
+            self._mark_changed()
 
     def append(self, item):
         with self.lock:
@@ -306,13 +317,13 @@ class Job:
             self.data["items"].append(item)
             noun = "products" if self.creator_request else "games"
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
-            self.updated = time.monotonic()
+            self._mark_changed()
 
-    def _snapshot(self):
+    def _snapshot(self, offset=0):
         with self.lock:
             result = {**self.data, "rates": list(self.data["rates"]), "warnings": list(self.data["warnings"])}
             if not isinstance(result["items"], RetainedRows):
-                result["items"] = list(result["items"])
+                result["items"] = result["items"][offset:]
             if "catalogs" in result:
                 result["catalogs"] = deepcopy(result["catalogs"])
                 result["creator_request"] = deepcopy(result["creator_request"])
@@ -325,11 +336,46 @@ class Job:
         return result
 
     def response(self):
-        result = self._snapshot()
+        return self.poll()[1]
+
+    def poll(self, if_none_match="", cursor="", *, progress_only=False):
+        """Capture a validator and its snapshot atomically, before encoding rows."""
+        with self.lock:
+            tag = f'"{self.id}-{self._revision}"'
+            wishlist = not (self.creator_request or self.library)
+            incremental = cursor and wishlist and not self.previous_job_id
+            progress = progress_only and wishlist and not cursor and self.data["state"] not in TERMINAL
+            checked = len(self.data["items"])
+            offset = 0
+            if progress:
+                tag = f'"{self.id}-progress-{self._revision}"'
+            elif incremental:
+                # The validator describes the assembled state, not the bytes of a suffix.
+                tag = f'W/"{self.id}-rows-{self._revision}"'
+                prefix = f"{self.id}:{self._row_generation}:"
+                count = cursor.removeprefix(prefix)
+                if cursor.startswith(prefix) and re.fullmatch(r"[0-9]{1,10}", count) and int(count) <= checked:
+                    offset = int(count)
+                else:
+                    # Initial request, missing prefix or stale generation. Send all rows.
+                    if_none_match = ""
+            if offset == checked or not incremental:
+                if if_none_match.strip() == "*" or any(
+                    value.strip().removeprefix("W/") == tag.removeprefix("W/")
+                    for value in if_none_match.split(",")
+                ):
+                    return tag, None
+            if progress:
+                # The browser keeps the displayed result until the replacement finishes.
+                return tag, {"state": self.data["state"], "message": self.data["message"],
+                             "total": self.data["total"], "checked": checked}
+            result = self._snapshot(offset)
+            if incremental:
+                result["row_cursor"] = {"generation": self._row_generation, "offset": offset, "checked": checked}
         if isinstance(result["items"], RetainedRows):
             rows = result.pop("items")
-            return rows.response(result)
-        return result
+            return tag, rows.response(result, offset)
+        return tag, result
 
     def remove_titles(self, app_ids):
         """Forget comparison records, retaining only IDs to reject late worker results.
@@ -367,7 +413,9 @@ class Job:
                     self.creator_request["catalog_memberships"][key] = [app_id for app_id in ids if app_id not in removed]
             total = max(0, self.data["total"] - count)
             noun = "products" if self.creator_request else "games"
-            self.update(items=kept, total=total, message=f"Checked {len(kept)} of {total} {noun}.")
+            # A cleanup retry or an exclusion ahead of the worker leaves delivered rows intact.
+            changes = {"items": kept} if len(kept) != len(rows) else {}
+            self.update(total=total, message=f"Checked {len(kept)} of {total} {noun}.", **changes)
 
     def remove_catalogs(self, catalog_ids, orphan_app_ids=()):
         """Drop private catalog state and exclusive products, preserving shared titles."""
@@ -484,12 +532,21 @@ class JobManager:
             job = Job(identifier, config, owner, order, creator_request, library, offer_basis)
             job.request_app_ids = tuple(app_ids) if app_ids is not None else None
             job.added_app_ids = tuple(added_app_ids)
-            job.excluded_app_ids.update(excluded_app_ids)
-            if source_job is not None:
+            if source_job is None:
+                job.excluded_app_ids.update(excluded_app_ids)
+            else:
                 with source_job.lock:
                     job.request_app_ids = source_job.request_app_ids
                     job.added_app_ids = source_job.added_app_ids
                     job.loaded_items = source_job.loaded_items
+                    if excluded_app_ids:
+                        # Currency jobs reuse this selection directly. Filter only the child
+                        # and avoid retaining the browser's entire removal history.
+                        excluded = set(excluded_app_ids)
+                        job.loaded_items = tuple(item for item in job.loaded_items if item.app_id not in excluded)
+                        if job.request_app_ids is not None:
+                            job.request_app_ids = tuple(key for key in job.request_app_ids if key not in excluded)
+                        job.added_app_ids = tuple(key for key in job.added_app_ids if key not in excluded)
                     job.creator_membership = deepcopy(source_job.creator_membership)
                     job.catalog_warnings = list(source_job.catalog_warnings)
                     job.excluded_app_ids.update(source_job.excluded_app_ids)
@@ -518,9 +575,9 @@ class JobManager:
             count += 1
             total += size
 
-    def change_currencies(self, source_job, config, owner):
-        """Queue a new comparison of a completed job's exact loaded selection."""
-        return self.submit("", config, owner, source_job=source_job)
+    def change_currencies(self, source_job, config, owner, *, excluded_app_ids=()):
+        """Reuse the completed selection in its original order, minus local wishlist exclusions."""
+        return self.submit("", config, owner, source_job=source_job, excluded_app_ids=excluded_app_ids)
 
     def get(self, job_id, token):
         with self.lock:
@@ -722,7 +779,7 @@ class JobManager:
             job.remove_titles(orphaned)
             wishlist = tuple(item for item in wishlist if item.app_id not in job.excluded_app_ids)
             job.loaded_items = wishlist
-            job.data["total"] = len(wishlist)
+            job.update(total=len(wishlist))
             job.creator_membership = {key: [catalog for catalog in value if catalog not in job.excluded_catalog_ids]
                                       for key, value in creator_membership.items() if key not in job.excluded_app_ids}
             for page in job.data.get("catalogs", {}).values():
@@ -765,7 +822,7 @@ class JobManager:
         }
         if job.order in STEAM_WISHLIST_ORDERS and (job.request_app_ids is not None or job.identifier == "example"):
             order_messages[job.order] = "Comparing games in saved selection order…"
-        job.update(state="running", rates=rate_rows, warnings=warnings,
+        job.update(state="running", rates=rate_rows, warnings=list(warnings),
                    message=("Comparing owned games by name…" if job.order == "name" else "Comparing owned games in Steam order…") if job.library else "Comparing catalog products…" if creator_request else order_messages[job.order])
         runner = AnalysisRunner(CachedBatchPriceService(SteamBatchProvider(steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled), cache), home=job.config.home, alternatives=job.config.alternatives)
         partial = False
@@ -853,7 +910,7 @@ class WebApplication:
                 return respond("403 Forbidden", {"error": "Use this app to submit a comparison."})
             try:
                 length = int(environ.get("CONTENT_LENGTH", "0"))
-                body_limit = (262144 if path in {"/api/jobs", "/api/creator-jobs"} or path.endswith("/remove")
+                body_limit = (262144 if path in {"/api/jobs", "/api/creator-jobs"} or path.endswith(("/remove", "/currencies"))
                               else 8192 if path == "/api/creators/search" else 2048)
                 if not 0 < length <= body_limit:
                     raise ValueError()
@@ -971,10 +1028,16 @@ class WebApplication:
                 if job.library and not self.owned_library_enabled:
                     return respond("404 Not Found", {"error": "Owned-library comparisons are not enabled."})
                 try:
-                    if not isinstance(payload, dict) or not {"regions"} <= payload.keys() <= {"home", "regions"}:
+                    allowed = {"home", "regions"}
+                    if not job.creator_request and not job.library:
+                        allowed.add("excluded_app_ids")
+                    if not isinstance(payload, dict) or not {"regions"} <= payload.keys() <= allowed:
                         raise InputError("Supply a baseline and comparison storefronts.")
                     _, config = validate_request({"identifier": "example", **payload})
-                    updated = self.manager.change_currencies(job, config, environ.get("REMOTE_ADDR", "unknown"))
+                    updated = self.manager.change_currencies(
+                        job, config, environ.get("REMOTE_ADDR", "unknown"),
+                        excluded_app_ids=payload.get("excluded_app_ids", ()),
+                    )
                 except ValueError as exc:
                     return respond("400 Bad Request", {"error": str(exc)})
                 except BusyError as exc:
@@ -983,7 +1046,18 @@ class WebApplication:
                                                  "previous_job_id": job.id})
             if match[2] == "/cancel":
                 self.manager.cancel_job(job)
-            return respond("200 OK", job.response())
+                return respond("200 OK", job.response())
+            tag, snapshot = job.poll(
+                environ.get("HTTP_IF_NONE_MATCH", ""),
+                cursor=environ.get("HTTP_X_WISHLIST_CURSOR", ""),
+                progress_only=environ.get("HTTP_X_JOB_PROGRESS") == "1",
+            )
+            headers.append(("Vary", "X-Wishlist-Cursor, X-Job-Progress"))
+            headers.append(("ETag", tag))
+            if snapshot is None:
+                start_response("304 Not Modified", headers)
+                return []
+            return respond("200 OK", snapshot)
         return respond("404 Not Found", {"error": "Not found."})
 
 

@@ -163,7 +163,7 @@ test("removal timers are seven seconds, never pause, and release temporary paylo
   assert.equal(ctx.run("window.expiredEntry.data"), null);
   assert.equal(ctx.run("window.expiredEntry.undo"), null);
   assert.equal(ctx.run('wishlistRemovals.has("1")'), true);
-  assert.deepEqual(ctx.calls.find(call => call.path.endsWith("/remove")).body, {app_ids:["1"]});
+  assert.equal(ctx.calls.some(call => call.path.endsWith("/remove")), false);
   assert.equal(ctx.get("removal-notices").children.length, 0);
 });
 
@@ -181,7 +181,7 @@ test("a fifth removal commits the oldest notice, with four independently undoabl
   notices = ctx.get("removal-notices").children;
   assert.equal(notices.length, 4);
   assert.match(notices[0].children[0].children[1].textContent, /ID 2/);
-  assert.deepEqual(ctx.calls.find(call => call.path.endsWith("/remove")).body, {app_ids:["1"]});
+  assert.equal(ctx.calls.some(call => call.path.endsWith("/remove")), false);
   notices[2].children[1].listeners.click(); notices[0].children[1].listeners.click();
   assert.deepEqual(ctx.get("rows").children.map(row => row.dataset.appId), ["2", "4", "6"]);
 });
@@ -191,7 +191,7 @@ test("Undo refuses restoration after its deadline even if browser timers were de
   ctx.run('window.testNow = 0; Date.now = () => window.testNow; removeWishlistTitle("1"); window.testNow = 7000');
   ctx.get("removal-notices").children[0].children[1].listeners.click(); await settle();
   assert.deepEqual(ctx.get("rows").children.map(row => row.dataset.appId), ["2", "3"]);
-  assert.equal(ctx.calls.filter(call => call.path.endsWith("/remove")).length, 1);
+  assert.equal(ctx.calls.filter(call => call.path.endsWith("/remove")).length, 0);
 });
 
 test("polling never resurrects removed rows, but Undo receives the newest row observation", async () => {
@@ -204,13 +204,16 @@ test("polling never resurrects removed rows, but Undo receives the newest row ob
   assert.equal(ctx.run('items.find(item => item.app_id === "2").comparison.home_price.amount'), 99);
 });
 
-test("reload keeps removals, discards the Undo buffer, and resumes permanent cleanup", async () => {
+test("reload preserves exclusions and drops the Undo buffer and legacy cleanup credentials", async () => {
   const ctx = removalWishlist(); ctx.run('removeWishlistTitle("2")');
-  const saved = ctx.storage.get("polisher-job");
+  const value = JSON.parse(ctx.storage.get("polisher-job"));
+  value.removals.sources = [{id:"p".repeat(32), token:"q".repeat(43)}];
+  const saved = JSON.stringify(value);
   const restored = creatorSetup({"polisher-job":saved}); await settle();
   assert.deepEqual(restored.get("rows").children.map(row => row.dataset.appId), ["1", "3"]);
   assert.equal(restored.get("removal-notices").children.length, 0);
-  assert.deepEqual(restored.calls.find(call => call.path.endsWith("/remove")).body, {app_ids:["2"]});
+  assert.equal(restored.calls.some(call => call.path.endsWith("/remove")), false);
+  assert.deepEqual(JSON.parse(restored.storage.get("polisher-job")).removals, {removed:["2"]});
 });
 
 test("removing every title disables CSV and gives an accurate empty state", () => {
@@ -235,32 +238,103 @@ test("Undo during a currency update restores the row from the newly displayed sn
   assert.ok(parseCsv(ctx.run("buildCsv(false)")).rows.every(row => row.baseline_currency === "GBP"));
 });
 
-test("failed server cleanup releases row payloads, retries with IDs only, and never re-adds the title", async () => {
+test("currency jobs omit finalized games and let Undo restore updated prices", async () => {
   const ctx = removalWishlist();
-  ctx.run(`window.cleanupAttempts = 0; const realRemovalFetch = fetch;
-    fetch = async (path, options) => {
-      if (path.endsWith('/remove') && !window.cleanupAttempts++) return {ok:false,status:503,json:async()=>({error:'Unavailable'})};
-      return realRemovalFetch(path,options);
-    }; removeWishlistTitle("1"); window.failedEntry = removalNotices.find("wishlist","1");`);
-  expireRemoval(ctx,"wishlist","1"); await settle();
-  assert.equal(ctx.run("window.failedEntry.data"), null);
-  assert.match(ctx.get("notice").textContent, /Server cleanup will retry/);
-  const timer = [...ctx.timerDelays].find(([id, delay]) => delay === 4000)[0];
-  const callback = ctx.timers.get(timer); ctx.timers.delete(timer); await callback(); await settle();
-  assert.equal(ctx.calls.filter(call => call.path.endsWith("/remove")).length, 1);
-  assert.deepEqual(ctx.get("rows").children.map(row => row.dataset.appId), ["2","3"]);
+  ctx.run('removeWishlistTitle("1"); removeWishlistTitle("2")');
+  expireRemoval(ctx, "wishlist", "1");
+  ctx.snapshots.push(wishlistSnapshot("complete", {home:"gb", items:[game("2","Updated"),game("3","Third")]}));
+  await ctx.run('updateWishlistCurrencies({home:"gb",regions:["us"]})');
+  await settle();
+  assert.deepEqual(ctx.calls.find(c => c.path.endsWith("/currencies")).body,
+    {home:"gb", regions:["us"], excluded_app_ids:["1"]});
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "3");
+  ctx.get("removal-notices").firstElementChild.children[1].listeners.click();
+  assert.equal(ctx.run('items[0].name'), "Updated");
+  assert.equal(ctx.calls.some(c => c.path.endsWith("/remove")), false);
 });
 
-test("permanent removals are sent to replacement jobs and fresh comparisons end the old Undo window", async () => {
+test("finalizing a removal during currency work filters the result and the next request", async () => {
+  const ctx = removalWishlist();
+  ctx.snapshots.push(wishlistSnapshot("running"), wishlistSnapshot("complete", {
+    home:"gb", items:[game("1","One"),game("2","Two"),game("3","Three")]}));
+  await ctx.run('updateWishlistCurrencies({home:"gb",regions:["us"]})');
+  await settle();
+  ctx.run('removeWishlistTitle("2")');
+  expireRemoval(ctx, "wishlist", "2");
+  await fireCatalogTimer(ctx, 1200); await settle();
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "1,3");
+  await ctx.run('updateWishlistCurrencies({home:"pl",regions:["us"]})');
+  await settle();
+  assert.deepEqual(ctx.calls.filter(c => c.path.endsWith("/currencies")).at(-1).body.excluded_app_ids, ["2"]);
+  assert.equal(ctx.calls.some(c => c.path.endsWith("/remove")), false);
+});
+
+test("catalog title removal still retries private server cleanup after a failed request", async () => {
+  const saved = savedCatalogPair("developer");
+  saved.removals = {removed:[], sources:[{id:"a".repeat(32), token:"b".repeat(43)}]};
+  const ctx = creatorSetup({"polisher-developer-job":JSON.stringify(saved)});
+  ctx.get("creators-tab").listeners.click(); await settle();
+  ctx.run(`const send = fetch; let attempts = 0;
+    fetch = async (path, options) => path.endsWith("/remove") && !attempts++
+      ? {ok:false,status:503,json:async()=>({error:"Unavailable"})} : send(path,options);`);
+  findRemovalButton(ctx.body().children[0]).listeners.click({detail:1});
+  expireRemoval(ctx, "developer", "1"); await settle();
+  assert.match(ctx.get("creators-notice").textContent, /cleanup will retry/);
+  await fireCatalogTimer(ctx, 4000); await settle();
+  const post = ctx.calls.find(c => c.path.endsWith("/remove"));
+  assert.deepEqual(post.body, {app_ids:["1"]});
+  assert.equal(post.authorization, "Bearer "+"b".repeat(43));
+});
+
+test("a compact session recovers removed IDs and a pending currency update after quota failure", async () => {
+  const ctx = removalWishlist();
+  ctx.run(`const store = sessionStorage.setItem;
+    sessionStorage.setItem = (key, value) => {
+      if (JSON.parse(value).displayed) throw new Error("Quota exceeded");
+      store(key, value);
+    };
+    removeWishlistTitle("2");`);
+  expireRemoval(ctx, "wishlist", "2");
+  ctx.snapshots.push(wishlistSnapshot("running"));
+  await ctx.run('updateWishlistCurrencies({home:"gb",regions:["us"]})');
+  await settle();
+  const saved = ctx.storage.get("polisher-job");
+  assert.equal(JSON.parse(saved).displayed, undefined);
+  assert.deepEqual(JSON.parse(saved).removals, {removed:["2"]});
+  const restored = creatorSetup({"polisher-job":saved},"developer",false,[
+    wishlistSnapshot("complete", {items:[game("1","One"),game("2","Two")]}),
+    wishlistSnapshot("running"), wishlistSnapshot("complete", {home:"gb",items:[game("1","Updated")]})
+  ]);
+  await settle();
+  assert.equal(restored.run("items.length"), 1);
+  assert.equal(restored.run("resultHome"), "pl");
+  await fireCatalogTimer(restored,1200); await settle();
+  assert.equal(restored.run("resultHome"), "gb");
+  assert.equal(restored.run("items[0].name"), "Updated");
+  assert.equal(restored.calls.some(c => c.path.endsWith("/remove")), false);
+});
+
+test("a rejected compact save discards the stale session without losing local exclusions", () => {
+  const ctx = removalWishlist();
+  ctx.run(`let cleared;
+    sessionStorage.setItem = () => { throw new Error("Quota exceeded"); };
+    sessionStorage.removeItem = key => { cleared = key; };
+    removeWishlistTitle("2");`);
+  assert.equal(ctx.run("cleared"), "polisher-job");
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "1,3");
+  assert.equal(ctx.run('wishlistRemovals.has("2")'), true);
+});
+
+test("fresh comparisons clear local exclusions and end the old Undo window", async () => {
   const ctx = removalWishlist(); ctx.run('removeWishlistTitle("2")');
   expireRemoval(ctx,"wishlist","2"); await settle();
-  ctx.run('wishlistRemovals.register({id:"u".repeat(32),token:"v".repeat(43)})'); await settle();
-  assert.ok(ctx.calls.some(call => call.path === `/api/jobs/${"u".repeat(32)}/remove`));
   ctx.run('removeWishlistTitle("1")');
   ctx.snapshots.push(wishlistSnapshot("complete", {items:[game("1","Title 1"),game("2","Title 2")]}));
   ctx.get("retry").listeners.click(); await settle();
   assert.equal(ctx.get("removal-notices").children.length, 0);
   assert.equal(ctx.run("wishlistRemovals.size"), 0);
+  assert.equal(ctx.calls.some(c => c.path.endsWith("/remove")), false);
+  assert.equal(ctx.calls.find(c => c.path === "/api/jobs").body.excluded_app_ids, undefined);
   assert.deepEqual(ctx.get("rows").children.map(row => row.dataset.appId), ["1","2"]);
 });
 

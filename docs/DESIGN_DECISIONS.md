@@ -85,7 +85,10 @@ owned-library interface.
 Verify mouse, keyboard and touch access, table alignment, long titles, duplicate
 catalog memberships, independent deadlines, rapid fifth removals, late results,
 empty comparisons, reload, CSV and currency-update behavior. Keep the Undo buffer
-out of session storage and release row references at finalization.
+out of session storage and release its row references at finalization.
+Wishlist exclusions belong to the tab. While polling, keep the server sequence
+independent of the filtered table. Apply finalized exclusions to new currency
+jobs. Catalogs continue to use server cleanup.
 
 ## Currency picker flags
 
@@ -227,6 +230,18 @@ every label or use text spaces to produce the alignment.
 Check desktop and narrow layouts for a consistent 6px caption inset, unchanged
 input text padding and no page overflow. Verify label associations and dropdown
 keyboard behavior. Keep the library control behind its existing feature flag.
+
+## Showing results during wishlist updates
+
+Keep the current comparison visible while updating currencies or adding games.
+Update the progress bar as work advances. Apply the replacement rows and their
+currencies together on completion or partial success. On failure or cancellation,
+keep the prior comparison available.
+
+**Open question for user testing.** Do people prefer to keep using the current
+table while the progress bar advances, or to clear the table and see new results
+appear in batches? Revisit this separately for currency changes and game additions
+when we have feedback from users.
 
 ## Individual game additions
 

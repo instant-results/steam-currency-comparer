@@ -503,12 +503,16 @@ test('clearing a paused queue allows the next addition to start immediately', as
   assert.deepEqual(ctx.calls.at(-1).body.added_app_ids, ['11']);
 });
 
-test('permanently removed games can be explicitly re-added without exclusions on the fresh job', () => {
-  const ctx=additionsSetup();
-  ctx.run('wishlistRemovals.restore({removed:["10"],sources:[]}); window.gameAdditions.add("10")');
+test('re-adding a game clears its exclusion only when the replacement delivers it', async () => {
+  const ctx = await searchWithQueue();
+  ctx.run('wishlistRemovals.restore({removed:["10"]}); window.gameAdditions.add("10")');
+  assert.equal(ctx.run('wishlistRemovals.has("10")'),true);
+  await ctx.finish("complete", [game("20","Existing"),game("10","New")]);
   assert.equal(ctx.run('wishlistRemovals.has("10")'),false);
-  assert.deepEqual(ctx.calls[0].body.app_ids,['20','10']);
-  assert.equal(ctx.calls[0].body.excluded_app_ids,undefined);
+  assert.equal(ctx.run('items[1].name'),"New");
+  const submission = ctx.calls.find(call => call.url === "/api/jobs");
+  assert.deepEqual(submission.body.app_ids,['20','10']);
+  assert.equal(submission.body.excluded_app_ids,undefined);
 });
 
 test('manual unavailable games follow availability filters and their CSV never implies wishlist ownership', () => {
@@ -568,13 +572,45 @@ test('expired currency updates recreate the exact selection with manual provenan
   assert.equal(ctx.run('items[0].app_id'),'20'); // The old snapshot remains until completion.
 });
 
-test('removal cleanup credentials survive more than twenty sequential additions', () => {
-  const ctx=additionsSetup();
-  ctx.run(`for(let i=0;i<25;i++) wishlistRemovals.register({id:String(i).padStart(32,'a'),token:'b'.repeat(43)});
-    window.restoredRemovals=createTitleRemovals('restored',()=>{},()=>{},()=>{});
-    window.restoredRemovals.restore(wishlistRemovals.serialize());`);
-  assert.equal(ctx.run('window.restoredRemovals.serialize().sources.length'),25);
-  assert.equal(ctx.run('window.restoredRemovals.serialize().sources[0].id'),'0'.padStart(32,'a'));
+test("reloading a re-add keeps the exclusion until the resumed job delivers the game", async () => {
+  const ctx = await searchWithQueue();
+  ctx.run('job={id:"z".repeat(32),token:"t".repeat(43)}; wishlistRemovals.restore({removed:["10"]}); saveWishlist(); window.gameAdditions.add("10")');
+  await settleAdditions();
+  const restored = creatorSetup(Object.fromEntries(ctx.saved), "developer", false, [
+    {state:"complete",items:[game("20","Original"),game("10","Returned")],rates:[],warnings:[],total:2}
+  ]);
+  assert.equal(restored.run('wishlistRemovals.has("10")'), true);
+  restored.run(fs.readFileSync("web/games.js","utf8"));
+  await settle();
+  assert.equal(restored.run('wishlistRemovals.has("10")'), false);
+  assert.equal(restored.run('items[1].name'), "Returned");
+  assert.equal(restored.calls.some(c => c.path === "/api/jobs"), false);
+});
+
+test("a cancelled queued re-add stays excluded during the original comparison", async () => {
+  const ctx = await searchWithQueue();
+  ctx.run('wishlistRemovals.restore({removed:["10"]}); setBusy(true); window.gameAdditions.add("10")');
+  ctx.get("games-pending").firstElementChild.children[1].listeners.click();
+  assert.equal(ctx.run('wishlistRemovals.has("10")'), true);
+  assert.equal(ctx.run('filterWishlistSnapshot({items:[{app_id:"10"}]}).items.length'), 0);
+});
+
+test("a failed re-add preserves the exclusion across retry until delivery", async () => {
+  const ctx = await searchWithQueue();
+  ctx.run('wishlistRemovals.restore({removed:["10"]}); window.gameAdditions.add("10")');
+  await ctx.finish("failed");
+  assert.equal(ctx.run('wishlistRemovals.has("10")'), true);
+  ctx.get("games-retry").listeners.click();
+  await ctx.finish("partial", [game("20","Existing")]);
+  assert.equal(ctx.run('wishlistRemovals.has("10")'), true);
+});
+
+test("an addition cannot undo a later removal of a visible title", async () => {
+  const ctx = await searchWithQueue();
+  ctx.run('removeWishlistTitle("20"); window.gameAdditions.add("20"); removeWishlistTitle("20"); removalNotices.commitOwner("wishlist")');
+  await ctx.finish("complete", [game("20","Existing")]);
+  assert.equal(ctx.run('wishlistRemovals.has("20")'), true);
+  assert.equal(ctx.run("items.length"), 0);
 });
 
 

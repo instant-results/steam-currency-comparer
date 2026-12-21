@@ -563,10 +563,13 @@
       renderGroups(); save();
     }
 
-    async function pollCreators() {
+    async function pollCreators(tag) {
       if (!creatorJob) return;
       try {
-        const data = await request(`/api/jobs/${creatorJob.id}`, {headers: {Authorization: `Bearer ${creatorJob.token}`}});
+        const currentJob = creatorJob;
+        const {data, scheduleNextPoll} = await pollJob(currentJob, tag, pollCreators);
+        if (creatorJob !== currentJob) return;
+        if (data === null) { pollTimer = scheduleNextPoll(); return; }
         const updating = currencyUpdating;
         if (!updating) mergeSnapshot(data);
         $("creators-progress").textContent = updating ? `Updating to ${currencyLabel(savedRequest)}: ${data.message}` : data.message;
@@ -599,7 +602,7 @@
             refreshControls();
             refreshCurrencyAction();
           });
-        } else pollTimer = setTimeout(pollCreators, 1200);
+        } else pollTimer = scheduleNextPoll();
       } catch (error) {
         if (error.status === 404) {
           const updating = currencyUpdating; currencyUpdating = false;

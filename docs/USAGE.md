@@ -192,13 +192,22 @@ catalog in that tab. Their counts, average/median differences and coverage updat
 together. Other tabs retain their independent comparisons. Steam wishlist and
 account contents are not changed.
 
-The browser keeps removed row data only in the temporary Undo buffer, not in
-session storage or CSV. Expiry or early finalization releases that buffer and
-requests permanent cleanup of retained server-job records and loaded selections.
-Small ID-only exclusion lists prevent late results from reintroducing rows.
+Wishlist removals are local to the browser tab. Removing a game or using Undo
+sends no request. The browser saves excluded App IDs and omits the removed
+rows from saved results and CSV. Progress counts the games the server checked,
+including hidden ones. Table totals reflect the remaining games. The original
+private comparison still contains the game until expiry or eviction. A client
+with its job credentials can still retrieve it.
+
+If the price table exceeds browser session storage capacity, the browser tries
+to keep the job reference, exclusions and settings and fetch the results again
+on reload. Recovery requires enough storage for that smaller record and an
+available server job. If session storage is disabled, exclusions can be lost
+on reload.
+
+Developers and Publishers still request server cleanup after Undo expires or
+a removal is finalized early. Failed cleanup retries use IDs and job credentials.
 Shared regional price and metadata caches retain their normal freshness rules.
-If server cleanup cannot connect, it retries using IDs and job credentials without
-keeping the deleted row data. Reload resumes pending cleanup from saved exclusions.
 
 Removal survives polling, currency updates, catalog expansion and reload
 in the same browser tab. Currency updates during Undo retain the pending title in
@@ -213,11 +222,11 @@ idempotent operation; it removes retained row records, source selections and
 catalog memberships, including before a running worker emits the title. It does
 not delete shared price caches. Recreated wishlist or catalog submissions can
 include an `excluded_app_ids` list; input validation permits up to 10,000 distinct
-numeric IDs. The browser applies the Undo window before invoking cleanup.
+numeric IDs. The wishlist interface leaves this cleanup endpoint unused.
 
 Removal history retains up to 10,000 App IDs per comparison tab. Additional
-removal at the limit is refused with an explanation. Cleanup uses batches of
-1,000 IDs; fetched-product limits remain unchanged. **Recheck prices** or **Retry comparison** starts
+removal at the limit is refused with an explanation. Catalog title cleanup uses
+batches of 1,000 IDs. Fetched-product limits remain unchanged. **Recheck prices** or **Retry comparison** starts
 a fresh wishlist comparison, clears removals and ends pending Undo notices.
 **Update currencies** and **Retry currency update** retain removals.
 
@@ -249,9 +258,10 @@ wishlist replaces the comparison and clears its pending additions.
 
 Manual games carry a Manually added label and follow the same availability filters
 as wishlist games. They participate in counts, sorting, currency
-updates, removal and CSV. Explicitly adding a removed game clears its exclusion for
-the new job; old-job cleanup cannot remove it from that new job. Undo remains available
-for seven seconds. No action modifies the actual Steam wishlist.
+updates, removal and CSV. Adding a game during its Undo window restores it.
+After the window closes, adding it again clears the exclusion only when the
+new comparison returns that game. Cancelling a queued addition or failing to
+load it keeps the game hidden. No action modifies the actual Steam wishlist.
 
 CSV schema 1 appends `manually_added` (true/false). Manual rows have no wishlist-profile
 attribution, even when profile export is enabled, and are not labeled example data.
@@ -1024,14 +1034,73 @@ Restoring a saved comparison replaces the preferences with that run's selections
 Regression tests exercise actual change handlers, repeated switches, explicit
 replacement/deselection, welcome captions, busy state, and saved restoration.
 
+## Polling a comparison
+
+Use `GET /api/jobs/{id}` with the job's bearer token. By default, a `200 OK`
+response contains the entire current snapshot. After applying a response,
+send its `ETag` unchanged in `If-None-Match` on the next poll for the same job.
+A `304 Not Modified` response has no body. Keep the current rows, cursor and
+tag. Stop polling when the job finishes.
+
+The browser waits 1.2 seconds after each successful active poll. It restarts
+without a validator on reload or reconnection. Omit `If-None-Match`,
+`X-Wishlist-Cursor` and `X-Job-Progress` to request a full snapshot. Every
+poll requires authorization. Polling does not extend the lifetime of a finished job.
+
+### Progress during currency updates and game additions
+
+The browser keeps the displayed wishlist available and sends
+`X-Job-Progress: 1` when polling a wishlist currency update or manual game
+addition. Active jobs return only `state`, `message`, `total` and `checked`.
+Use `checked` for the progress bar. Older servers return the full snapshot,
+so clients can use the length of `items` when `checked` is absent.
+
+Keep sending the header on each poll, including retries. Active progress
+responses have their own ETags. An unchanged poll can still return 304.
+When the job ends, the server returns the full snapshot. The browser replaces
+the displayed comparison on `complete` or `partial` and keeps the previous
+results on `failed` or `cancelled`. A nonempty `X-Wishlist-Cursor` takes
+precedence over the progress header.
+
+### Incremental wishlist results
+
+The browser opts in for ordinary wishlist comparisons. Catalog and library
+polls continue to use full snapshots on change.
+
+1. Send `X-Wishlist-Cursor: start` without a tag to get all available rows.
+   An incremental wishlist response includes a `row_cursor` object with
+   `generation`, `offset` and `checked`.
+2. Keep the rows in server order, before applying sorting or local exclusions.
+   Send `X-Wishlist-Cursor: <job id>:<generation>:<checked>` with the last
+   tag. Use the server's `checked` count even while a game is hidden during Undo.
+3. If `offset` is zero, replace all rows. Otherwise append `items` only if
+   the generation matches and the stored row count equals `offset`. The
+   resulting count must equal `checked`. Restart from `start` on a mismatch.
+   Apply progress, rates, warnings and errors even when no rows arrived.
+   An empty batch at a positive offset leaves the table in place.
+4. Apply the same rules to the final batch before stopping. Use `checked`
+   to verify the assembled rows. A partial, cancelled or failed comparison
+   can finish with fewer rows than `total`. Keep the complete assembled list
+   when saving results and discard the cursor.
+5. A `200 OK` response without `row_cursor` replaces the entire snapshot.
+   This also supports servers that return a full result at completion.
+
+Local wishlist removals and Undo leave the cursor valid. An explicit API
+request that removes a server row changes the generation. The next poll with the old
+cursor returns all remaining rows at offset zero. Incremental delivery then
+resumes. Invalid cursors also trigger a full refresh.
+
 ## Backend currency changes after loading
 
 The browser uses this endpoint for wishlist/example updates. Programmatic clients
 can submit a same-origin JSON POST to `/api/jobs/{id}/currencies` with the source
 job's bearer token and a body such as `{"home":"us","regions":["pl","gb"]}`.
 The 37 supported storefronts and one-to-36 alternatives limit apply; omitted
-`home` defaults to Poland, as for initial comparisons. Additional fields, including
-new product IDs or loading orders, are rejected.
+`home` defaults to Poland, as for initial comparisons. Wishlist requests may
+also include `excluded_app_ids`, an array of up to 10,000 distinct numeric ID
+strings. Only matching IDs are excluded from the new job. The browser sends
+finalized exclusions and keeps pending Undo titles eligible. Other fields,
+including new product IDs or loading orders, are rejected.
 
 Only unexpired jobs in `complete` or `partial` state can be used. The response is
 202 with a new `id`, new `token`, and `previous_job_id`. Poll and cancel the new job
@@ -1043,7 +1112,7 @@ job. Concurrent currency changes for the same chain of comparisons are rejected,
 even from another connection; existing owner and capacity limits apply. Sequential comparisons have no
 per-minute start limit; Steam requests still share the 1.5-second pacing gate.
 
-The operation reuses the exact loaded selection and emitted game order. It does
+The operation preserves the emitted order of the remaining selection. It does
 not reload a wishlist, owned library, catalog page or creator search. Catalog
 membership and page cursors are retained for that job. To combine multiple loaded
 catalog pages, the frontend submits their unique app IDs through the existing
