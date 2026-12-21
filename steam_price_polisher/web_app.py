@@ -419,6 +419,18 @@ class CancellableHttpClient:
         return result
 
 
+class JobQueue(queue.Queue):
+    def discard(self, job):
+        """Remove waiting work under the same mutex as Queue.get()."""
+        with self.not_full:
+            try:
+                self.queue.remove(job)
+            except ValueError:
+                return  # Already dequeued. The worker owns task_done().
+            self.not_full.notify()
+        self.task_done()
+
+
 class JobManager:
     def __init__(self, data_directory, *, api_key="", max_jobs=20, max_games=1000,
                  runner=None, start_worker=True, batch_policy=BatchPolicy(),
@@ -431,7 +443,7 @@ class JobManager:
         self.completed_bytes = completed_bytes
         self.jobs = {}
         self.lock = threading.Lock()
-        self.queue = queue.Queue(maxsize=max_jobs)
+        self.queue = JobQueue(maxsize=max_jobs)
         self.gate = RequestGate(1.5)
         self.catalogs = CreatorCatalogService(time.monotonic)
         self.creator_search = CreatorSearchService(time.monotonic)
@@ -521,13 +533,24 @@ class JobManager:
             return job
 
     def cancel_job(self, job):
-        job.cancel.set()
-        with job.lock:
-            if job.data["state"] in TERMINAL:
-                return
-            job.data["state"] = "cancelling"
-            job.data["message"] = "Cancelling — waiting for the current request to finish."
+        with self.lock:
+            with job.lock:
+                state = job.data["state"]
+                if state in TERMINAL or state == "cancelling":
+                    return
+                job.cancel.set()
+                if state == "queued":
+                    self.queue.discard(job)
+                    job.identifier = ""
+                    job.update(state="cancelled", message="Comparison cancelled.")
+                else:
+                    job.update(state="cancelling", message="Cancelling — waiting for the current request to finish.")
+            if state == "queued":
+                self._prune_completed(time.monotonic())
         emit("job_cancel_requested", job_id=job.id)
+        if state == "queued":
+            emit("job_finished", job_id=job.id, state="cancelled", duration_ms=0,
+                 total=job.data["total"], checked=0)
 
     def _work(self):
         while True:
@@ -546,6 +569,12 @@ class JobManager:
                 del job
 
     def execute(self, job):
+        # Claim under the cancellation lock, including the gap after Queue.get().
+        with job.lock:
+            if job.data["state"] != "queued":
+                return
+            job.update(state="loading", message="Updating comparison currencies…" if job.previous_job_id else
+                       "Loading owned library…" if job.library else "Loading catalog products…" if job.creator_request else "Loading public wishlist…")
         with job_context(job.id):
             started = time.monotonic()
             diagnostic = {}
@@ -579,8 +608,6 @@ class JobManager:
     def _analyze(self, job):
         with job.lock:
             creator_request = deepcopy(job.creator_request)
-        job.update(state="loading", message="Updating comparison currencies…" if job.previous_job_id else
-                   "Loading owned library…" if job.library else "Loading catalog products…" if creator_request else "Loading public wishlist…")
         def sleep(seconds):
             if job.cancel.wait(seconds):
                 raise Cancelled()

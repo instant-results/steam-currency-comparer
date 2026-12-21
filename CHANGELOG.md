@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Cancelling a queued comparison immediately frees its slot. The same user
+  can submit another comparison while the worker is still busy.
 - Compress completed comparison rows in memory and double the result budget.
   Discarded results no longer count against the space available for other comparisons.
 - Compare game prices and purchase offers at the displayed precision of the

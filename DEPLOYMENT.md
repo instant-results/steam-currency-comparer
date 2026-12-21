@@ -65,8 +65,9 @@ for the production server and proxy settings.
   per analysis. There is no application-level per-minute submission limit;
   retained jobs and the worker queue remain bounded. Large cold wishlists can
   take many minutes because Steam calls are paced at 1.5-second intervals.
-- Cancellation is cooperative: an in-flight request may finish before the
-  worker stops. Completed prices remain cached for the next attempt.
+- Cancelling a waiting job immediately frees its queue slot and client allowance.
+  Running jobs retain their slot until the worker stops. An in-flight request
+  may finish first. Completed prices remain cached for the next attempt.
 - Results use unguessable job IDs **and** separate bearer tokens. There is no
   public result listing. Tokens stay in tab-scoped session storage, allowing refresh to reconnect.
   Closing the tab loses access. Server restarts lose jobs, but retain the price cache.
