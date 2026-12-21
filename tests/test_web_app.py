@@ -74,7 +74,7 @@ class WebAppTests(unittest.TestCase):
         def respond(status, response_headers):
             result["status"] = int(status.split()[0]); result["headers"] = dict(response_headers)
         result["body"] = b"".join(self.app(env, respond))
-        if result["headers"]["Content-Type"].startswith("application/json"):
+        if result["headers"].get("Content-Type", "").startswith("application/json"):
             result["json"] = json.loads(result["body"])
         return result
 
@@ -164,6 +164,59 @@ class WebAppTests(unittest.TestCase):
         self.assertTrue(set(parser.references) <= set(parser.ids))
         self.assertLess(page.index('id="wishlist-tab"'), page.index('id="library-tab"'))
         self.assertLess(page.index('id="library-tab"'), page.index('id="developers-tab"'))
+
+    def test_unchanged_poll_skips_snapshot_after_auth_and_expiry_checks(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        path = "/api/jobs/" + job.id
+        first = self.request(path, token=job.token)
+        tag = first["headers"]["ETag"]
+        self.assertNotIn(job.token, tag)
+        self.assertEqual(self.request(path, token=job.token)["body"], first["body"])
+        updated = job.updated
+        with patch.object(job, "_snapshot", side_effect=AssertionError("copied unchanged job")):
+            for validator in (tag, '"other", W/' + tag, "*"):
+                result = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=validator)
+                self.assertEqual(result["status"], 304)
+                self.assertEqual(result["body"], b"")
+                self.assertEqual(result["headers"]["ETag"], tag)
+                self.assertEqual(result["headers"]["Cache-Control"], "no-store")
+            self.assertEqual(job.updated, updated)
+            denied = self.request(path, token="x" * 43, HTTP_IF_NONE_MATCH=tag)
+            self.assertEqual(denied["status"], 404)
+            self.assertNotIn("ETag", denied["headers"])
+        cancelled = self.request(path + "/cancel", "POST", {}, job.token, HTTP_IF_NONE_MATCH=tag)
+        self.assertEqual(cancelled["json"]["state"], "cancelled")
+        final = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)
+        self.assertEqual(final["json"], cancelled["json"])
+        job.updated -= 3601
+        expired = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=final["headers"]["ETag"])
+        self.assertEqual(expired["status"], 404)
+        self.assertNotIn("ETag", expired["headers"])
+
+    def test_poll_revisions_are_job_specific_and_return_full_current_snapshots(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        other = self.manager.submit(PROFILE, ComparisonConfig(), "other")
+        tag = self.request("/api/jobs/" + other.id, token=other.token)["headers"]["ETag"]
+        path = "/api/jobs/" + job.id
+        for change in (
+            lambda: None,
+            lambda: job.update(state="running", total=2),
+            lambda: job.update(message="Preparing prices"),
+            lambda: job.append({"app_id": "10"}),
+            lambda: job.append({"app_id": "20"}),
+            lambda: job.update(warnings=["Stale rates"]),
+            lambda: job.remove_titles(["10"]),
+            lambda: job.update(state="partial"),
+            lambda: job.remove_titles(["20"]),
+        ):
+            change()
+            response = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(response["json"], json.loads(json.dumps(job.snapshot())))
+            self.assertNotEqual(response["headers"]["ETag"], tag)
+            tag = response["headers"]["ETag"]
+            with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
+                self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
 
     def test_cancel_waiting_job_releases_owner_and_full_queue_slot(self):
         manager = JobManager(self.directory.name, start_worker=False, max_jobs=2)
