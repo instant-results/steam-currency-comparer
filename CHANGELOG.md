@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skip downloading and rendering comparison results again when a progress
+  check finds no changes.
 - Reuse the SQLite cache connection while comparing prices. Completed cache
   writes remain available if a comparison is cancelled.
 - Cancelling a queued comparison immediately frees its slot. The same user

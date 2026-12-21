@@ -1024,6 +1024,21 @@ Restoring a saved comparison replaces the preferences with that run's selections
 Regression tests exercise actual change handlers, repeated switches, explicit
 replacement/deselection, welcome captions, busy state, and saved restoration.
 
+## Polling a comparison
+
+Use `GET /api/jobs/{id}` with the job's bearer token. A successful full
+response includes an `ETag` identifying the job and its revision. After
+applying that snapshot, send the tag unchanged in `If-None-Match` on the next
+poll for the same job. A `304 Not Modified` response has no body. Keep the
+displayed results and continue polling with the same tag. A `200 OK` response
+contains the entire current snapshot, including any removals, progress changes
+and terminal status. Stop polling when the job finishes.
+
+The browser waits 1.2 seconds after each successful active poll. It requests
+a full snapshot on reload or reconnection. Clients can always omit the tag
+to obtain a full snapshot. The tag never replaces authorization, and polling
+does not extend the lifetime of a finished job.
+
 ## Backend currency changes after loading
 
 The browser uses this endpoint for wishlist/example updates. Programmatic clients

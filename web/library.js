@@ -86,9 +86,12 @@
     buttons(".library-filter").forEach(button => { button.classList.toggle("active", button.dataset.filter === filter); button.setAttribute("aria-pressed", String(button.dataset.filter === filter)); });
     refreshControls();
   }
-  async function poll() {
+  async function poll(tag) {
     try {
-      const data = await request(`/api/jobs/${job.id}`, {headers:{Authorization:`Bearer ${job.token}`}});
+      const currentJob = job;
+      const {data, scheduleNextPoll} = await pollJob(currentJob, tag, poll);
+      if (job !== currentJob) return;
+      if (data === null) { timer = scheduleNextPoll(); return; }
       items = data.items; rates = data.rates; home = data.home || "pl"; state = data.state;
       message = data.error || data.message;
       $("status-badge").textContent = state.toUpperCase();
@@ -100,7 +103,7 @@
       if (terminal.has(state)) { job = null; setBusy(false); }
       showLibraryRates();
       render(); save();
-      if (!terminal.has(state)) timer = setTimeout(poll, 1200);
+      if (!terminal.has(state)) timer = scheduleNextPoll();
     } catch (error) {
       if (error.status === 404) {
         job = null; state = "expired"; setBusy(false); message = error.message;

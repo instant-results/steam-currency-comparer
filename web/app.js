@@ -745,16 +745,18 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
     saveWishlist();
   }
 }
-async function pollWishlistCurrencies() {
+async function pollWishlistCurrencies(tag) {
   const pending = pendingCurrency;
   if (!pending?.job) return;
   try {
-    const data = await request(`/api/jobs/${pending.job.id}`, {headers: {Authorization: `Bearer ${pending.job.token}`}});
+    const {data, scheduleNextPoll} = await pollJob(pending.job, tag, pollWishlistCurrencies);
+    if (pendingCurrency !== pending) return;
+    if (data === null) { timer = scheduleNextPoll(); return; }
     const terminal = ["complete", "partial", "cancelled", "failed"].includes(data.state);
     $("progress-label").textContent = `Updating to ${currencyLabel(pending.request)}: ${data.message}`;
     $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
     if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; }
-    if (!terminal) { timer = setTimeout(pollWishlistCurrencies, 1200); return; }
+    if (!terminal) { timer = scheduleNextPoll(); return; }
     preserveComparisonScroll(() => {
       pendingCurrency = null;
       if (["complete", "partial"].includes(data.state)) {
@@ -1319,7 +1321,32 @@ function renderRates(rates, target) {
   }
   if(!rates.length) target.append(node("p", "Loading exchange rates…", "rate-placeholder"));
 }
-async function request(path, options = {}) { const response = await fetch(path, {cache: "no-store", ...options, headers: {"Content-Type": "application/json", ...(options.headers || {})}}); const data = await response.json(); if(!response.ok) { const error = new Error(data.error || "The request could not be completed."); error.status = response.status; throw error; } return data; }
+async function request(path, {onResponse, ...options} = {}) {
+  const response = await fetch(path, {cache: "no-store", ...options,
+    headers: {"Content-Type": "application/json", ...options.headers}});
+  if (response.status === 304 && options.headers?.["If-None-Match"]) return null;
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(data.error || "The request could not be completed.");
+    error.status = response.status;
+    throw error;
+  }
+  onResponse?.(response);
+  return data;
+}
+
+// Only the next successful poll in this chain inherits the validator.
+// New jobs, reloads and error retries always start with a full snapshot.
+async function pollJob(target, tag, pollAgain) {
+  const headers = {Authorization: `Bearer ${target.token}`};
+  if (tag) headers["If-None-Match"] = tag;
+  let nextTag;
+  const data = await request(`/api/jobs/${target.id}`, {
+    headers, onResponse: response => { nextTag = response.headers?.get("ETag"); }
+  });
+  if (data === null) nextTag = tag;
+  return {data, scheduleNextPoll: () => setTimeout(() => pollAgain(nextTag), 1200)};
+}
 async function start(body, preserveRemovals = false) {
   body = {offer_basis: selectedOfferBasis(), ...body};
   automaticExampleDismissed = true;
@@ -1336,9 +1363,12 @@ async function start(body, preserveRemovals = false) {
     wishlistRemovals.register(job); saveWishlist(); $("cancel").disabled = false; $("cancel-label").textContent = "Cancel comparison"; poll();
   } catch(error) { setBusy(false); status("COULD NOT START"); notice(error.message, true); }
 }
-async function poll() {
+async function poll(tag) {
   try {
-    const data = await request(`/api/jobs/${job.id}`, {headers: {Authorization: `Bearer ${job.token}`}});
+    const currentJob = job;
+    const {data, scheduleNextPoll} = await pollJob(currentJob, tag, poll);
+    if (job !== currentJob) return;
+    if (data === null) { timer = scheduleNextPoll(); return; }
     filterWishlistSnapshot(data);
     if (data.profile && !lastRequest) {
       restoreRequest({request: {identifier: data.profile, regions: data.regions, home: data.home || "pl", order: data.order || "priority", offer_basis: data.offer_basis}});
@@ -1358,7 +1388,7 @@ async function poll() {
     else if (data.warnings.length) notice(data.warnings.join(" "));
     else if (data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt.");
     else notice("");
-    if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = setTimeout(poll, 1200);
+    if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = scheduleNextPoll();
   } catch(error) { if(error.status === 404) { saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return; } status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000); }
 }
 // Quote every field and neutralize spreadsheet formulas in untrusted text.

@@ -14,6 +14,8 @@ Catalog searches can now jump directly to an added organization. See the
 
 ## Backend progress (unreleased)
 
+- **Completed**. Unchanged progress checks return an empty response. Changed
+  comparisons still return a full snapshot.
 - **Completed**. Finished comparisons use compressed rows and a larger
   retention budget. Discarded results no longer use capacity needed by other
   comparisons.

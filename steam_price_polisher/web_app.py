@@ -271,6 +271,7 @@ class Job:
         self.lock = threading.RLock()
         self.updated = time.monotonic()
         self.created = self.updated
+        self._revision = 0
         self.retained_bytes = 0
         self.data = {"state": "queued", "message": "Queued — waiting for the current comparison.",
                      "profile": identifier, "home": config.home.region, "regions": [r.region for r in config.alternatives], "order": order,
@@ -280,6 +281,11 @@ class Job:
             self.data.update(profile="", source="creators", creator_request=self.creator_request, catalogs={})
         elif library:
             self.data.update(source="library", order="steam" if order == "priority" else order)
+
+    def _mark_changed(self):
+        """Publish a mutation while holding the job lock. Reads never extend expiry."""
+        self._revision += 1
+        self.updated = time.monotonic()
 
     def update(self, **values):
         with self.lock:
@@ -295,7 +301,7 @@ class Job:
                 self.data = {**result, "items": rows}
             else:
                 self.data.update(values)
-            self.updated = time.monotonic()
+            self._mark_changed()
 
     def append(self, item):
         with self.lock:
@@ -306,7 +312,7 @@ class Job:
             self.data["items"].append(item)
             noun = "products" if self.creator_request else "games"
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
-            self.updated = time.monotonic()
+            self._mark_changed()
 
     def _snapshot(self):
         with self.lock:
@@ -325,11 +331,21 @@ class Job:
         return result
 
     def response(self):
-        result = self._snapshot()
+        return self.poll()[1]
+
+    def poll(self, if_none_match=""):
+        """Capture a validator and its snapshot atomically, before encoding rows."""
+        with self.lock:
+            tag = f'"{self.id}-{self._revision}"'
+            if if_none_match.strip() == "*" or any(
+                value.strip().removeprefix("W/") == tag for value in if_none_match.split(",")
+            ):
+                return tag, None
+            result = self._snapshot()
         if isinstance(result["items"], RetainedRows):
             rows = result.pop("items")
-            return rows.response(result)
-        return result
+            return tag, rows.response(result)
+        return tag, result
 
     def remove_titles(self, app_ids):
         """Forget comparison records, retaining only IDs to reject late worker results.
@@ -722,7 +738,7 @@ class JobManager:
             job.remove_titles(orphaned)
             wishlist = tuple(item for item in wishlist if item.app_id not in job.excluded_app_ids)
             job.loaded_items = wishlist
-            job.data["total"] = len(wishlist)
+            job.update(total=len(wishlist))
             job.creator_membership = {key: [catalog for catalog in value if catalog not in job.excluded_catalog_ids]
                                       for key, value in creator_membership.items() if key not in job.excluded_app_ids}
             for page in job.data.get("catalogs", {}).values():
@@ -765,7 +781,7 @@ class JobManager:
         }
         if job.order in STEAM_WISHLIST_ORDERS and (job.request_app_ids is not None or job.identifier == "example"):
             order_messages[job.order] = "Comparing games in saved selection order…"
-        job.update(state="running", rates=rate_rows, warnings=warnings,
+        job.update(state="running", rates=rate_rows, warnings=list(warnings),
                    message=("Comparing owned games by name…" if job.order == "name" else "Comparing owned games in Steam order…") if job.library else "Comparing catalog products…" if creator_request else order_messages[job.order])
         runner = AnalysisRunner(CachedBatchPriceService(SteamBatchProvider(steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled), cache), home=job.config.home, alternatives=job.config.alternatives)
         partial = False
@@ -983,7 +999,13 @@ class WebApplication:
                                                  "previous_job_id": job.id})
             if match[2] == "/cancel":
                 self.manager.cancel_job(job)
-            return respond("200 OK", job.response())
+                return respond("200 OK", job.response())
+            tag, snapshot = job.poll(environ.get("HTTP_IF_NONE_MATCH", ""))
+            headers.append(("ETag", tag))
+            if snapshot is None:
+                start_response("304 Not Modified", headers)
+                return []
+            return respond("200 OK", snapshot)
         return respond("404 Not Found", {"error": "Not found."})
 
 

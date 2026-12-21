@@ -262,15 +262,16 @@
     batch = null; paused = true; save(); setBusy(false); status("ADDITION PAUSED");
     message(text); refreshControls();
   }
-  async function pollBatch() {
+  async function pollBatch(tag) {
     const current = batch;
     if (!current?.job) return;
     try {
-      const data = await request(`/api/jobs/${current.job.id}`, {headers: {Authorization: `Bearer ${current.job.token}`}});
+      const {data, scheduleNextPoll} = await pollJob(current.job, tag, pollBatch);
       if (batch !== current) return;
+      if (data === null) { pollTimer = scheduleNextPoll(); return; }
       $("progress-label").textContent = `Adding games: ${data.message}`;
       $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
-      if (!["complete", "partial", "cancelled", "failed"].includes(data.state)) { pollTimer = setTimeout(pollBatch, 1200); return; }
+      if (!["complete", "partial", "cancelled", "failed"].includes(data.state)) { pollTimer = scheduleNextPoll(); return; }
       if (!["complete", "partial"].includes(data.state)) { fail(data.error || "Addition cancelled. Existing results remain available; retry queued games when ready."); return; }
       for (const id of current.ids) queued.delete(id);
       job = current.job; wishlistExpired = false; retryCurrency = null;
