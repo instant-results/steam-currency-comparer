@@ -130,6 +130,35 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(observer.get_observation("metadata", "10", "pl")[0], {"name": "Saved"})
             self.assertEqual(observer.get_observation("metadata", "30", "pl")[0], {"name": "Next"})
 
+    def test_scoped_table_update_rolls_back_all_rates_and_can_retry(self):
+        original = {"USD": ExchangeRate("USD", 4, "2026-10-25"),
+                    "EUR": ExchangeRate("EUR", 5, "2026-10-25")}
+        updated = {code: replace(rate, rate_to_pln=rate.rate_to_pln + 1,
+                                 effective_date="2026-10-26")
+                   for code, rate in original.items()}
+        with self.cache.connection_scope():
+            self.cache.put_exchange_rate_table("A", original)
+            before = {code: self.cache.get_exchange_rate(code) for code in original}
+            timestamp = self.clock.value
+            self.clock.value += 60
+            # Reject the second write only after the first one has succeeded.
+            with self.cache._connection() as connection:
+                connection.execute("""CREATE TEMP TRIGGER reject_second BEFORE UPDATE ON exchange_rates
+                    WHEN NEW.currency = 'EUR' AND (SELECT rate_to_pln FROM exchange_rates
+                        WHERE currency = 'USD') = 5
+                    BEGIN SELECT RAISE(ABORT, 'second rate rejected'); END""")
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "second rate rejected"):
+                self.cache.put_exchange_rate_table("A", updated)
+
+            self.assertFalse(connection.in_transaction)
+            self.assertEqual(self.cache.get_exchange_rate_table_fetched_at("A"), timestamp)
+            self.assertEqual({code: self.cache.get_exchange_rate(code) for code in original}, before)
+            connection.execute("DROP TRIGGER reject_second")
+            self.cache.put_exchange_rate_table("A", updated)
+            self.assertEqual(self.cache.get_exchange_rate_table_fetched_at("A"), self.clock.value)
+            for code, rate in updated.items():
+                self.assertEqual(self.cache.get_exchange_rate(code).rate, rate.rate_to_pln)
+
     def test_connection_scopes_are_isolated_between_threads(self):
         def other_thread():
             with self.cache.connection_scope():
