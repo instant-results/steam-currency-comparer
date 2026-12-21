@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {setup} = require("./helpers/setup.cjs");
+const {setup, removalWishlist, settle, fireCatalogTimer} = require("./helpers/setup.cjs");
 const {game, wishlistSnapshot} = require("./helpers/fixtures.cjs");
 
 function pollingSetup() {
@@ -73,7 +73,7 @@ test("currency update polls skip unchanged progress and use the replacement job 
   const ctx = pollingSetup();
   ctx.run(`pendingCurrency = {request:{home:"pl", regions:["us"]}, job:{id:"u".repeat(32), token:"v".repeat(43)}}`);
   ctx.replies.push({status:200, tag:'"update"', data:wishlistSnapshot("running")},
-    {status:304}, {status:200, data:wishlistSnapshot("cancelled")});
+    {status:304}, new Error("offline"), {status:200, data:wishlistSnapshot("cancelled")});
   await ctx.run("pollWishlistCurrencies()");
   await ctx.next();
   assert.equal(ctx.reads(), 1);
@@ -81,19 +81,57 @@ test("currency update polls skip unchanged progress and use the replacement job 
   assert.equal(ctx.calls[1].headers.Authorization, "Bearer " + "v".repeat(43));
   assert.equal(ctx.calls[1].headers["If-None-Match"], '"update"');
   await ctx.next();
+  await ctx.next(4000);
+  assert.ok(ctx.calls.every(call => call.headers["X-Job-Progress"] === "1"));
+  assert.equal(ctx.calls[3].headers["If-None-Match"], undefined);
   assert.equal(ctx.run("pendingCurrency"), null);
   assert.equal(ctx.timers.length, 0);
 });
 
+for (const flow of ["currency update", "game addition"]) {
+  for (const state of ["complete", "partial", "failed", "cancelled"]) {
+    test(flow + " keeps displayed rows during progress and handles " + state, async () => {
+      const ctx = removalWishlist(2);
+      const addition = flow === "game addition";
+      const result = [game("1", "Updated"), game("2", "Second")];
+      if (addition) result.push(game("3", "Added"));
+      ctx.snapshots.push({state:"running", total:result.length, checked:1, message:"Checking prices"},
+        wishlistSnapshot(state, {items:result, total:result.length, home:addition ? "pl" : "gb"}));
+      const row = ctx.get("rows").firstElementChild;
+      assert.ok(row);
+      if (addition) {
+        ctx.run(require("node:fs").readFileSync("web/games.js", "utf8"));
+        ctx.run('window.gameAdditions.add("3", "Added")');
+      } else {
+        await ctx.run('updateWishlistCurrencies({home:"gb", regions:["us"]})');
+      }
+      await settle();
+      assert.equal(ctx.get("progress").value, 1);
+      assert.equal(ctx.get("progress").max, result.length);
+      assert.equal(ctx.get("rows").firstElementChild, row);
+      assert.equal(ctx.run("items[0].name"), "Title 1");
+      assert.equal(ctx.run("resultHome"), "pl");
+      await fireCatalogTimer(ctx, 1200);
+      await settle();
+      const success = ["complete", "partial"].includes(state);
+      assert.equal(ctx.run("running"), false);
+      assert.equal(ctx.run("items.length"), success ? result.length : 2);
+      assert.equal(ctx.run("items[0].name"), success ? "Updated" : "Title 1");
+      assert.equal(ctx.run("resultHome"), success && !addition ? "gb" : "pl");
+    });
+  }
+}
+
 for (const flow of ["developer", "publisher", "library", "addition"]) {
   test(flow + " preserves the active comparison on 304 and continues polling", async () => {
-    const {creatorSetup, settle, fireCatalogTimer} = require("./helpers/setup.cjs");
+    const {creatorSetup} = require("./helpers/setup.cjs");
     const ctx = creatorSetup({}, flow === "publisher" ? "publisher" : "developer", flow === "library");
     ctx.run(`
-      const originalFetch = fetch, validators = [];
+      const originalFetch = fetch, validators = [], progressHeaders = [];
       fetch = async (path, options) => {
         if (!path.startsWith("/api/jobs/")) return originalFetch(path, options);
         validators.push(options.headers["If-None-Match"]);
+        progressHeaders.push(options.headers["X-Job-Progress"]);
         if (validators.length === 2) return {status:304};
         const response = await originalFetch(path, options);
         response.headers = {get: () => '"active"'};
@@ -117,6 +155,7 @@ for (const flow of ["developer", "publisher", "library", "addition"]) {
     await fireCatalogTimer(ctx, 1200);
     await settle();
     assert.equal(ctx.run("comparisonCoordinator.busy"), false);
+    assert.deepEqual(Array.from(ctx.run("progressHeaders")), Array(3).fill(flow === "addition" ? "1" : undefined));
     assert.deepEqual(Array.from(ctx.run("validators")), [undefined, '"active"', '"active"']);
   });
 }

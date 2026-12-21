@@ -219,6 +219,71 @@ class WebAppTests(unittest.TestCase):
             with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
                 self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
 
+    def test_progress_polls_skip_snapshots_and_isolate_validators(self):
+        job = self.manager.submit("selection", ComparisonConfig(), "owner", app_ids=["10", "20"],
+                                  added_app_ids=["20"])
+        path = "/api/jobs/" + job.id
+        headers = {"HTTP_X_JOB_PROGRESS": "1"}
+        queued = self.request(path, token=job.token, **headers)
+        self.assertEqual(queued["json"], {"state": "queued", "message": job.data["message"],
+                                          "total": 0, "checked": 0})
+        job.update(state="running", total=2)
+        job.append({"app_id": "10"})
+        full = self.request(path, token=job.token)
+        cursor = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start")
+        self.assertEqual(self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start",
+                                      **headers)["json"], cursor["json"])
+        updated = job.updated
+        with patch.object(job, "_snapshot", side_effect=AssertionError("copied rows for progress")):
+            progress = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=full["headers"]["ETag"], **headers)
+            self.assertEqual(progress["json"], {"state": "running", "message": job.data["message"],
+                                                "total": 2, "checked": 1})
+            tag = progress["headers"]["ETag"]
+            self.assertNotEqual(tag, cursor["headers"]["ETag"])
+            self.assertNotEqual(tag, full["headers"]["ETag"])
+            self.assertEqual(set(progress["headers"]["Vary"].split(", ")), {"X-Wishlist-Cursor", "X-Job-Progress"})
+            headers["HTTP_IF_NONE_MATCH"] = tag
+            unchanged = self.request(path, token=job.token, **headers)
+            self.assertEqual(unchanged["status"], 304)
+            self.assertEqual(unchanged["body"], b"")
+            self.assertEqual(unchanged["headers"]["Vary"], progress["headers"]["Vary"])
+            self.assertEqual(self.request(path, token="wrong", **headers)["status"], 404)
+            self.assertEqual(job.updated, updated)
+        self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["json"], full["json"])
+        job.update(state="cancelling", message="Cancelling")
+        self.assertEqual(self.request(path, token=job.token, **headers)["json"],
+                         {"state": "cancelling", "message": "Cancelling", "total": 2, "checked": 1})
+
+    def test_progress_currency_job_returns_full_snapshot_on_every_terminal_state(self):
+        source = self.manager.submit(PROFILE, ComparisonConfig(), "source")
+        source.loaded_items = (WishlistItem("10"), WishlistItem("20"))
+        source.update(state="complete")
+        for state in ("complete", "partial", "failed", "cancelled"):
+            with self.subTest(state=state):
+                job = self.manager.change_currencies(source, ComparisonConfig(), "switch")
+                path = "/api/jobs/" + job.id
+                job.update(state="running")
+                job.append({"app_id": "10"})
+                progress = self.request(path, token=job.token, HTTP_X_JOB_PROGRESS="1")
+                self.assertEqual(progress["json"]["checked"], 1)
+                self.assertNotIn("items", progress["json"])
+                if state == "complete":
+                    job.append({"app_id": "20"})
+                job.update(state=state, warnings=["Final warning"], error="Failure" if state == "failed" else None)
+                final = self.request(path, token=job.token, HTTP_X_JOB_PROGRESS="1",
+                                     HTTP_IF_NONE_MATCH=progress["headers"]["ETag"])
+                self.assertEqual(final["status"], 200)
+                self.assertEqual(final["body"], self.request(path, token=job.token)["body"])
+                job.updated -= 3601
+                self.assertEqual(self.request(path, token=job.token, HTTP_X_JOB_PROGRESS="1",
+                                              HTTP_IF_NONE_MATCH=final["headers"]["ETag"])["status"], 404)
+
+    def test_progress_header_leaves_catalogs_and_libraries_unchanged(self):
+        for job in (self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
+                    self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
+            job.append({"app_id": "10"})
+            self.assertEqual(job.poll(progress_only=True), job.poll())
+
     def test_wishlist_cursor_delivers_suffix_through_completion(self):
         job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
         path = "/api/jobs/" + job.id
