@@ -27,6 +27,7 @@ from .models import ComparisonMethodology
 from .request_policy import RequestGate
 
 TERMINAL = {"complete", "partial", "cancelled", "failed"}
+RESULT_TTL_SECONDS = 3600
 
 
 class BusyError(RuntimeError):
@@ -81,6 +82,8 @@ class RetainedRows(Sequence):
 
 
 class Job:
+    """Own state transitions under one lock shared by the worker and request threads."""
+
     def __init__(self, identifier, config, owner, order, creator_request=None, library=False, offer_basis="game"):
         self.id = secrets.token_urlsafe(24)
         self.token = secrets.token_urlsafe(32)
@@ -114,6 +117,47 @@ class Job:
         elif library:
             self.data.update(source="library", order="steam" if order == "priority" else order)
 
+    @property
+    def is_terminal(self) -> bool:
+        return self.data["state"] in TERMINAL
+
+    def is_expired(self, now: float) -> bool:
+        with self.lock:
+            return self.is_terminal and now - self.updated >= RESULT_TTL_SECONDS
+
+    def claim(self) -> bool:
+        """Only one worker may start a queued job, even if cancellation raced dequeue."""
+        with self.lock:
+            if self.data["state"] != "queued":
+                return False
+            if self.previous_job_id:
+                message = "Updating comparison currencies…"
+            elif self.library:
+                message = "Loading owned library…"
+            elif self.creator_request:
+                message = "Loading catalog products…"
+            else:
+                message = "Loading public wishlist…"
+            self.update(state="loading", message=message)
+            return True
+
+    def request_cancel(self) -> str | None:
+        """Return the previous state for queue bookkeeping, or None for a repeated request."""
+        with self.lock:
+            previous = self.data["state"]
+            if self.is_terminal or previous == "cancelling":
+                return None
+            self.cancel.set()
+            if previous == "queued":
+                self.identifier = ""
+                self.mark_cancelled()
+            else:
+                self.update(state="cancelling", message="Cancelling — waiting for the current request to finish.")
+            return previous
+
+    def mark_cancelled(self) -> None:
+        self.update(state="cancelled", message="Comparison cancelled.")
+
     def _mark_changed(self):
         """Publish a mutation while holding the job lock. Reads never extend expiry."""
         self._revision += 1
@@ -121,6 +165,15 @@ class Job:
 
     def update(self, **values):
         with self.lock:
+            # Cleanup may still edit retained results, but a worker cannot reopen them.
+            if self.is_terminal and "state" in values:
+                return
+            if self.data["state"] == "cancelling":
+                # Preserve genuine failures. Late progress or success must not supersede cancellation.
+                if "state" in values and values["state"] not in {"cancelled", "failed"}:
+                    raise Cancelled()
+                if "state" not in values:
+                    values.pop("message", None)
             if "catalogs" in values:
                 values["catalogs"] = {key: page for key, page in values["catalogs"].items()
                                       if key not in self.excluded_catalog_ids}
@@ -141,7 +194,7 @@ class Job:
 
     def append(self, item):
         with self.lock:
-            if self.data["state"] in TERMINAL or item["app_id"] in self.excluded_app_ids:
+            if self.is_terminal or self.cancel.is_set() or item["app_id"] in self.excluded_app_ids:
                 return
             if self.creator_request and "creator_ids" in item:
                 item = {**item, "creator_ids": [key for key in item["creator_ids"] if key not in self.excluded_catalog_ids]}
@@ -175,7 +228,7 @@ class Job:
             tag = f'"{self.id}-{self._revision}"'
             wishlist = not (self.creator_request or self.library)
             incremental = cursor and wishlist and not self.previous_job_id
-            progress = progress_only and wishlist and not cursor and self.data["state"] not in TERMINAL
+            progress = progress_only and wishlist and not cursor and not self.is_terminal
             checked = len(self.data["items"])
             offset = 0
             if progress:
@@ -300,6 +353,8 @@ class JobQueue(queue.Queue):
 
 
 class JobManager:
+    """Own job admission, queue accounting and retention. Acquire manager lock before job lock."""
+
     def __init__(self, data_directory, *, api_key="", max_jobs=20, max_games=1000,
                  runner=None, start_worker=True, batch_policy=BatchPolicy(),
                  max_completed_jobs=100, completed_bytes=64 * 1024 * 1024):
@@ -330,25 +385,21 @@ class JobManager:
         if offer_basis not in ("game", "best"):
             raise ValueError("Invalid primary offer")
         with self.lock:
-            now = time.monotonic()
+            self._prune_completed(time.monotonic())
             if source_job is not None:
-                if (self.jobs.get(source_job.id) is not source_job or
-                        now - source_job.updated >= 3600):
+                if self.jobs.get(source_job.id) is not source_job:
                     raise InputError("This comparison is unavailable or has expired.")
                 if source_job.data["state"] not in {"complete", "partial"} or source_job.loaded_items is None:
                     raise BusyError("Wait for the comparison to finish before changing currencies.")
-                if any(job.comparison_id == source_job.comparison_id and job.data["state"] not in TERMINAL
+                if any(job.comparison_id == source_job.comparison_id and not job.is_terminal
                        for job in self.jobs.values()):
                     raise BusyError("A currency change is already running for this comparison.")
                 identifier = source_job.data["profile"]
                 order, creator_request, library = source_job.order, source_job.creator_request, source_job.library
                 offer_basis = source_job.offer_basis
-            self.jobs = {key: job for key, job in self.jobs.items()
-                         if job.data["state"] not in TERMINAL or now - job.updated < 3600}
-            if any(job.owner == owner and job.data["state"] not in TERMINAL for job in self.jobs.values()):
+            if any(job.owner == owner and not job.is_terminal for job in self.jobs.values()):
                 raise BusyError("A comparison is already running from this connection. Wait for it or cancel it first.")
-            self._prune_completed(now)
-            if sum(job.data["state"] not in TERMINAL for job in self.jobs.values()) >= self.max_jobs or self.queue.full():
+            if sum(not job.is_terminal for job in self.jobs.values()) >= self.max_jobs or self.queue.full():
                 raise BusyError("The comparison service is busy. Please try again later.")
             job = Job(identifier, config, owner, order, creator_request, library, offer_basis)
             job.request_app_ids = tuple(app_ids) if app_ids is not None else None
@@ -386,11 +437,11 @@ class JobManager:
     def _prune_completed(self, now):
         """Retention never consumes active-work capacity. Caller holds manager lock."""
         total = count = 0
-        completed = sorted((job for job in self.jobs.values() if job.data["state"] in TERMINAL),
+        completed = sorted((job for job in self.jobs.values() if job.is_terminal),
                            key=lambda job: job.updated, reverse=True)
         for job in completed:
             size = job.retained_bytes
-            if now - job.updated >= 3600 or count >= self.max_completed_jobs or total + size > self.completed_bytes:
+            if job.is_expired(now) or count >= self.max_completed_jobs or total + size > self.completed_bytes:
                 self.jobs.pop(job.id, None)
                 continue
             count += 1
@@ -405,25 +456,18 @@ class JobManager:
             job = self.jobs.get(job_id)
             if job is None or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token) or not hmac.compare_digest(job.token, token):
                 return None
-            if job.data["state"] in TERMINAL and time.monotonic() - job.updated >= 3600:
+            if job.is_expired(time.monotonic()):
                 del self.jobs[job_id]
                 return None
             return job
 
     def cancel_job(self, job):
         with self.lock:
-            with job.lock:
-                state = job.data["state"]
-                if state in TERMINAL or state == "cancelling":
-                    return
-                job.cancel.set()
-                if state == "queued":
-                    self.queue.discard(job)
-                    job.identifier = ""
-                    job.update(state="cancelled", message="Comparison cancelled.")
-                else:
-                    job.update(state="cancelling", message="Cancelling — waiting for the current request to finish.")
+            state = job.request_cancel()
+            if state is None:
+                return
             if state == "queued":
+                self.queue.discard(job)
                 self._prune_completed(time.monotonic())
         emit("job_cancel_requested", job_id=job.id)
         if state == "queued":
@@ -436,9 +480,7 @@ class JobManager:
                 job = self.queue.get(timeout=60)
             except queue.Empty:
                 with self.lock:
-                    now = time.monotonic()
-                    self.jobs = {key: value for key, value in self.jobs.items()
-                                 if value.data["state"] not in TERMINAL or now - value.updated < 3600}
+                    self._prune_completed(time.monotonic())
                 continue
             try:
                 self.execute(job)
@@ -447,12 +489,8 @@ class JobManager:
                 del job
 
     def execute(self, job):
-        # Claim under the cancellation lock, including the gap after Queue.get().
-        with job.lock:
-            if job.data["state"] != "queued":
-                return
-            job.update(state="loading", message="Updating comparison currencies…" if job.previous_job_id else
-                       "Loading owned library…" if job.library else "Loading catalog products…" if job.creator_request else "Loading public wishlist…")
+        if not job.claim():
+            return
         with job_context(job.id):
             started = time.monotonic()
             diagnostic = {}
@@ -462,7 +500,7 @@ class JobManager:
                 self.runner(job)
                 job.check_cancelled()
             except Cancelled:
-                job.update(state="cancelled", message="Comparison cancelled.")
+                job.mark_cancelled()
             except Exception as exc:
                 diagnostic = error_metadata(exc)
                 if is_network_access_denied(exc):

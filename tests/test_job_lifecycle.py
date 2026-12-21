@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from steam_price_polisher.configuration import ComparisonConfig
+from steam_price_polisher.job_runner import InputError
 from steam_price_polisher.jobs import BusyError, JobManager
 
 
@@ -98,3 +99,57 @@ class JobLifecycleTests(unittest.TestCase):
             self.assertEqual(job.snapshot()["state"], "partial")
             clock.return_value = 3800
             self.assertIsNone(self.manager.get(job.id, job.token))
+
+    def test_expiry_applies_to_currency_sources_only_after_they_finish(self):
+        with patch("steam_price_polisher.jobs.time.monotonic", return_value=100) as clock:
+            source = self.submit("owner")
+            clock.return_value = 3700
+            with self.assertRaises(BusyError):
+                self.manager.change_currencies(source, ComparisonConfig(), "other")
+            self.assertIs(self.manager.get(source.id, source.token), source)
+            source.loaded_items = ()
+            self.runner.side_effect = lambda job: job.update(state="complete")
+            self.run_next()
+            clock.return_value = 7300
+            with self.assertRaises(InputError):
+                self.manager.change_currencies(source, ComparisonConfig(), "other")
+            self.assertNotIn(source.id, self.manager.jobs)
+
+    def test_late_runner_updates_cannot_replace_cancellation(self):
+        for state in ("running", "complete", "partial"):
+            with self.subTest(state=state):
+                observed = []
+
+                def compare(job):
+                    self.manager.cancel_job(job)
+                    try:
+                        job.append({"app_id": "10"})
+                        job.update(state=state)
+                    finally:
+                        observed.append(job.snapshot()["state"])
+
+                self.runner.side_effect = compare
+                job = self.submit("owner")
+                self.run_next()
+                self.assertEqual(observed, ["cancelling"])
+                self.assertEqual(job.snapshot()["state"], "cancelled")
+                self.assertEqual(job.snapshot()["items"], [])
+
+    def test_finished_job_cannot_be_reopened_by_a_late_state_update(self):
+        self.runner.side_effect = lambda job: job.update(state="complete")
+        job = self.submit("owner")
+        self.run_next()
+        finished = job.snapshot()
+        job.update(state="running", message="Late progress")
+        self.assertEqual(job.snapshot(), finished)
+
+    def test_runner_failure_during_cancellation_remains_a_failure(self):
+        def fail(job):
+            self.manager.cancel_job(job)
+            raise RuntimeError("private detail")
+
+        self.runner.side_effect = fail
+        job = self.submit("owner")
+        self.run_next()
+        self.assertEqual(job.snapshot()["state"], "failed")
+        self.assertNotIn("private detail", str(job.snapshot()))
