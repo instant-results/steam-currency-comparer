@@ -85,7 +85,10 @@ owned-library interface.
 Verify mouse, keyboard and touch access, table alignment, long titles, duplicate
 catalog memberships, independent deadlines, rapid fifth removals, late results,
 empty comparisons, reload, CSV and currency-update behavior. Keep the Undo buffer
-out of session storage and release row references at finalization.
+out of session storage and release its row references at finalization.
+Wishlist exclusions belong to the tab. While polling, keep the server sequence
+independent of the filtered table. Apply finalized exclusions to new currency
+jobs. Catalogs continue to use server cleanup.
 
 ## Currency picker flags
 

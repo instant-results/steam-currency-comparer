@@ -5,6 +5,9 @@
 (() => {
   const storageKey = "polisher-game-additions";
   const queued = new Map();
+  // Only an explicit re-add can lift a finalized exclusion. A later removal
+  // of a different queued or visible game must survive batch completion.
+  const readding = new Set();
   let batch = null, paused = false, searching = false, searchVersion = 0, pollTimer = null;
   let searchTimer = null, searchDue = false, activeSearch = "";
   function cancelAutoSearch() { clearTimeout(searchTimer); searchTimer = null; searchDue = false; }
@@ -98,7 +101,7 @@
     if (event.target.matches(".card-filter")) compactMatches();
   });
   function save() {
-    try { sessionStorage.setItem(storageKey, JSON.stringify({queued: [...queued], batch, paused})); } catch (_) {}
+    try { sessionStorage.setItem(storageKey, JSON.stringify({queued: [...queued], readding: [...readding], batch, paused})); } catch (_) {}
   }
   function matchState(id) {
     if (batch?.ids.includes(id)) return "adding";
@@ -211,7 +214,7 @@
       row.append(node("span", `${name} · App ID ${id} · ${batch?.ids.includes(id) ? "Checking" : paused ? "Waiting for retry" : "Queued"}`));
       cancel.disabled = Boolean(batch?.ids.includes(id));
       cancel.addEventListener("click", () => {
-        queued.delete(id);
+        queued.delete(id); readding.delete(id);
         if (!queued.size) paused = false;
         save(); refreshControls();
       });
@@ -231,7 +234,8 @@
     }
     const ids = new Set([...items.map(item => item.app_id), ...queued.keys(), id]);
     if (ids.size > 1000) { message("This comparison supports up to 1,000 games. Remove a game before adding another."); return; }
-    wishlistRemovals.readd(id);
+    removalNotices.undo("wishlist", id);
+    if (wishlistRemovals.has(id)) readding.add(id);
     queued.set(id, name); save(); refreshControls();
     message(comparisonCoordinator.busy ? "Game queued. It will start when the current comparison finishes." : "Starting comparison…");
     schedule();
@@ -254,7 +258,7 @@
     save(); refreshControls();
     try {
       batch.job = await request("/api/jobs", {method: "POST", body: JSON.stringify(body)});
-      wishlistRemovals.register(batch.job); save(); $("cancel").disabled = false;
+      save(); $("cancel").disabled = false;
       pollBatch();
     } catch (error) { fail(`${error.message} Queued games are saved; retry when ready.`); }
   }
@@ -273,7 +277,11 @@
       $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
       if (!["complete", "partial", "cancelled", "failed"].includes(data.state)) { pollTimer = scheduleNextPoll(); return; }
       if (!["complete", "partial"].includes(data.state)) { fail(data.error || "Addition cancelled. Existing results remain available; retry queued games when ready."); return; }
-      for (const id of current.ids) queued.delete(id);
+      const delivered = readding.size ? new Set(data.items.map(item => item.app_id)) : null;
+      for (const id of current.ids) {
+        queued.delete(id);
+        if (readding.delete(id) && delivered.has(id)) wishlistRemovals.acceptAddition(id);
+      }
       job = current.job; wishlistExpired = false; retryCurrency = null;
       displayedWishlist = {request: current.request, data};
       preserveComparisonScroll(() => { applyWishlistSnapshot(data, current.request); showProfile(current.request.identifier); });
@@ -292,7 +300,7 @@
     if (choice.kind === "profile") {
       if (comparisonCoordinator.busy) { message("Wait for the current comparison before loading another wishlist."); return; }
       if (!validCurrencies(currencySelection())) { message("Choose comparison currencies first."); return; }
-      queued.clear(); paused = false; save(); refreshControls();
+      queued.clear(); readding.clear(); paused = false; save(); refreshControls();
       message(""); resetMatches();
       start({identifier: text, ...currencySelection(), order: $("wishlist-order").value}); return;
     }
@@ -349,9 +357,12 @@
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
     for (const [id, name] of Array.isArray(saved?.queued) ? saved.queued.slice(0, 1000) : []) if (validId(id) && typeof name === "string") queued.set(id, name.slice(0, 300));
+    for (const id of Array.isArray(saved?.readding) ? saved.readding.slice(0, 1000) : []) {
+      if (queued.has(id) && wishlistRemovals.has(id)) readding.add(id);
+    }
     paused = saved?.paused === true;
     if (saved?.batch && credentials(saved.batch.job) && validCurrencies(saved.batch.request) && Array.isArray(saved.batch.ids) && saved.batch.ids.every(validId)) {
-      batch = saved.batch; setBusy(true); wishlistRemovals.register(batch.job); pollBatch();
+      batch = saved.batch; setBusy(true); pollBatch();
     } else if (saved?.batch) paused = true;
   } catch (_) { paused = true; }
   if (queued.size) { automaticExampleDismissed = true; comparisonCoordinator.cancel("wishlist-example"); }

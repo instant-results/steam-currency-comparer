@@ -76,7 +76,9 @@ const removalNotices = (() => {
 window.addEventListener?.("pagehide", () => removalNotices.commitAll());
 
 function createTitleRemovals(owner, changed, restoreRow, reportError) {
-  const removed = new Set(), committed = new Set(), sources = new Map();
+  const removed = new Set(), committed = new Set();
+  // Only catalog removals need to clean up private rows across source jobs.
+  const sources = owner === "wishlist" ? null : new Map();
   let syncing = false, retryTimer = null;
   const validId = id => typeof id === "string" && /^[0-9]{1,12}$/.test(id);
   async function sync() {
@@ -114,30 +116,36 @@ function createTitleRemovals(owner, changed, restoreRow, reportError) {
     },
     pending: id => removalNotices.find(owner, id)?.data,
     pendingIds: () => [...removed].filter(id => removalNotices.find(owner, id)),
-    readd(id) {
-      removalNotices.undo(owner, id);
-      removed.delete(id); committed.delete(id);
-      for (const source of sources.values()) source.sent.delete(id);
-      changed();
+    acceptAddition(id) {
+      if (committed.delete(id)) removed.delete(id);
     },
     remove(id, name, data) {
       if (removed.has(id)) return;
       if (removed.size >= 10000) { reportError("This comparison has reached its 10,000-title removal limit. Start a fresh comparison to reset it."); return; }
       removed.add(id);
       removalNotices.add(owner, id, name, data, record => { removed.delete(id); restoreRow(record); changed(); },
-        () => { committed.add(id); queueMicrotask(sync); changed(); });
+        () => {
+          committed.add(id);
+          // The wishlist already hid and saved the exclusion on the initial click.
+          if (sources) { queueMicrotask(sync); changed(); }
+        });
       changed();
     },
     register(source) {
-      if (!source?.id || !source.token || sources.has(source.id)) return;
+      if (!sources || !source?.id || !source.token || sources.has(source.id)) return;
       // Cover the default 100 completed and 20 active server job slots.
       if (sources.size >= 120) sources.delete(sources.keys().next().value);
       sources.set(source.id, {token: source.token, sent: new Set()}); if (committed.size) sync();
     },
     exclusions: () => [...committed],
-    serialize: () => ({removed: [...removed], sources: [...sources].map(([id, source]) => ({id, token: source.token}))}),
+    serialize() {
+      const value = {removed: [...removed]};
+      if (sources) value.sources = [...sources].map(([id, source]) => ({id, token: source.token}));
+      return value;
+    },
     restore(value) {
       for (const id of Array.isArray(value?.removed) ? value.removed.slice(0, 10000) : []) if (validId(id)) { removed.add(id); committed.add(id); }
+      if (!sources) return; // Discard cleanup credentials saved by older wishlist sessions.
       for (const source of Array.isArray(value?.sources) ? value.sources.slice(-120) : []) {
         if (/^[A-Za-z0-9_-]{32}$/.test(source.id) && /^[A-Za-z0-9_-]{43}$/.test(source.token)) this.register(source);
       }
@@ -158,9 +166,7 @@ function newWishlistRemovals() {
 let wishlistRemovals = newWishlistRemovals();
 function filterWishlistSnapshot(data) {
   for (const item of data.items) if (!wishlistArrivalOrder.has(item.app_id)) wishlistArrivalOrder.set(item.app_id, wishlistArrivalOrder.size);
-  const count = data.items.length;
   data.items = wishlistRemovals.filter(data.items);
-  data.total = Math.max(data.items.length, (data.total || 0) - count + data.items.length);
   return data;
 }
 function removeWishlistTitle(appId) {
@@ -699,7 +705,24 @@ function percentageLabel(value) {
   const rounded = Math.sign(value) * Math.round(Math.abs(value) * 10) / 10;
   return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}%`;
 }
-function saveJob(value) { try { if(value) sessionStorage.setItem("polisher-job", JSON.stringify(value)); else sessionStorage.removeItem("polisher-job"); } catch (_) {} }
+function saveJob(value) {
+  const key = "polisher-job";
+  try {
+    if (!value) { sessionStorage.removeItem(key); return; }
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch (_) {
+    // Large price matrices can exceed quota. Keep exclusions and job references
+    // so a reload can fetch the rows again without restoring hidden titles.
+    if (value?.displayed) {
+      try {
+        sessionStorage.setItem(key, JSON.stringify({...value, displayed: undefined}));
+        return;
+      } catch (_) {}
+    }
+    // Never leave an older selection in place after a failed write.
+    try { sessionStorage.removeItem(key); } catch (_) {}
+  }
+}
 function saveWishlist() {
   if (!displayedWishlist && !job) return;
   saveJob({...job, request: lastRequest, displayed: displayedWishlist, pending: pendingCurrency, retryCurrency, expired: wishlistExpired,
@@ -713,6 +736,11 @@ function applyWishlistSnapshot(data, body) {
   $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison";
   render();
 }
+function withWishlistExclusions(request) {
+  // A pending Undo still needs prices from the new comparison.
+  const excluded = wishlistRemovals.exclusions();
+  return excluded.length ? {...request, excluded_app_ids: excluded} : request;
+}
 async function updateWishlistCurrencies(selection = currencySelection()) {
   if (!displayedWishlist || !validCurrencies(selection) || !comparisonCoordinator.claim("wishlist")) return;
   retryCurrency = selection;
@@ -723,7 +751,7 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
   try {
     if (!wishlistExpired) {
       try {
-        pendingCurrency.job = await request(`/api/jobs/${job.id}/currencies`, {method: "POST", body: JSON.stringify(selection), headers: {Authorization: `Bearer ${job.token}`}});
+        pendingCurrency.job = await request(`/api/jobs/${job.id}/currencies`, {method: "POST", body: JSON.stringify(withWishlistExclusions(selection)), headers: {Authorization: `Bearer ${job.token}`}});
       } catch (error) {
         if (error.status !== 404) throw error;
         wishlistExpired = true;
@@ -733,10 +761,8 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
       const source = pendingCurrency.request.app_ids ? "Recreating the saved selection" : pendingCurrency.request.identifier === "example" ? "Recreating the example" : "Reloading the wishlist";
       $("progress-label").textContent = `${source} with ${currencyLabel(selection)}… Displayed results remain available.`;
       refreshCurrencyAction(); saveWishlist();
-      const excluded = wishlistRemovals.exclusions();
-      pendingCurrency.job = await request("/api/jobs", {method: "POST", body: JSON.stringify({...pendingCurrency.request, ...(excluded.length ? {excluded_app_ids: excluded} : {})})});
+      pendingCurrency.job = await request("/api/jobs", {method: "POST", body: JSON.stringify(withWishlistExclusions(pendingCurrency.request))});
     }
-    wishlistRemovals.register(pendingCurrency.job);
     saveWishlist(); $("cancel").disabled = false; pollWishlistCurrencies();
   } catch (error) {
     pendingCurrency = null;
@@ -744,6 +770,13 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
     notice(`${error.message} Displayed results are unchanged. Retry the currency update.`, true);
     saveWishlist();
   }
+}
+function resumeWishlistCurrencies() {
+  const {home, regions} = pendingCurrency.request;
+  retryCurrency = {home, regions};
+  preferredComparisons = [...regions];
+  document.querySelectorAll('[name="home"]').forEach(el => el.checked = el.value === home);
+  setBusy(true); status("RECONNECTING", true); saveWishlist(); pollWishlistCurrencies();
 }
 async function pollWishlistCurrencies(tag) {
   const pending = pendingCurrency;
@@ -1359,9 +1392,8 @@ async function start(body, preserveRemovals = false) {
   displayedWishlist = null; pendingCurrency = null; retryCurrency = null; wishlistExpired = false;
   clearTimeout(timer); sort = "arrival"; job = null; saveJob(null); demoMode = body.identifier === "example"; items = []; lastRequest = body; showBaseline(body.home || "pl"); showProfile(body.identifier); $("search").value = ""; notice(""); setBusy(true); $("cancel").disabled = true; $("cancel-label").textContent = "Connecting…"; status("CONNECTING", true); $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison"; $("progress-label").textContent = "Loading wishlist…"; $("progress").value = 0; showRates([]); render();
   try {
-    const excluded = wishlistRemovals.exclusions();
-    job = await request("/api/jobs", {method: "POST", body: JSON.stringify({...body, ...(excluded.length ? {excluded_app_ids: excluded} : {})})});
-    wishlistRemovals.register(job); saveWishlist(); $("cancel").disabled = false; $("cancel-label").textContent = "Cancel comparison"; poll();
+    job = await request("/api/jobs", {method: "POST", body: JSON.stringify(withWishlistExclusions(body))});
+    saveWishlist(); $("cancel").disabled = false; $("cancel-label").textContent = "Cancel comparison"; poll();
   } catch(error) { setBusy(false); status("COULD NOT START"); notice(error.message, true); }
 }
 // Keep the server prefix separate from the filtered list used by removal and Undo.
@@ -1394,11 +1426,13 @@ async function poll(previous) {
       timer = setTimeout(poll, 1200);
       return;
     }
+    // Progress reflects all checked games, including those hidden locally.
+    const checked = data.items.length;
     delete data.row_cursor;
     filterWishlistSnapshot(data);
     if (data.profile && !lastRequest) {
       restoreRequest({request: {identifier: data.profile, regions: data.regions, home: data.home || "pl", order: data.order || "priority", offer_basis: data.offer_basis}});
-      saveJob({...job, request: lastRequest});
+      saveWishlist();
     }
     demoMode = data.profile === "example" || lastRequest?.identifier === "example";
     showBaseline(data.home || "pl");
@@ -1406,18 +1440,37 @@ async function poll(previous) {
     showRates(data.rates);
     if (!metadataOnly) render();
     const complete = ["complete", "partial", "cancelled", "failed"].includes(data.state);
-    if (["complete", "partial"].includes(data.state) && lastRequest && items.length) {
+    if (["complete", "partial"].includes(data.state) && lastRequest && (items.length || wishlistRemovals.size)) {
       displayedWishlist = {request: {...lastRequest, home: data.home || lastRequest.home || "pl"}, data};
       saveWishlist();
     }
-    status(data.state.toUpperCase(), !complete); if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; } $("progress-label").textContent = data.message; $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
+    // A compact session refetches the displayed job before resuming its update.
+    if (complete && pendingCurrency) { resumeWishlistCurrencies(); return; }
+    status(data.state.toUpperCase(), !complete);
+    if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; }
+    $("progress-label").textContent = data.message;
+    $("progress").max = Math.max(data.total, 1);
+    $("progress").value = checked;
     if (data.error) notice(data.error, true);
     else if (data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games.");
     else if (data.warnings.length) notice(data.warnings.join(" "));
     else if (data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt.");
     else notice("");
-    if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = scheduleNextPoll();
-  } catch(error) { if(error.status === 404) { saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return; } status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000); }
+    if (!complete) { timer = scheduleNextPoll(); return; }
+    setBusy(false);
+    if (!items.length && wishlistRemovals.size) render();
+    else if (!items.length) {
+      $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time.";
+      $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again.";
+    }
+  } catch(error) {
+    if (job !== currentJob) return;
+    if (error.status === 404) {
+      if (pendingCurrency) { resumeWishlistCurrencies(); return; }
+      saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return;
+    }
+    status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000);
+  }
 }
 // Quote every field and neutralize spreadsheet formulas in untrusted text.
 function csvCell(value) {
@@ -1769,29 +1822,31 @@ try {
   const saved = JSON.parse(sessionStorage.getItem("polisher-job") || "null");
   if(saved && /^[A-Za-z0-9_-]{32}$/.test(saved.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.token)) {
     job = {id: saved.id, token: saved.token};
-    wishlistRemovals.restore(saved.removals); wishlistRemovals.register(job);
-    if (saved.displayed && validCurrencies(saved.displayed.request) && typeof saved.displayed.request.identifier === "string"
-        && Array.isArray(saved.displayed.data?.items) && Array.isArray(saved.displayed.data?.rates)) {
-      restoreRequest({request: saved.displayed.request});
-      displayedWishlist = saved.displayed; wishlistExpired = saved.expired === true;
-      retryCurrency = validCurrencies(saved.retryCurrency) ? saved.retryCurrency : null;
+    wishlistRemovals.restore(saved.removals);
+    wishlistExpired = saved.expired === true;
+    retryCurrency = validCurrencies(saved.retryCurrency) ? saved.retryCurrency : null;
+    if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {
+      pendingCurrency = saved.pending;
+    }
+    const hasSnapshot = saved.displayed && validCurrencies(saved.displayed.request) && typeof saved.displayed.request.identifier === "string"
+      && Array.isArray(saved.displayed.data?.items) && Array.isArray(saved.displayed.data?.rates);
+    if (restoreRequest(hasSnapshot ? saved.displayed : saved)) {
       const view = saved.view || {};
       $("search").value = typeof view.search === "string" ? view.search : "";
       filter = priceFilters.includes(view.filter) ? view.filter : "all";
       discountFilter = discountFilters.includes(view.discountFilter) ? view.discountFilter
         : view.filter === "discounts" ? "discounts" : "any";
-      sort = validTableSort(view.sort, displayedWishlist.request.regions);
+      sort = validTableSort(view.sort, lastRequest.regions);
       direction = view.direction === -1 ? -1 : 1;
       availability = ["all", "hide", "only"].includes(view.availability) ? view.availability :
         view.showUnavailable === true ? "all" : "hide";
+    } else showProfile(null);
+    if (hasSnapshot) {
+      displayedWishlist = saved.displayed;
       pricesInCurrency.restore(displayedWishlist.data.items, displayedWishlist.request.home, displayedWishlist.data.rates);
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
-      if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {
-        pendingCurrency = saved.pending; retryCurrency = {home: pendingCurrency.request.home, regions: pendingCurrency.request.regions};
-        preferredComparisons = [...pendingCurrency.request.regions];
-        document.querySelectorAll('[name="home"]').forEach(el => el.checked = el.value === pendingCurrency.request.home);
-        setBusy(true); status("RECONNECTING", true); saveWishlist(); pollWishlistCurrencies();
-      } else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); saveWishlist(); }
-    } else { if (!restoreRequest(saved)) showProfile(null); setBusy(true); status("RECONNECTING", true); poll(); }
+      if (pendingCurrency) resumeWishlistCurrencies();
+      else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); saveWishlist(); }
+    } else { setBusy(true); status("RECONNECTING", true); poll(); }
   }
 } catch (_) { saveJob(null); }

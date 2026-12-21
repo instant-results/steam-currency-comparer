@@ -524,12 +524,21 @@ class JobManager:
             job = Job(identifier, config, owner, order, creator_request, library, offer_basis)
             job.request_app_ids = tuple(app_ids) if app_ids is not None else None
             job.added_app_ids = tuple(added_app_ids)
-            job.excluded_app_ids.update(excluded_app_ids)
-            if source_job is not None:
+            if source_job is None:
+                job.excluded_app_ids.update(excluded_app_ids)
+            else:
                 with source_job.lock:
                     job.request_app_ids = source_job.request_app_ids
                     job.added_app_ids = source_job.added_app_ids
                     job.loaded_items = source_job.loaded_items
+                    if excluded_app_ids:
+                        # Currency jobs reuse this selection directly. Filter only the child
+                        # and avoid retaining the browser's entire removal history.
+                        excluded = set(excluded_app_ids)
+                        job.loaded_items = tuple(item for item in job.loaded_items if item.app_id not in excluded)
+                        if job.request_app_ids is not None:
+                            job.request_app_ids = tuple(key for key in job.request_app_ids if key not in excluded)
+                        job.added_app_ids = tuple(key for key in job.added_app_ids if key not in excluded)
                     job.creator_membership = deepcopy(source_job.creator_membership)
                     job.catalog_warnings = list(source_job.catalog_warnings)
                     job.excluded_app_ids.update(source_job.excluded_app_ids)
@@ -558,9 +567,9 @@ class JobManager:
             count += 1
             total += size
 
-    def change_currencies(self, source_job, config, owner):
-        """Queue a new comparison of a completed job's exact loaded selection."""
-        return self.submit("", config, owner, source_job=source_job)
+    def change_currencies(self, source_job, config, owner, *, excluded_app_ids=()):
+        """Reuse the completed selection in its original order, minus local wishlist exclusions."""
+        return self.submit("", config, owner, source_job=source_job, excluded_app_ids=excluded_app_ids)
 
     def get(self, job_id, token):
         with self.lock:
@@ -893,7 +902,7 @@ class WebApplication:
                 return respond("403 Forbidden", {"error": "Use this app to submit a comparison."})
             try:
                 length = int(environ.get("CONTENT_LENGTH", "0"))
-                body_limit = (262144 if path in {"/api/jobs", "/api/creator-jobs"} or path.endswith("/remove")
+                body_limit = (262144 if path in {"/api/jobs", "/api/creator-jobs"} or path.endswith(("/remove", "/currencies"))
                               else 8192 if path == "/api/creators/search" else 2048)
                 if not 0 < length <= body_limit:
                     raise ValueError()
@@ -1011,10 +1020,16 @@ class WebApplication:
                 if job.library and not self.owned_library_enabled:
                     return respond("404 Not Found", {"error": "Owned-library comparisons are not enabled."})
                 try:
-                    if not isinstance(payload, dict) or not {"regions"} <= payload.keys() <= {"home", "regions"}:
+                    allowed = {"home", "regions"}
+                    if not job.creator_request and not job.library:
+                        allowed.add("excluded_app_ids")
+                    if not isinstance(payload, dict) or not {"regions"} <= payload.keys() <= allowed:
                         raise InputError("Supply a baseline and comparison storefronts.")
                     _, config = validate_request({"identifier": "example", **payload})
-                    updated = self.manager.change_currencies(job, config, environ.get("REMOTE_ADDR", "unknown"))
+                    updated = self.manager.change_currencies(
+                        job, config, environ.get("REMOTE_ADDR", "unknown"),
+                        excluded_app_ids=payload.get("excluded_app_ids", ()),
+                    )
                 except ValueError as exc:
                     return respond("400 Bad Request", {"error": str(exc)})
                 except BusyError as exc:
