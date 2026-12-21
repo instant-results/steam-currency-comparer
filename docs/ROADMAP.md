@@ -12,6 +12,14 @@ uniformity filters, an interactive price summary and responsive results.
 Catalog searches can now jump directly to an added organization. See the
 [usage guide](USAGE.md#developer-and-publisher-catalogs) for the current behavior.
 
+## Backend progress (unreleased)
+
+- **Completed**. Finished comparisons use compressed rows and a larger
+  retention budget. Discarded results no longer use capacity needed by other
+  comparisons.
+- **Completed**. Cancelling a queued comparison frees its slot immediately
+  so the same user can submit again when capacity permits.
+
 ## Completed in 0.11.0
 
 Paired game/purchase offers with conditional primary-offer radios, effective
