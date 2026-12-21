@@ -272,6 +272,7 @@ class Job:
         self.updated = time.monotonic()
         self.created = self.updated
         self._revision = 0
+        self._row_generation = 0
         self.retained_bytes = 0
         self.data = {"state": "queued", "message": "Queued — waiting for the current comparison.",
                      "profile": identifier, "home": config.home.region, "regions": [r.region for r in config.alternatives], "order": order,
@@ -301,6 +302,10 @@ class Job:
                 self.data = {**result, "items": rows}
             else:
                 self.data.update(values)
+            # Replacing rows (including removal) invalidates all existing offsets.
+            # Only append() can extend a prefix without changing its generation.
+            if "items" in values:
+                self._row_generation += 1
             self._mark_changed()
 
     def append(self, item):
@@ -314,11 +319,11 @@ class Job:
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
             self._mark_changed()
 
-    def _snapshot(self):
+    def _snapshot(self, offset=0):
         with self.lock:
             result = {**self.data, "rates": list(self.data["rates"]), "warnings": list(self.data["warnings"])}
             if not isinstance(result["items"], RetainedRows):
-                result["items"] = list(result["items"])
+                result["items"] = result["items"][offset:]
             if "catalogs" in result:
                 result["catalogs"] = deepcopy(result["catalogs"])
                 result["creator_request"] = deepcopy(result["creator_request"])
@@ -333,15 +338,33 @@ class Job:
     def response(self):
         return self.poll()[1]
 
-    def poll(self, if_none_match=""):
+    def poll(self, if_none_match="", cursor=""):
         """Capture a validator and its snapshot atomically, before encoding rows."""
         with self.lock:
             tag = f'"{self.id}-{self._revision}"'
-            if if_none_match.strip() == "*" or any(
-                value.strip().removeprefix("W/") == tag for value in if_none_match.split(",")
-            ):
-                return tag, None
-            result = self._snapshot()
+            incremental = (cursor and self.data["state"] not in TERMINAL and
+                           not self.creator_request and not self.library and not self.previous_job_id)
+            checked = len(self.data["items"])
+            offset = 0
+            if incremental:
+                # The validator describes the assembled state, not the bytes of a suffix.
+                tag = f'W/"{self.id}-rows-{self._revision}"'
+                prefix = f"{self.id}:{self._row_generation}:"
+                count = cursor.removeprefix(prefix)
+                if cursor.startswith(prefix) and re.fullmatch(r"[0-9]{1,10}", count) and int(count) <= checked:
+                    offset = int(count)
+                else:
+                    # Initial request, missing prefix or stale generation. Send all rows.
+                    if_none_match = ""
+            if offset == checked or not incremental:
+                if if_none_match.strip() == "*" or any(
+                    value.strip().removeprefix("W/") == tag.removeprefix("W/")
+                    for value in if_none_match.split(",")
+                ):
+                    return tag, None
+            result = self._snapshot(offset)
+            if incremental:
+                result["row_cursor"] = {"generation": self._row_generation, "offset": offset, "checked": checked}
         if isinstance(result["items"], RetainedRows):
             rows = result.pop("items")
             return tag, rows.response(result)
@@ -383,7 +406,9 @@ class Job:
                     self.creator_request["catalog_memberships"][key] = [app_id for app_id in ids if app_id not in removed]
             total = max(0, self.data["total"] - count)
             noun = "products" if self.creator_request else "games"
-            self.update(items=kept, total=total, message=f"Checked {len(kept)} of {total} {noun}.")
+            # A cleanup retry or an exclusion ahead of the worker leaves delivered rows intact.
+            changes = {"items": kept} if len(kept) != len(rows) else {}
+            self.update(total=total, message=f"Checked {len(kept)} of {total} {noun}.", **changes)
 
     def remove_catalogs(self, catalog_ids, orphan_app_ids=()):
         """Drop private catalog state and exclusive products, preserving shared titles."""
@@ -1000,7 +1025,9 @@ class WebApplication:
             if match[2] == "/cancel":
                 self.manager.cancel_job(job)
                 return respond("200 OK", job.response())
-            tag, snapshot = job.poll(environ.get("HTTP_IF_NONE_MATCH", ""))
+            tag, snapshot = job.poll(environ.get("HTTP_IF_NONE_MATCH", ""),
+                                     environ.get("HTTP_X_WISHLIST_CURSOR", ""))
+            headers.append(("Vary", "X-Wishlist-Cursor"))
             headers.append(("ETag", tag))
             if snapshot is None:
                 start_response("304 Not Modified", headers)

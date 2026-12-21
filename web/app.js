@@ -1337,9 +1337,10 @@ async function request(path, {onResponse, ...options} = {}) {
 
 // Only the next successful poll in this chain inherits the validator.
 // New jobs, reloads and error retries always start with a full snapshot.
-async function pollJob(target, tag, pollAgain) {
+async function pollJob(target, tag, pollAgain, cursor) {
   const headers = {Authorization: `Bearer ${target.token}`};
   if (tag) headers["If-None-Match"] = tag;
+  if (cursor) headers["X-Wishlist-Cursor"] = cursor;
   let nextTag;
   const data = await request(`/api/jobs/${target.id}`, {
     headers, onResponse: response => { nextTag = response.headers?.get("ETag"); }
@@ -1363,12 +1364,34 @@ async function start(body, preserveRemovals = false) {
     wishlistRemovals.register(job); saveWishlist(); $("cancel").disabled = false; $("cancel-label").textContent = "Cancel comparison"; poll();
   } catch(error) { setBusy(false); status("COULD NOT START"); notice(error.message, true); }
 }
-async function poll(tag) {
+// Keep the server prefix separate from the filtered list used by removal and Undo.
+// A zero offset always replaces the prefix, including after server-side cleanup.
+function assembleWishlist(data, prefix) {
+  const {generation, offset, checked} = data.row_cursor;
+  if (!Number.isSafeInteger(generation) || generation < 0 ||
+      !Number.isSafeInteger(offset) || offset < 0 || checked !== offset + data.items.length ||
+      (offset && (prefix?.generation !== generation || prefix.rows.length !== offset))) {
+    return null;
+  }
+  if (offset) data.items = prefix.rows.concat(data.items);
+  return {generation, rows: data.items};
+}
+
+async function poll(previous) {
+  const currentJob = job;
   try {
-    const currentJob = job;
-    const {data, scheduleNextPoll} = await pollJob(currentJob, tag, poll);
+    let prefix = previous?.job === currentJob ? previous.prefix : null;
+    const cursor = prefix ? `${currentJob.id}:${prefix.generation}:${prefix.rows.length}` : "start";
+    const {data, scheduleNextPoll} = await pollJob(currentJob, previous?.tag,
+      tag => poll({job: currentJob, prefix, tag}), cursor);
     if (job !== currentJob) return;
     if (data === null) { timer = scheduleNextPoll(); return; }
+    prefix = data.row_cursor ? assembleWishlist(data, prefix) : null;
+    if (data.row_cursor && !prefix) {
+      // Ignore an inconsistent suffix and restart without a validator or cursor.
+      timer = setTimeout(poll, 1200);
+      return;
+    }
     filterWishlistSnapshot(data);
     if (data.profile && !lastRequest) {
       restoreRequest({request: {identifier: data.profile, regions: data.regions, home: data.home || "pl", order: data.order || "priority", offer_basis: data.offer_basis}});

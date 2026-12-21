@@ -1026,18 +1026,40 @@ replacement/deselection, welcome captions, busy state, and saved restoration.
 
 ## Polling a comparison
 
-Use `GET /api/jobs/{id}` with the job's bearer token. A successful full
-response includes an `ETag` identifying the job and its revision. After
-applying that snapshot, send the tag unchanged in `If-None-Match` on the next
-poll for the same job. A `304 Not Modified` response has no body. Keep the
-displayed results and continue polling with the same tag. A `200 OK` response
-contains the entire current snapshot, including any removals, progress changes
-and terminal status. Stop polling when the job finishes.
+Use `GET /api/jobs/{id}` with the job's bearer token. By default, a `200 OK`
+response contains the entire current snapshot. After applying a response,
+send its `ETag` unchanged in `If-None-Match` on the next poll for the same job.
+A `304 Not Modified` response has no body. Keep the current rows, cursor and
+tag. Stop polling when the job finishes.
 
 The browser waits 1.2 seconds after each successful active poll. It requests
-a full snapshot on reload or reconnection. Clients can always omit the tag
-to obtain a full snapshot. The tag never replaces authorization, and polling
-does not extend the lifetime of a finished job.
+a full snapshot on reload or reconnection. Omitting both `If-None-Match` and
+`X-Wishlist-Cursor` always requests a full snapshot. Authorization is required
+on every poll. Polling does not extend the lifetime of a finished job.
+
+### Incremental wishlist results
+
+The browser opts in for ordinary wishlist comparisons. Catalogs, libraries,
+manual additions and currency updates continue to use full snapshots on change.
+
+1. Send `X-Wishlist-Cursor: start` without a tag to get all available rows.
+   An active wishlist response includes a `row_cursor` object with
+   `generation`, `offset` and `checked`.
+2. Keep the rows in server order, before applying sorting or local exclusions.
+   Send `X-Wishlist-Cursor: <job id>:<generation>:<checked>` with the last
+   tag. Use the server's `checked` count even while a game is hidden during Undo.
+3. If `offset` is zero, replace all rows. Otherwise append `items` only if
+   the generation matches and the stored row count equals `offset`. The
+   resulting count must equal `checked`. Restart from `start` on a mismatch.
+   Apply the latest progress information even when no rows arrived.
+4. A `200 OK` response without `row_cursor` replaces the entire snapshot.
+   This includes every terminal result, even if the comparison failed or
+   was cancelled.
+
+Undo during the seven-second grace period leaves the cursor valid. Once the
+server removes a row, it changes the generation. The next poll with the old
+cursor returns all remaining rows at offset zero. Incremental delivery then
+resumes. Invalid cursors also trigger a full refresh.
 
 ## Backend currency changes after loading
 
