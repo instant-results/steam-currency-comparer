@@ -104,6 +104,16 @@ class EventLogTests(unittest.TestCase):
         self.assertNotIn("job_id", self.events()[-1])
         self.assertNotIn("secret", self.path.read_text() + self.console.getvalue())
 
+    def test_default_runner_failure_reports_only_safe_source_location(self):
+        manager = JobManager(self.directory.name, start_worker=False, max_games=1, api_key="secret-key")
+        job = manager.submit("secret-profile", ComparisonConfig(), "owner", app_ids=("10", "20"))
+        manager.execute(job)
+        failure = self.events()[-1]
+        self.assertEqual(failure["event"], "job_failed")
+        self.assertEqual(failure["code_file"], "steam_price_polisher/job_runner.py")
+        self.assertNotIn("secret", self.path.read_text() + self.console.getvalue())
+        self.assertNotIn("secret-key", repr(manager.runner))
+
     def test_complete_cancel_and_controlled_failure_emit_terminal_events(self):
         manager = JobManager(self.directory.name, start_worker=False,
                              runner=lambda job: job.update(state="complete", total=7))
