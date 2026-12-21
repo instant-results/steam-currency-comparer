@@ -218,6 +218,71 @@ class WebAppTests(unittest.TestCase):
             with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
                 self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
 
+    def test_wishlist_cursor_delivers_suffix_then_full_terminal_snapshot(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        path = "/api/jobs/" + job.id
+        job.update(state="running", total=3)
+        job.append({"app_id": "10"})
+        first = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start")
+        cursor = first["json"]["row_cursor"]
+        self.assertEqual(cursor, {"generation": 0, "offset": 0, "checked": 1})
+        headers = {"HTTP_X_WISHLIST_CURSOR": f"{job.id}:0:1", "HTTP_IF_NONE_MATCH": first["headers"]["ETag"]}
+        self.assertEqual(self.request(path, token="bad", **headers)["status"], 404)
+        self.assertEqual(self.request(path, token=job.token, **headers)["status"], 304)
+        job.update(message="Checking storefronts")
+        progress = self.request(path, token=job.token, **headers)
+        self.assertEqual(progress["json"]["items"], [])
+        self.assertEqual(progress["json"]["message"], "Checking storefronts")
+        job.append({"app_id": "20"})
+        changed = self.request(path, token=job.token, **headers)
+        self.assertEqual(changed["json"]["items"], [{"app_id": "20"}])
+        self.assertEqual(changed["json"]["row_cursor"], {"generation": 0, "offset": 1, "checked": 2})
+        self.assertEqual(self.request(path, token=job.token, **headers)["json"], changed["json"])
+        self.assertEqual(self.request(path, token=job.token)["json"], json.loads(json.dumps(job.snapshot())))
+        job.append({"app_id": "30"})
+        job.update(state="complete")
+        final = self.request(path, token=job.token, **headers)
+        self.assertNotIn("row_cursor", final["json"])
+        self.assertEqual([row["app_id"] for row in final["json"]["items"]], ["10", "20", "30"])
+
+    def test_cursor_resets_on_removal_even_when_row_count_recovers(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        path = "/api/jobs/" + job.id
+        job.update(state="running", total=4)
+        for key in ("10", "20"):
+            job.append({"app_id": key})
+        job.remove_titles(["10"])
+        job.append({"app_id": "30"})
+        tag = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start")["headers"]["ETag"]
+        for cursor in (f"{job.id}:0:2", f"{job.id}:1:3", f"{job.id}:1:-1",
+                       f"{job.id}:1:" + "9" * 5000, "another:1:2", "start"):
+            response = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR=cursor, HTTP_IF_NONE_MATCH=tag)
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(response["json"]["row_cursor"], {"generation": 1, "offset": 0, "checked": 2})
+            self.assertEqual([r["app_id"] for r in response["json"]["items"]], ["20", "30"])
+        job.remove_titles(["10"])  # A cleanup retry must preserve the new cursor.
+        job.append({"app_id": "40"})
+        resumed = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR=f"{job.id}:1:2")
+        self.assertEqual(resumed["json"]["items"], [{"app_id": "40"}])
+
+    def test_row_cursor_keeps_other_flows_and_all_terminal_states_full(self):
+        for state in ("complete", "partial", "failed", "cancelled"):
+            job = self.manager.submit(PROFILE, ComparisonConfig(), state)
+            job.append({"app_id": "10"})
+            job.update(state=state)
+            _, body = job.poll(cursor=f"{job.id}:0:1")
+            self.assertEqual(json.loads(body)["items"], [{"app_id": "10"}])
+        source = self.manager.submit(PROFILE, ComparisonConfig(), "source")
+        source.loaded_items = (WishlistItem("10"),)
+        source.update(state="complete")
+        for job in (self.manager.change_currencies(source, ComparisonConfig(), "switch"),
+                    self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
+                    self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
+            job.append({"app_id": "10"})
+            _, result = job.poll(cursor=f"{job.id}:0:1")
+            self.assertNotIn("row_cursor", result)
+            self.assertEqual(result["items"], [{"app_id": "10"}])
+
     def test_cancel_waiting_job_releases_owner_and_full_queue_slot(self):
         manager = JobManager(self.directory.name, start_worker=False, max_jobs=2)
         first = manager.submit(PROFILE, ComparisonConfig(), "first")

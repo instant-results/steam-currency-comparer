@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {setup} = require("./helpers/setup.cjs");
-const {wishlistSnapshot} = require("./helpers/fixtures.cjs");
+const {game, wishlistSnapshot} = require("./helpers/fixtures.cjs");
 
 function pollingSetup() {
   const calls = [], timers = [], replies = [];
@@ -27,8 +27,9 @@ function pollingSetup() {
     lastRequest = {identifier:"example",home:"pl",regions:["us"],order:"priority"};
     let renders = 0; const draw = render; render = () => { renders++; draw(); };`);
   const next = async (delay = 1200) => {
-    const timer = timers.shift();
-    assert.equal(timer?.delay, delay);
+    const index = timers.findIndex(timer => timer.delay === delay);
+    assert.notEqual(index, -1, "Missing timer for " + delay + " ms");
+    const [timer] = timers.splice(index, 1);
     await timer.callback();
   };
   return {...ctx, next, replies, calls, timers, reads: () => reads};
@@ -76,6 +77,7 @@ test("currency update polls skip unchanged progress and use the replacement job 
   await ctx.run("pollWishlistCurrencies()");
   await ctx.next();
   assert.equal(ctx.reads(), 1);
+  assert.equal(ctx.calls[1].headers["X-Wishlist-Cursor"], undefined);
   assert.equal(ctx.calls[1].headers.Authorization, "Bearer " + "v".repeat(43));
   assert.equal(ctx.calls[1].headers["If-None-Match"], '"update"');
   await ctx.next();
@@ -118,3 +120,58 @@ for (const flow of ["developer", "publisher", "library", "addition"]) {
     assert.deepEqual(Array.from(ctx.run("validators")), [undefined, '"active"', '"active"']);
   });
 }
+
+function activeRows(ids, offset = 0, generation = 1) {
+  const checked = offset + ids.length;
+  return {status:200, tag:`"rows-${generation}-${checked}"`, data:wishlistSnapshot("running", {
+    items:ids.map(id => game(id, "Title " + id)), total:5,
+    row_cursor:{generation, offset, checked}
+  })};
+}
+
+test("wishlist uses server counts through 304, removal, Undo and terminal replacement", async () => {
+  const ctx = pollingSetup();
+  ctx.replies.push(activeRows(["1","2"]), {status:304}, activeRows(["3"], 2), activeRows(["4"], 3),
+    {status:200, data:wishlistSnapshot("partial", {items:[game("4","Final")]})});
+  await ctx.run("poll()");
+  await ctx.next();
+  ctx.run('removeWishlistTitle("1")');
+  await ctx.next();
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "2,3");
+  assert.equal(ctx.get("progress").max, 4);
+  ctx.get("removal-notices").children[0].children[1].listeners.click();
+  await ctx.next();
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "1,2,3,4");
+  await ctx.next();
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "4");
+  const id = "a".repeat(32);
+  assert.deepEqual(ctx.calls.map(c => c.headers["X-Wishlist-Cursor"]),
+    ["start", id+":1:2", id+":1:2", id+":1:3", id+":1:4"]);
+});
+
+test("a server reset replaces removed rows and continues with the new generation", async () => {
+  const ctx = pollingSetup();
+  ctx.replies.push(activeRows(["1","2"]), activeRows(["2","3"], 0, 2), activeRows(["4"], 2, 2));
+  await ctx.run("poll()");
+  await ctx.next();
+  await ctx.next();
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "2,3,4");
+  assert.equal(ctx.calls[2].headers["X-Wishlist-Cursor"], "a".repeat(32)+":2:2");
+});
+
+test("out of order or inconsistent suffixes retain the display and force full recovery", async () => {
+  const wrongCount = activeRows(["3"], 2);
+  wrongCount.data.row_cursor.checked++;
+  for (const bad of [activeRows(["3"], 1), activeRows(["3"], 2, 5), activeRows(["3"], 3), wrongCount]) {
+    const ctx = pollingSetup();
+    ctx.replies.push(activeRows(["1","2"]), bad, activeRows(["1","2","3"]));
+    await ctx.run("poll()");
+    await ctx.next();
+    assert.equal(ctx.run("renders"), 1);
+    assert.equal(ctx.run("items.length"), 2);
+    await ctx.next();
+    assert.equal(ctx.calls[2].headers["X-Wishlist-Cursor"], "start");
+    assert.equal(ctx.calls[2].headers["If-None-Match"], undefined);
+    assert.equal(ctx.run("items.length"), 3);
+  }
+});
