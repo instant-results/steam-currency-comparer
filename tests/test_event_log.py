@@ -16,7 +16,7 @@ from steam_price_polisher import event_log
 from steam_price_polisher.configuration import ComparisonConfig
 from steam_price_polisher.http_client import HttpClientError
 from steam_price_polisher.request_policy import RetryingJsonHttpClient, RetryPolicy
-from steam_price_polisher.web_app import JobManager
+from steam_price_polisher.jobs import JobManager
 
 
 class EventLogTests(unittest.TestCase):
@@ -103,6 +103,16 @@ class EventLogTests(unittest.TestCase):
         event_log.emit("server_stopped", reason="normal")
         self.assertNotIn("job_id", self.events()[-1])
         self.assertNotIn("secret", self.path.read_text() + self.console.getvalue())
+
+    def test_default_runner_failure_reports_only_safe_source_location(self):
+        manager = JobManager(self.directory.name, start_worker=False, max_games=1, api_key="secret-key")
+        job = manager.submit("secret-profile", ComparisonConfig(), "owner", app_ids=("10", "20"))
+        manager.execute(job)
+        failure = self.events()[-1]
+        self.assertEqual(failure["event"], "job_failed")
+        self.assertEqual(failure["code_file"], "steam_price_polisher/job_runner.py")
+        self.assertNotIn("secret", self.path.read_text() + self.console.getvalue())
+        self.assertNotIn("secret-key", repr(manager.runner))
 
     def test_complete_cancel_and_controlled_failure_emit_terminal_events(self):
         manager = JobManager(self.directory.name, start_worker=False,

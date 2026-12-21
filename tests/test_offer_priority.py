@@ -14,7 +14,8 @@ from steam_price_polisher.offer_selection import primary_price
 from steam_price_polisher.steam_access import SteamClient
 from tests.batch_fixtures import BatchHttpFixture, mock_batch_prices
 from steam_price_polisher.configuration import ComparisonConfig
-from steam_price_polisher.web_app import JobManager, validate_request, InputError, Cancelled
+from steam_price_polisher.job_runner import Cancelled
+from steam_price_polisher.web_app import JobManager, validate_request, InputError
 
 
 class OfferPriorityTests(unittest.TestCase):
@@ -136,7 +137,7 @@ class WishlistOrderingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             manager=JobManager(directory,start_worker=False)
             config=ComparisonConfig(home=RegionConfig('pl','PLN'),alternatives=(RegionConfig('us','USD'),))
-            with patch('steam_price_polisher.web_app.SteamClient') as steam, patch('steam_price_polisher.web_app.NbpExchangeRateProvider') as nbp, mock_batch_prices(
+            with patch('steam_price_polisher.job_runner.SteamClient') as steam, patch('steam_price_polisher.job_runner.NbpExchangeRateProvider') as nbp, mock_batch_prices(
                     lambda app,region,currency:RegionalPriceResult.available(StorePrice(region,currency,10,20,50),'Game '+app)):
                 base=(WishlistItem('1'),WishlistItem('2'),WishlistItem('3'))
                 steam.return_value.get_wishlist.return_value=WishlistResult(base,'test')

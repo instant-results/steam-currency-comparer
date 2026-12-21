@@ -11,7 +11,8 @@ from steam_price_polisher.configuration import ComparisonConfig
 from steam_price_polisher.exchange_rates import CachedExchangeRateProvider, ExchangeRateError, NbpExchangeRateProvider
 from steam_price_polisher.http_client import HttpClientError, is_network_access_denied
 from steam_price_polisher.models import ExchangeRate
-from steam_price_polisher.web_app import JobManager, rates_to_baseline
+from steam_price_polisher.job_runner import rates_to_baseline
+from steam_price_polisher.jobs import JobManager
 from tests.test_exchange_rates import FakeHttpClient, table_payload
 
 
@@ -228,7 +229,7 @@ class NbpTableCacheTests(unittest.TestCase):
                         manager.cancel_job(job)
                     return result
 
-                with patch("steam_price_polisher.web_app.UrllibJsonHttpClient.get_json",
+                with patch("steam_price_polisher.job_runner.UrllibJsonHttpClient.get_json",
                            side_effect=cancel_on_response):
                     manager.execute(job)
 
@@ -251,7 +252,7 @@ class NbpTableCacheTests(unittest.TestCase):
             manager.cancel_job(job)
             return True
 
-        with patch("steam_price_polisher.web_app.UrllibJsonHttpClient.get_json",
+        with patch("steam_price_polisher.job_runner.UrllibJsonHttpClient.get_json",
                    side_effect=HttpClientError("offline", transient=True)) as fetch, patch.object(
             job.cancel, "wait", side_effect=cancel_retry
         ) as wait:
@@ -265,8 +266,8 @@ class NbpTableCacheTests(unittest.TestCase):
 
     def test_web_jobs_only_expose_selected_rates_but_reuse_other_table_rates(self):
         manager = JobManager(self.temp.name, start_worker=False)
-        with patch("steam_price_polisher.web_app.UrllibJsonHttpClient", return_value=self.http), patch(
-            "steam_price_polisher.web_app.AnalysisRunner"
+        with patch("steam_price_polisher.job_runner.UrllibJsonHttpClient", return_value=self.http), patch(
+            "steam_price_polisher.job_runner.AnalysisRunner"
         ) as runner:
             runner.return_value.run.side_effect = [iter(()), iter(())]
             first = manager.submit("example", ComparisonConfig(), "first")

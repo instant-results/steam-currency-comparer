@@ -96,7 +96,7 @@ class TitleRemovalTests(unittest.TestCase):
 
     def test_sequential_jobs_have_no_per_minute_limit_after_cleanup(self):
         owner = "rate-limit-browser"
-        with patch("steam_price_polisher.web_app.time.monotonic", return_value=1000):
+        with patch("steam_price_polisher.jobs.time.monotonic", return_value=1000):
             sources = []
             for _ in range(3):
                 source = self.manager.submit("example", ComparisonConfig(), owner)
@@ -104,7 +104,7 @@ class TitleRemovalTests(unittest.TestCase):
                 source.update(state="complete", total=2,
                               items=[{"app_id": "1"}, {"app_id": "2"}])
                 sources.append(source)
-        with patch("steam_price_polisher.web_app.time.monotonic", return_value=1001):
+        with patch("steam_price_polisher.jobs.time.monotonic", return_value=1001):
             for source in sources:
                 source.remove_titles(["1"])
             updated = self.manager.change_currencies(sources[-1], ComparisonConfig(), owner)

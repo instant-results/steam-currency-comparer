@@ -319,6 +319,18 @@ JavaScript with no build step. Wishlist retrieval, regional pricing, exchange
 rates, comparison arithmetic, and request pacing are separate modules in
 `steam_price_polisher/`. Browser assets are in `web/` and regression tests in `tests/`.
 
+`web_app.py` handles HTTP requests. In `jobs.py`, `JobManager` manages the queue
+and result retention, while each `Job` coordinates worker pickup, cancellation
+and completion. Only finished jobs expire. The default runner in `job_runner.py`
+discovers products, loads rates and publishes progress from `AnalysisRunner`.
+Search and comparison requests share the same Steam request gate.
+[Lifecycle tests](tests/test_job_lifecycle.py) inject a runner and disable the
+background worker to exercise the queue without HTTP requests.
+
+After authorization, `job_polling.py` handles ETags and wishlist cursors.
+It captures each response and its revision under the job lock, then releases
+the lock before decoding retained rows. See the [polling protocol](docs/USAGE.md#polling-a-comparison).
+
 Run the Python suite with your virtual environment's interpreter:
 
 ```powershell

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch, Mock
 
 from steam_price_polisher.configuration import ComparisonConfig
+from steam_price_polisher.job_polling import poll_job
 from steam_price_polisher.models import ExchangeRate, WishlistItem, WishlistResult, StorePrice, RegionalPriceResult, PriceStatus
 from steam_price_polisher.web_app import WebApplication, JobManager, validate_request, InputError, BusyError
 from tests.test_exchange_rates import table_payload
@@ -26,7 +27,7 @@ class WebAppTests(unittest.TestCase):
         for stage in ("wishlist", "vanity", "rates", "prices", "name_prefetch"):
             with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
                 manager = JobManager(directory, start_worker=False, api_key="secret")
-                manager.gate = Mock()
+                manager.gate.wait = Mock()
                 identifier = "https://steamcommunity.com/id/example" if stage == "vanity" else PROFILE
                 job = manager.submit(identifier, ComparisonConfig(), "test",
                                      order="name" if stage == "name_prefetch" else "priority")
@@ -47,7 +48,7 @@ class WebAppTests(unittest.TestCase):
                     response.read.return_value = json.dumps(payload).encode()
                     return response
                 with patch.object(raw_client._opener, "open", side_effect=respond) as requests, patch(
-                    "steam_price_polisher.web_app.UrllibJsonHttpClient", return_value=raw_client
+                    "steam_price_polisher.job_runner.UrllibJsonHttpClient", return_value=raw_client
                 ):
                     manager.execute(job)
                 self.app = WebApplication(manager)
@@ -174,7 +175,7 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn(job.token, tag)
         self.assertEqual(self.request(path, token=job.token)["body"], first["body"])
         updated = job.updated
-        with patch.object(job, "_snapshot", side_effect=AssertionError("copied unchanged job")):
+        with patch.object(job, "capture", side_effect=AssertionError("copied unchanged job")):
             for validator in (tag, '"other", W/' + tag, "*"):
                 result = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=validator)
                 self.assertEqual(result["status"], 304)
@@ -216,7 +217,7 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(response["json"], json.loads(json.dumps(job.snapshot())))
             self.assertNotEqual(response["headers"]["ETag"], tag)
             tag = response["headers"]["ETag"]
-            with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
+            with patch.object(job, "capture", side_effect=AssertionError("unexpected snapshot")):
                 self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
 
     def test_progress_polls_skip_snapshots_and_isolate_validators(self):
@@ -234,7 +235,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start",
                                       **headers)["json"], cursor["json"])
         updated = job.updated
-        with patch.object(job, "_snapshot", side_effect=AssertionError("copied rows for progress")):
+        with patch.object(job, "capture", side_effect=AssertionError("copied rows for progress")):
             progress = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=full["headers"]["ETag"], **headers)
             self.assertEqual(progress["json"], {"state": "running", "message": job.data["message"],
                                                 "total": 2, "checked": 1})
@@ -282,7 +283,7 @@ class WebAppTests(unittest.TestCase):
         for job in (self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
                     self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
             job.append({"app_id": "10"})
-            self.assertEqual(job.poll(progress_only=True), job.poll())
+            self.assertEqual(poll_job(job, progress_only=True), poll_job(job))
 
     def test_wishlist_cursor_delivers_suffix_through_completion(self):
         job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
@@ -342,14 +343,14 @@ class WebAppTests(unittest.TestCase):
                 job.update(state="running", total=2 if state == "complete" else 4)
                 job.append({"app_id": "10"})
                 job.append({"app_id": "20"})
-                active_tag, _ = job.poll(cursor="start")
+                active_tag, _ = poll_job(job, cursor="start")
                 job.update(state=state, warnings=["Final warning"], error="Failure" if state == "failed" else None)
-                full = json.loads(job.response())
+                full = json.loads(poll_job(job)[1])
                 self.assertNotIn("row_cursor", full)
                 retained = job.retained_bytes
-                with patch("steam_price_polisher.web_app.zlib.decompress", wraps=zlib.decompress) as decode:
+                with patch("steam_price_polisher.jobs.zlib.decompress", wraps=zlib.decompress) as decode:
                     for offset in (1, 2):
-                        _, body = job.poll(active_tag, f"{job.id}:0:{offset}")
+                        _, body = poll_job(job, active_tag, f"{job.id}:0:{offset}")
                         result = json.loads(body)
                         self.assertEqual(result.pop("row_cursor"), {"generation": 0, "offset": offset, "checked": 2})
                         self.assertEqual(result, {**full, "items": full["items"][offset:]})
@@ -362,9 +363,9 @@ class WebAppTests(unittest.TestCase):
         job.append({"app_id": "20"})
         job.update(state="complete")
         job.remove_titles(["10"])
-        tag, _ = job.poll(cursor="start")
+        tag, _ = poll_job(job, cursor="start")
         for cursor in ("start", f"{job.id}:0:1", f"{job.id}:1:2", "invalid"):
-            _, body = job.poll(tag, cursor)
+            _, body = poll_job(job, tag, cursor)
             result = json.loads(body)
             self.assertEqual(result["row_cursor"], {"generation": 1, "offset": 0, "checked": 1})
             self.assertEqual(result["items"], [{"app_id": "20"}])
@@ -377,7 +378,7 @@ class WebAppTests(unittest.TestCase):
                     self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
                     self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
             job.append({"app_id": "10"})
-            _, result = job.poll(cursor=f"{job.id}:0:1")
+            _, result = poll_job(job, cursor=f"{job.id}:0:1")
             self.assertNotIn("row_cursor", result)
             self.assertEqual(result["items"], [{"app_id": "10"}])
 
@@ -513,7 +514,7 @@ class WebAppTests(unittest.TestCase):
 
     def test_analysis_integrates_prices_rates_and_cache_resume(self):
         job = self.submit(); stored = self.manager.jobs[job["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10", "Test Game"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult(
@@ -538,7 +539,7 @@ class WebAppTests(unittest.TestCase):
         for region, currency in (("pl", "PLN"), ("us", "USD"), ("de", "EUR")):
             cache.put_price("10", region, currency, RegionalPriceResult.available(
                 StorePrice(region, currency, 12, 12, 0), "Old Game"))
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult(
@@ -560,7 +561,7 @@ class WebAppTests(unittest.TestCase):
     def test_partial_results_hide_upstream_error_details(self):
         from steam_price_polisher.steam_access import SteamTemporaryError
         job = self.submit(); stored = self.manager.jobs[job["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = SteamTemporaryError("secret", app_id="10", region="pl")
@@ -572,7 +573,7 @@ class WebAppTests(unittest.TestCase):
         from steam_price_polisher.models import WishlistFailure
         created = self.submit()
         stored = self.manager.jobs[created["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam:
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam:
             steam.return_value.get_wishlist.return_value = WishlistResult((), "failed", failure=WishlistFailure.TLS)
             self.manager.execute(stored)
         self.assertEqual(stored.snapshot()["state"], "failed")
@@ -582,7 +583,7 @@ class WebAppTests(unittest.TestCase):
     def test_755_game_wishlist_passes_size_validation(self):
         created = self.submit()
         stored = self.manager.jobs[created["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.CachedExchangeRateProvider") as rates, patch("steam_price_polisher.web_app.AnalysisRunner") as runner:
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.CachedExchangeRateProvider") as rates, patch("steam_price_polisher.job_runner.AnalysisRunner") as runner:
             steam.return_value.get_wishlist.return_value = WishlistResult(tuple(WishlistItem(str(i + 1)) for i in range(755)), "mock")
             rates.return_value.get_rate_details.return_value = {"PLN": ExchangeRate("PLN", 1, None), "USD": ExchangeRate("USD", 4, "2026-09-08")}
             runner.return_value.run.return_value = iter(())
@@ -595,7 +596,7 @@ class WebAppTests(unittest.TestCase):
     def test_non_pln_baseline_converts_both_legs_and_preserves_rate_dates(self):
         _, config = validate_request({"identifier": PROFILE, "home": "gb", "regions": ["no", "pl"]})
         stored = self.manager.submit(PROFILE, config, "test-gbp")
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"NOK": ExchangeRate("NOK", .4, "2026-09-08"), "GBP": ExchangeRate("GBP", 5, "2026-09-09")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult.available(StorePrice(region, currency, {"gb":10,"no":100,"pl":60}[region]), "Game")
@@ -625,7 +626,7 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(len(config.alternatives), 4)
 
     def test_example_mode_loads_curated_wishlist_including_witcher_3(self):
-        from steam_price_polisher.web_app import EXAMPLE_WISHLIST
+        from steam_price_polisher.job_runner import EXAMPLE_WISHLIST
         identifier, config = validate_request({"identifier": "example", "regions": ["us", "de"]})
         self.assertEqual(identifier, "example")
         self.assertEqual(len(EXAMPLE_WISHLIST), 7)
@@ -636,7 +637,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("1245620", app_ids)
 
         stored = self.manager.submit("example", config, "test-example")
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult.available(StorePrice(region, currency, 50, 50, 0), "Game " + app)
             self.manager.execute(stored)
