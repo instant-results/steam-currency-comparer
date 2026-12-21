@@ -235,13 +235,13 @@ class RetainedRows(Sequence):
             return self.entries == other.entries
         return list(self) == other
 
-    def response(self, metadata):
-        """Build the ordinary API response without rebuilding the Python row graph."""
+    def response(self, metadata, offset=0):
+        """Decode only the requested rows, without rebuilding the Python row graph."""
         body = BytesIO()
         # Replace the closing brace with the final field. All values use json.dumps.
         body.write(json.dumps(metadata, allow_nan=False).encode()[:-1])
         body.write(b', "items": [')
-        for index, (_, payload) in enumerate(self.entries):
+        for index, (_, payload) in enumerate(self.entries[offset:]):
             if index:
                 body.write(b", ")
             body.write(zlib.decompress(payload))
@@ -342,8 +342,7 @@ class Job:
         """Capture a validator and its snapshot atomically, before encoding rows."""
         with self.lock:
             tag = f'"{self.id}-{self._revision}"'
-            incremental = (cursor and self.data["state"] not in TERMINAL and
-                           not self.creator_request and not self.library and not self.previous_job_id)
+            incremental = cursor and not (self.creator_request or self.library or self.previous_job_id)
             checked = len(self.data["items"])
             offset = 0
             if incremental:
@@ -367,7 +366,7 @@ class Job:
                 result["row_cursor"] = {"generation": self._row_generation, "offset": offset, "checked": checked}
         if isinstance(result["items"], RetainedRows):
             rows = result.pop("items")
-            return tag, rows.response(result)
+            return tag, rows.response(result, offset)
         return tag, result
 
     def remove_titles(self, app_ids):

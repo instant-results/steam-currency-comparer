@@ -1043,7 +1043,7 @@ The browser opts in for ordinary wishlist comparisons. Catalogs, libraries,
 manual additions and currency updates continue to use full snapshots on change.
 
 1. Send `X-Wishlist-Cursor: start` without a tag to get all available rows.
-   An active wishlist response includes a `row_cursor` object with
+   An incremental wishlist response includes a `row_cursor` object with
    `generation`, `offset` and `checked`.
 2. Keep the rows in server order, before applying sorting or local exclusions.
    Send `X-Wishlist-Cursor: <job id>:<generation>:<checked>` with the last
@@ -1051,10 +1051,14 @@ manual additions and currency updates continue to use full snapshots on change.
 3. If `offset` is zero, replace all rows. Otherwise append `items` only if
    the generation matches and the stored row count equals `offset`. The
    resulting count must equal `checked`. Restart from `start` on a mismatch.
-   Apply the latest progress information even when no rows arrived.
-4. A `200 OK` response without `row_cursor` replaces the entire snapshot.
-   This includes every terminal result, even if the comparison failed or
-   was cancelled.
+   Apply progress, rates, warnings and errors even when no rows arrived.
+   An empty batch at a positive offset leaves the table in place.
+4. Apply the same rules to the final batch before stopping. Use `checked`
+   to verify the assembled rows. A partial, cancelled or failed comparison
+   can finish with fewer rows than `total`. Keep the complete assembled list
+   when saving results and discard the cursor.
+5. A `200 OK` response without `row_cursor` replaces the entire snapshot.
+   This also supports servers that return a full result at completion.
 
 Undo during the seven-second grace period leaves the cursor valid. Once the
 server removes a row, it changes the generation. The next poll with the old

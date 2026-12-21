@@ -1373,7 +1373,7 @@ function assembleWishlist(data, prefix) {
       (offset && (prefix?.generation !== generation || prefix.rows.length !== offset))) {
     return null;
   }
-  if (offset) data.items = prefix.rows.concat(data.items);
+  if (offset) data.items = data.items.length ? prefix.rows.concat(data.items) : prefix.rows;
   return {generation, rows: data.items};
 }
 
@@ -1386,20 +1386,25 @@ async function poll(previous) {
       tag => poll({job: currentJob, prefix, tag}), cursor);
     if (job !== currentJob) return;
     if (data === null) { timer = scheduleNextPoll(); return; }
+    // Offset zero always replaces the table, even when the replacement is empty.
+    const metadataOnly = data.row_cursor?.offset > 0 && data.items.length === 0;
     prefix = data.row_cursor ? assembleWishlist(data, prefix) : null;
     if (data.row_cursor && !prefix) {
       // Ignore an inconsistent suffix and restart without a validator or cursor.
       timer = setTimeout(poll, 1200);
       return;
     }
+    delete data.row_cursor;
     filterWishlistSnapshot(data);
     if (data.profile && !lastRequest) {
       restoreRequest({request: {identifier: data.profile, regions: data.regions, home: data.home || "pl", order: data.order || "priority", offer_basis: data.offer_basis}});
       saveJob({...job, request: lastRequest});
     }
     demoMode = data.profile === "example" || lastRequest?.identifier === "example";
-    $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison";
-    showBaseline(data.home || "pl"); items = data.items; showRates(data.rates); render();
+    showBaseline(data.home || "pl");
+    items = data.items;
+    showRates(data.rates);
+    if (!metadataOnly) render();
     const complete = ["complete", "partial", "cancelled", "failed"].includes(data.state);
     if (["complete", "partial"].includes(data.state) && lastRequest && items.length) {
       displayedWishlist = {request: {...lastRequest, home: data.home || lastRequest.home || "pl"}, data};

@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Download only newly checked games as a wishlist comparison progresses.
-  Refresh the full list after server-side removals and when the comparison ends.
+- Download only newly checked games throughout a wishlist comparison, including
+  the final batch. Progress and status updates can leave the table in place.
+  Refresh the full list after server-side removals.
 - Skip downloading and rendering comparison results again when a progress
   check finds no changes.
 - Reuse the SQLite cache connection while comparing prices. Completed cache
