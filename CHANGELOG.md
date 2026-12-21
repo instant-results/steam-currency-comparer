@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compress completed comparison rows in memory and double the result budget.
+  Discarded results no longer count against the space available for other comparisons.
 - Compare game prices and purchase offers at the displayed precision of the
   baseline currency. Matching prices count as equal in results, filters,
   sorting, catalog statistics and CSV exports.

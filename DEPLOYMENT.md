@@ -55,10 +55,12 @@ for the production server and proxy settings.
   are in memory. Multiple web threads are supported; multiple processes require
   a shared job store and distributed Steam pacing first.
 - One analysis runs at a time, with at most 20 unfinished jobs and a bounded
-  worker queue. Completed results have a separate limit of 100 jobs and 32 MiB
-  of serialized snapshots, plus one-hour expiry; oldest results are evicted first.
-  This is a serialized-size budget, not a strict process-memory ceiling. Active
-  jobs are not evicted. Busy clients receive a retryable HTTP 429 response.
+  worker queue. Completed results expire after one hour. The server keeps up
+  to 100 results within a separate 64 MiB budget for compressed rows, product
+  IDs and serialized metadata. It considers newer results first and skips any
+  that exceed the remaining budget. Active jobs are exempt. Process memory
+  also includes Python objects, discovery data and uncompressed responses.
+  Busy clients receive a retryable HTTP 429 response.
 - One unfinished job per client connection/IP and at most 1,000 wishlist games
   per analysis. There is no application-level per-minute submission limit;
   retained jobs and the worker queue remain bounded. Large cold wishlists can

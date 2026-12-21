@@ -14,9 +14,12 @@ import re
 import secrets
 import threading
 import time
+import zlib
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -199,6 +202,53 @@ def validate_creator_request(payload):
     return config, source
 
 
+class RetainedRows(Sequence):
+    """Keep row order and IDs alongside compressed JSON for cheap title removal."""
+
+    def __init__(self, entries):
+        self.entries = tuple(entries)
+        self.size = sum(len(app_id.encode()) + len(payload) for app_id, payload in self.entries)
+
+    @classmethod
+    def pack(cls, items):
+        return cls((item["app_id"], zlib.compress(json.dumps(item, allow_nan=False).encode(), level=1))
+                   for item in items)
+
+    def __len__(self):
+        return len(self.entries)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return list(RetainedRows(self.entries[index]))
+        item = json.loads(zlib.decompress(self.entries[index][1]))
+        # Preserve the Python analysis model for internal snapshot callers.
+        for field in ("developers", "publishers"):
+            if item.get(field) is not None:
+                item[field] = tuple(item[field])
+        for field in ("comparison", "best_offer_comparison"):
+            if item.get(field) and "alternatives" in item[field]:
+                item[field]["alternatives"] = tuple(item[field]["alternatives"])
+        return item
+
+    def __eq__(self, other):
+        if isinstance(other, RetainedRows):
+            return self.entries == other.entries
+        return list(self) == other
+
+    def response(self, metadata):
+        """Build the ordinary API response without rebuilding the Python row graph."""
+        body = BytesIO()
+        # Replace the closing brace with the final field. All values use json.dumps.
+        body.write(json.dumps(metadata, allow_nan=False).encode()[:-1])
+        body.write(b', "items": [')
+        for index, (_, payload) in enumerate(self.entries):
+            if index:
+                body.write(b", ")
+            body.write(zlib.decompress(payload))
+        body.write(b"]}")
+        return body.getvalue()
+
+
 class Job:
     def __init__(self, identifier, config, owner, order, creator_request=None, library=False, offer_basis="game"):
         self.id = secrets.token_urlsafe(24)
@@ -221,6 +271,7 @@ class Job:
         self.lock = threading.RLock()
         self.updated = time.monotonic()
         self.created = self.updated
+        self.retained_bytes = 0
         self.data = {"state": "queued", "message": "Queued — waiting for the current comparison.",
                      "profile": identifier, "home": config.home.region, "regions": [r.region for r in config.alternatives], "order": order,
                      "total": 0, "items": [], "rates": [], "warnings": [], "error": None, "offer_basis": offer_basis,
@@ -235,12 +286,20 @@ class Job:
             if "catalogs" in values:
                 values["catalogs"] = {key: page for key, page in values["catalogs"].items()
                                       if key not in self.excluded_catalog_ids}
-            self.data.update(values)
+            if values.get("state", self.data["state"]) in TERMINAL:
+                result = {**self.data, **values}
+                rows = result.pop("items")
+                if not isinstance(rows, RetainedRows):
+                    rows = RetainedRows.pack(rows)
+                self.retained_bytes = rows.size + len(json.dumps({**result, "items": []}, allow_nan=False).encode())
+                self.data = {**result, "items": rows}
+            else:
+                self.data.update(values)
             self.updated = time.monotonic()
 
     def append(self, item):
         with self.lock:
-            if item["app_id"] in self.excluded_app_ids:
+            if self.data["state"] in TERMINAL or item["app_id"] in self.excluded_app_ids:
                 return
             if self.creator_request and "creator_ids" in item:
                 item = {**item, "creator_ids": [key for key in item["creator_ids"] if key not in self.excluded_catalog_ids]}
@@ -249,14 +308,28 @@ class Job:
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
             self.updated = time.monotonic()
 
-    def snapshot(self):
+    def _snapshot(self):
         with self.lock:
-            result = {**self.data, "items": list(self.data["items"]),
-                      "rates": list(self.data["rates"]), "warnings": list(self.data["warnings"])}
+            result = {**self.data, "rates": list(self.data["rates"]), "warnings": list(self.data["warnings"])}
+            if not isinstance(result["items"], RetainedRows):
+                result["items"] = list(result["items"])
             if "catalogs" in result:
                 result["catalogs"] = deepcopy(result["catalogs"])
                 result["creator_request"] = deepcopy(result["creator_request"])
             return result
+
+    def snapshot(self):
+        result = self._snapshot()
+        if isinstance(result["items"], RetainedRows):
+            result["items"] = list(result["items"])
+        return result
+
+    def response(self):
+        result = self._snapshot()
+        if isinstance(result["items"], RetainedRows):
+            rows = result.pop("items")
+            return rows.response(result)
+        return result
 
     def remove_titles(self, app_ids):
         """Forget comparison records, retaining only IDs to reject late worker results.
@@ -268,14 +341,19 @@ class Job:
             removed = set(app_ids)
             if len(removed | self.excluded_app_ids) > 10000:
                 raise InputError("This comparison supports up to 10,000 removed product IDs.")
-            known = {item["app_id"] for item in self.data["items"]}
+            rows = self.data["items"]
+            if isinstance(rows, RetainedRows):
+                known = {key for key, _ in rows.entries}
+                kept = RetainedRows((key, payload) for key, payload in rows.entries if key not in removed)
+            else:
+                known = {item["app_id"] for item in rows}
+                kept = [item for item in rows if item["app_id"] not in removed]
             known.update(item.app_id for item in self.loaded_items or ())
             for page in self.data.get("catalogs", {}).values():
                 known.update(item["app_id"] for item in page["products"])
                 page["products"] = [item for item in page["products"] if item["app_id"] not in removed]
             count = len((removed - self.excluded_app_ids) & known)
             self.excluded_app_ids.update(removed)
-            self.data["items"] = [item for item in self.data["items"] if item["app_id"] not in removed]
             if self.loaded_items is not None:
                 self.loaded_items = tuple(item for item in self.loaded_items if item.app_id not in removed)
             for app_id in removed:
@@ -287,10 +365,9 @@ class Job:
                 self.creator_request["app_ids"] = [app_id for app_id in self.creator_request["app_ids"] if app_id not in removed]
                 for key, ids in self.creator_request.get("catalog_memberships", {}).items():
                     self.creator_request["catalog_memberships"][key] = [app_id for app_id in ids if app_id not in removed]
-            self.data["total"] = max(0, self.data["total"] - count)
+            total = max(0, self.data["total"] - count)
             noun = "products" if self.creator_request else "games"
-            self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}."
-            self.updated = time.monotonic()
+            self.update(items=kept, total=total, message=f"Checked {len(kept)} of {total} {noun}.")
 
     def remove_catalogs(self, catalog_ids, orphan_app_ids=()):
         """Drop private catalog state and exclusive products, preserving shared titles."""
@@ -317,8 +394,10 @@ class Job:
             for key in removed:
                 self.data.get("catalogs", {}).pop(key, None)
                 self.creator_request.get("catalog_memberships", {}).pop(key, None)
-            self.data["items"] = [{**item, "creator_ids": [key for key in item["creator_ids"] if key not in excluded]}
-                                  if "creator_ids" in item else item for item in self.data["items"]]
+            rows = self.data["items"]
+            revised = ({**item, "creator_ids": [key for key in item["creator_ids"] if key not in excluded]}
+                       if "creator_ids" in item else item for item in rows)
+            self.data["items"] = RetainedRows.pack(revised) if isinstance(rows, RetainedRows) else list(revised)
             if self.creator_request.get("creator_id") in excluded:
                 self.creator_request.clear()
                 self.creator_request.update(mode="products", app_ids=[item.app_id for item in self.loaded_items or () if item.app_id not in orphaned])
@@ -343,7 +422,7 @@ class CancellableHttpClient:
 class JobManager:
     def __init__(self, data_directory, *, api_key="", max_jobs=20, max_games=1000,
                  runner=None, start_worker=True, batch_policy=BatchPolicy(),
-                 max_completed_jobs=100, completed_bytes=32 * 1024 * 1024):
+                 max_completed_jobs=100, completed_bytes=64 * 1024 * 1024):
         self.data_directory = Path(data_directory)
         self.api_key = api_key
         self.max_jobs, self.max_games = max_jobs, max_games
@@ -403,12 +482,12 @@ class JobManager:
                     job.catalog_warnings = list(source_job.catalog_warnings)
                     job.excluded_app_ids.update(source_job.excluded_app_ids)
                     job.excluded_catalog_ids.update(source_job.excluded_catalog_ids)
+                    if creator_request:
+                        job.data["catalogs"] = deepcopy(source_job.data["catalogs"])
                 job.comparison_id = source_job.comparison_id
                 job.previous_job_id = source_job.id
                 job.data.update(previous_job_id=source_job.id, total=len(job.loaded_items),
                                 message="Queued — updating comparison currencies.")
-                if creator_request:
-                    job.data["catalogs"] = deepcopy(source_job.snapshot()["catalogs"])
             self.jobs[job.id] = job
             emit("job_queued", job_id=job.id)
             self.queue.put_nowait(job)
@@ -420,11 +499,12 @@ class JobManager:
         completed = sorted((job for job in self.jobs.values() if job.data["state"] in TERMINAL),
                            key=lambda job: job.updated, reverse=True)
         for job in completed:
-            size = len(json.dumps(job.snapshot(), ensure_ascii=True).encode("utf-8"))
+            size = job.retained_bytes
+            if now - job.updated >= 3600 or count >= self.max_completed_jobs or total + size > self.completed_bytes:
+                self.jobs.pop(job.id, None)
+                continue
             count += 1
             total += size
-            if now - job.updated >= 3600 or count > self.max_completed_jobs or total > self.completed_bytes:
-                self.jobs.pop(job.id, None)
 
     def change_currencies(self, source_job, config, owner):
         """Queue a new comparison of a completed job's exact loaded selection."""
@@ -463,6 +543,7 @@ class JobManager:
                 self.execute(job)
             finally:
                 self.queue.task_done()
+                del job
 
     def execute(self, job):
         with job_context(job.id):
@@ -485,7 +566,7 @@ class JobManager:
                     job.update(state="failed", error="Could not complete the comparison. Steam or the exchange-rate service may be unavailable. Try again shortly.",
                                message="Comparison could not be completed.")
             finally:
-                result = job.snapshot()
+                result = job.data
                 if result["state"] == "failed":
                     diagnostic.setdefault("category", result.get("error_code") or "comparison_failed")
                 emit("job_failed" if result["state"] == "failed" else "job_finished",
@@ -874,7 +955,7 @@ class WebApplication:
                                                  "previous_job_id": job.id})
             if match[2] == "/cancel":
                 self.manager.cancel_job(job)
-            return respond("200 OK", job.snapshot())
+            return respond("200 OK", job.response())
         return respond("404 Not Found", {"error": "Not found."})
 
 
