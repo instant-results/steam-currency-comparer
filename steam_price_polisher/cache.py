@@ -52,7 +52,13 @@ class SQLiteCache:
 
     @contextmanager
     def connection_scope(self) -> Iterator[None]:
-        """Reuse this thread's connection; each cache operation still commits separately."""
+        """Reuse one connection per cache instance and thread.
+
+        The outermost scope owns the connection and closes it on every exit.
+        Nested scopes borrow it. Each cache operation still commits or rolls
+        back independently, so a later failure preserves earlier writes.
+        Outside a scope, each operation opens and closes its own connection.
+        """
         if getattr(self._connections, "connection", None) is not None:
             yield
             return
