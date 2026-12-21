@@ -1042,15 +1042,30 @@ send its `ETag` unchanged in `If-None-Match` on the next poll for the same job.
 A `304 Not Modified` response has no body. Keep the current rows, cursor and
 tag. Stop polling when the job finishes.
 
-The browser waits 1.2 seconds after each successful active poll. It requests
-a full snapshot on reload or reconnection. Omitting both `If-None-Match` and
-`X-Wishlist-Cursor` always requests a full snapshot. Authorization is required
-on every poll. Polling does not extend the lifetime of a finished job.
+The browser waits 1.2 seconds after each successful active poll. It restarts
+without a validator on reload or reconnection. Omit `If-None-Match`,
+`X-Wishlist-Cursor` and `X-Job-Progress` to request a full snapshot. Every
+poll requires authorization. Polling does not extend the lifetime of a finished job.
+
+### Progress during currency updates and game additions
+
+The browser keeps the displayed wishlist available and sends
+`X-Job-Progress: 1` when polling a wishlist currency update or manual game
+addition. Active jobs return only `state`, `message`, `total` and `checked`.
+Use `checked` for the progress bar. Older servers return the full snapshot,
+so clients can use the length of `items` when `checked` is absent.
+
+Keep sending the header on each poll, including retries. Active progress
+responses have their own ETags. An unchanged poll can still return 304.
+When the job ends, the server returns the full snapshot. The browser replaces
+the displayed comparison on `complete` or `partial` and keeps the previous
+results on `failed` or `cancelled`. A nonempty `X-Wishlist-Cursor` takes
+precedence over the progress header.
 
 ### Incremental wishlist results
 
-The browser opts in for ordinary wishlist comparisons. Catalogs, libraries,
-manual additions and currency updates continue to use full snapshots on change.
+The browser opts in for ordinary wishlist comparisons. Catalog and library
+polls continue to use full snapshots on change.
 
 1. Send `X-Wishlist-Cursor: start` without a tag to get all available rows.
    An incremental wishlist response includes a `row_cursor` object with

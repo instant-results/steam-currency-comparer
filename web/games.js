@@ -270,11 +270,12 @@
     const current = batch;
     if (!current?.job) return;
     try {
-      const {data, scheduleNextPoll} = await pollJob(current.job, tag, pollBatch);
+      const {data, scheduleNextPoll} = await pollJob(current.job, tag, pollBatch, {progressOnly: true});
       if (batch !== current) return;
       if (data === null) { pollTimer = scheduleNextPoll(); return; }
       $("progress-label").textContent = `Adding games: ${data.message}`;
-      $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
+      $("progress").max = Math.max(data.total, 1);
+      $("progress").value = data.checked ?? data.items.length;
       if (!["complete", "partial", "cancelled", "failed"].includes(data.state)) { pollTimer = scheduleNextPoll(); return; }
       if (!["complete", "partial"].includes(data.state)) { fail(data.error || "Addition cancelled. Existing results remain available; retry queued games when ready."); return; }
       const delivered = readding.size ? new Set(data.items.map(item => item.app_id)) : null;

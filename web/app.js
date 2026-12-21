@@ -782,12 +782,13 @@ async function pollWishlistCurrencies(tag) {
   const pending = pendingCurrency;
   if (!pending?.job) return;
   try {
-    const {data, scheduleNextPoll} = await pollJob(pending.job, tag, pollWishlistCurrencies);
+    const {data, scheduleNextPoll} = await pollJob(pending.job, tag, pollWishlistCurrencies, {progressOnly: true});
     if (pendingCurrency !== pending) return;
     if (data === null) { timer = scheduleNextPoll(); return; }
     const terminal = ["complete", "partial", "cancelled", "failed"].includes(data.state);
     $("progress-label").textContent = `Updating to ${currencyLabel(pending.request)}: ${data.message}`;
-    $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
+    $("progress").max = Math.max(data.total, 1);
+    $("progress").value = data.checked ?? data.items.length;
     if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; }
     if (!terminal) { timer = scheduleNextPoll(); return; }
     preserveComparisonScroll(() => {
@@ -1369,11 +1370,13 @@ async function request(path, {onResponse, ...options} = {}) {
 }
 
 // Only the next successful poll in this chain inherits the validator.
-// New jobs, reloads and error retries always start with a full snapshot.
-async function pollJob(target, tag, pollAgain, cursor) {
+// Reloads and retries start without a validator. Replacement jobs only need
+// counts until the server returns the final snapshot.
+async function pollJob(target, tag, pollAgain, {cursor, progressOnly} = {}) {
   const headers = {Authorization: `Bearer ${target.token}`};
   if (tag) headers["If-None-Match"] = tag;
   if (cursor) headers["X-Wishlist-Cursor"] = cursor;
+  else if (progressOnly) headers["X-Job-Progress"] = "1";
   let nextTag;
   const data = await request(`/api/jobs/${target.id}`, {
     headers, onResponse: response => { nextTag = response.headers?.get("ETag"); }
@@ -1415,7 +1418,7 @@ async function poll(previous) {
     let prefix = previous?.job === currentJob ? previous.prefix : null;
     const cursor = prefix ? `${currentJob.id}:${prefix.generation}:${prefix.rows.length}` : "start";
     const {data, scheduleNextPoll} = await pollJob(currentJob, previous?.tag,
-      tag => poll({job: currentJob, prefix, tag}), cursor);
+      tag => poll({job: currentJob, prefix, tag}), {cursor});
     if (job !== currentJob) return;
     if (data === null) { timer = scheduleNextPoll(); return; }
     // Offset zero always replaces the table, even when the replacement is empty.

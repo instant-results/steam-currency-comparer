@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Download only progress while updating wishlist currencies or adding games.
+  The current table stays visible until the replacement results are ready.
 - Keep wishlist removals in the browser tab so checking prices can continue
   without reloading earlier results. Currency updates skip removed games once
   their Undo window closes.

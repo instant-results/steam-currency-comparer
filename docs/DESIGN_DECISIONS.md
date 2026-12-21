@@ -231,6 +231,18 @@ Check desktop and narrow layouts for a consistent 6px caption inset, unchanged
 input text padding and no page overflow. Verify label associations and dropdown
 keyboard behavior. Keep the library control behind its existing feature flag.
 
+## Showing results during wishlist updates
+
+Keep the current comparison visible while updating currencies or adding games.
+Update the progress bar as work advances. Apply the replacement rows and their
+currencies together on completion or partial success. On failure or cancellation,
+keep the prior comparison available.
+
+**Open question for user testing.** Do people prefer to keep using the current
+table while the progress bar advances, or to clear the table and see new results
+appear in batches? Revisit this separately for currency changes and game additions
+when we have feedback from users.
+
 ## Individual game additions
 
 Use the existing profile field for a public profile, game App ID, Steam app URL

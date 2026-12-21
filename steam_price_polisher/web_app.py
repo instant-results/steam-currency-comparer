@@ -338,14 +338,18 @@ class Job:
     def response(self):
         return self.poll()[1]
 
-    def poll(self, if_none_match="", cursor=""):
+    def poll(self, if_none_match="", cursor="", *, progress_only=False):
         """Capture a validator and its snapshot atomically, before encoding rows."""
         with self.lock:
             tag = f'"{self.id}-{self._revision}"'
-            incremental = cursor and not (self.creator_request or self.library or self.previous_job_id)
+            wishlist = not (self.creator_request or self.library)
+            incremental = cursor and wishlist and not self.previous_job_id
+            progress = progress_only and wishlist and not cursor and self.data["state"] not in TERMINAL
             checked = len(self.data["items"])
             offset = 0
-            if incremental:
+            if progress:
+                tag = f'"{self.id}-progress-{self._revision}"'
+            elif incremental:
                 # The validator describes the assembled state, not the bytes of a suffix.
                 tag = f'W/"{self.id}-rows-{self._revision}"'
                 prefix = f"{self.id}:{self._row_generation}:"
@@ -361,6 +365,10 @@ class Job:
                     for value in if_none_match.split(",")
                 ):
                     return tag, None
+            if progress:
+                # The browser keeps the displayed result until the replacement finishes.
+                return tag, {"state": self.data["state"], "message": self.data["message"],
+                             "total": self.data["total"], "checked": checked}
             result = self._snapshot(offset)
             if incremental:
                 result["row_cursor"] = {"generation": self._row_generation, "offset": offset, "checked": checked}
@@ -1039,9 +1047,12 @@ class WebApplication:
             if match[2] == "/cancel":
                 self.manager.cancel_job(job)
                 return respond("200 OK", job.response())
-            tag, snapshot = job.poll(environ.get("HTTP_IF_NONE_MATCH", ""),
-                                     environ.get("HTTP_X_WISHLIST_CURSOR", ""))
-            headers.append(("Vary", "X-Wishlist-Cursor"))
+            tag, snapshot = job.poll(
+                environ.get("HTTP_IF_NONE_MATCH", ""),
+                cursor=environ.get("HTTP_X_WISHLIST_CURSOR", ""),
+                progress_only=environ.get("HTTP_X_JOB_PROGRESS") == "1",
+            )
+            headers.append(("Vary", "X-Wishlist-Cursor, X-Job-Progress"))
             headers.append(("ETag", tag))
             if snapshot is None:
                 start_response("304 Not Modified", headers)
