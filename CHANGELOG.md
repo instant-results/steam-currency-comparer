@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reuse the SQLite cache connection while comparing prices. Completed cache
+  writes remain available if a comparison is cancelled.
 - Cancelling a queued comparison immediately frees its slot. The same user
   can submit another comparison while the worker is still busy.
 - Compress completed comparison rows in memory and double the result budget.

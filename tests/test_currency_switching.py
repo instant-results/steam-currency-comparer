@@ -78,6 +78,51 @@ class CurrencySwitchingTests(unittest.TestCase):
                           if "input_json" in query else query["cc"][0])
         return output
 
+    def assert_analysis_cleanup(self, expected_state):
+        job = self.manager.submit("example", ComparisonConfig(), "owner")
+        self.assertIs(self.manager.queue.get_nowait(), job)
+        connect = sqlite3.connect
+        connections = []
+        append = job.append
+        analysis_connections = set()
+
+        def track_connect(*args, **kwargs):
+            connection = connect(*args, **kwargs)
+            connections.append(connection)
+            return connection
+
+        def on_row(item):
+            append(item)
+            # A row must arrive while the analysis connection is still open.
+            connection = connections[-1]
+            connection.execute("SELECT 1").fetchone()
+            analysis_connections.add(connection)
+            if expected_state == "cancelled":
+                self.manager.cancel_job(job)
+            elif expected_state == "failed":
+                raise RuntimeError("interrupted after first row")
+
+        try:
+            with patch("sqlite3.connect", track_connect), patch.object(job, "append", on_row):
+                self.manager.execute(job)
+        finally:
+            self.manager.queue.task_done()
+
+        self.assertEqual(job.data["state"], expected_state)
+        self.assertEqual(len(analysis_connections), 1)
+        for connection in connections:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute("SELECT 1")
+
+    def test_analysis_closes_connection_on_completion(self):
+        self.assert_analysis_cleanup("complete")
+
+    def test_analysis_closes_connection_on_cancellation(self):
+        self.assert_analysis_cleanup("cancelled")
+
+    def test_analysis_closes_connection_on_failure(self):
+        self.assert_analysis_cleanup("failed")
+
     def test_baseline_swap_reuses_both_offer_sets_without_discovery_or_http(self):
         source = self.initial()
         before = deepcopy(source.snapshot())

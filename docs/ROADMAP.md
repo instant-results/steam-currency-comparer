@@ -19,6 +19,8 @@ Catalog searches can now jump directly to an added organization. See the
   comparisons.
 - **Completed**. Cancelling a queued comparison frees its slot immediately
   so the same user can submit again when capacity permits.
+- **Completed**. Price comparisons reuse a SQLite connection while each cache
+  update commits independently.
 
 ## Completed in 0.11.0
 
