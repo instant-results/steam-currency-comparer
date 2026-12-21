@@ -133,7 +133,8 @@ test("final wishlist suffix is assembled before saving, even with a pending remo
   assert.equal(ctx.run('saved.displayed.data.items.map(row => row.app_id).join()'), "2,3");
   assert.equal(ctx.run('saved.displayed.data.row_cursor'), undefined);
   assert.equal(ctx.get("notice").textContent, "Final warning");
-  assert.equal(ctx.get("progress").max, 2);
+  assert.equal(ctx.get("progress").max, 3);
+  assert.equal(ctx.get("progress").value, 3);
   ctx.get("removal-notices").children[0].children[1].listeners.click();
   assert.equal(ctx.run('saved.displayed.data.items.map(row => row.app_id).join()'), "1,2,3");
 });
@@ -201,7 +202,8 @@ test("wishlist uses server counts through 304, removal, Undo and terminal replac
   ctx.run('removeWishlistTitle("1")');
   await ctx.next();
   assert.equal(ctx.run('items.map(row => row.app_id).join()'), "2,3");
-  assert.equal(ctx.get("progress").max, 4);
+  assert.equal(ctx.get("progress").max, 5);
+  assert.equal(ctx.get("progress").value, 3);
   ctx.get("removal-notices").children[0].children[1].listeners.click();
   await ctx.next();
   assert.equal(ctx.run('items.map(row => row.app_id).join()'), "1,2,3,4");
@@ -210,6 +212,42 @@ test("wishlist uses server counts through 304, removal, Undo and terminal replac
   const id = "a".repeat(32);
   assert.deepEqual(ctx.calls.map(c => c.headers["X-Wishlist-Cursor"]),
     ["start", id+":1:2", id+":1:2", id+":1:3", id+":1:4"]);
+});
+
+test("finalized local removal preserves the cursor through append and full recovery", async () => {
+  const ctx = pollingSetup();
+  const recovered = activeRows(["1","2","3","4"]);
+  recovered.data.state = "complete";
+  ctx.replies.push(activeRows(["1","2"]), {status:304}, activeRows(["3"], 2), new Error("offline"), recovered);
+  await ctx.run("poll()");
+  ctx.run('removeWishlistTitle("1")');
+  const renders = ctx.run("renders");
+  await ctx.next(7000);
+  assert.equal(ctx.run("renders"), renders);
+  await ctx.next();
+  await ctx.next();
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "2,3");
+  assert.equal(ctx.get("progress").value, 3);
+  await ctx.next();
+  await ctx.next(4000);
+  assert.equal(ctx.run('items.map(row => row.app_id).join()'), "2,3,4");
+  const id = "a".repeat(32);
+  assert.deepEqual(ctx.calls.map(c => c.headers["X-Wishlist-Cursor"]),
+    ["start", id+":1:2", id+":1:2", id+":1:3", "start"]);
+});
+
+test("completion with every game hidden preserves the empty selection and Undo", async () => {
+  const ctx = pollingSetup();
+  const final = activeRows([], 1);
+  Object.assign(final.data, {state:"complete", total:1});
+  ctx.replies.push(activeRows(["1"]), final);
+  await ctx.run("setBusy(true); poll()");
+  ctx.run('removeWishlistTitle("1")');
+  await ctx.next();
+  assert.equal(ctx.run("displayedWishlist.data.items.length"), 0);
+  assert.match(ctx.get("empty").querySelector("h3").textContent, /All titles removed/);
+  ctx.get("removal-notices").firstElementChild.children[1].listeners.click();
+  assert.equal(ctx.run("displayedWishlist.data.items[0].app_id"), "1");
 });
 
 test("a server reset replaces removed rows and continues with the new generation", async () => {
