@@ -25,14 +25,14 @@ class CurrencySwitchingTests(unittest.TestCase):
         self.manager = JobManager(self.path, start_worker=False, batch_policy=BatchPolicy(price_size=1))
         self.app = WebApplication(self.manager)
         self.http = BatchHttpFixture(self.price)
-        self.steam = self.enterContext(patch("steam_price_polisher.web_app.SteamClient")).return_value
+        self.steam = self.enterContext(patch("steam_price_polisher.job_runner.SteamClient")).return_value
         self.steam.get_wishlist.return_value = WishlistResult(
             (WishlistItem("20", "Zulu", priority=1), WishlistItem("10", "Alpha", priority=2)), "mock")
-        nbp = self.enterContext(patch("steam_price_polisher.web_app.NbpExchangeRateProvider")).return_value
+        nbp = self.enterContext(patch("steam_price_polisher.job_runner.NbpExchangeRateProvider")).return_value
         values = {"USD": 4, "EUR": 5, "GBP": 6, "NOK": .4}
         nbp.get_rate_details.side_effect = lambda currencies: {
             code: ExchangeRate(code, values[code], "2026-10-19") for code in currencies}
-        self.enterContext(patch("steam_price_polisher.web_app.SteamBatchProvider",
+        self.enterContext(patch("steam_price_polisher.job_runner.SteamBatchProvider",
             side_effect=lambda http, **kwargs: SteamBatchProvider(self.http, **kwargs)))
 
     @staticmethod

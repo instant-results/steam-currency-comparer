@@ -53,5 +53,5 @@ class BatchHttpFixture:
 
 
 def mock_batch_prices(price):
-    return patch('steam_price_polisher.web_app.SteamBatchProvider',
+    return patch('steam_price_polisher.job_runner.SteamBatchProvider',
         side_effect=lambda http, **kwargs: SteamBatchProvider(BatchHttpFixture(price), **kwargs))

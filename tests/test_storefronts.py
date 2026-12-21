@@ -79,9 +79,9 @@ class StorefrontTests(unittest.TestCase):
             manager = JobManager(Path(directory), start_worker=False)
             fixture = BatchHttpFixture(lambda app, country, code: RegionalPriceResult.available(
                 StorePrice(country, code, 20, 40, 50), "Example"))
-            with patch("steam_price_polisher.web_app.SteamClient") as steam, \
-                 patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, \
-                 patch("steam_price_polisher.web_app.SteamBatchProvider", side_effect=lambda http, **kw: SteamBatchProvider(fixture, **kw)):
+            with patch("steam_price_polisher.job_runner.SteamClient") as steam, \
+                 patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, \
+                 patch("steam_price_polisher.job_runner.SteamBatchProvider", side_effect=lambda http, **kw: SteamBatchProvider(fixture, **kw)):
                 steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10", "Example"),), "fixture")
                 nbp.return_value.get_rate_details.side_effect = lambda codes: {
                     code: ExchangeRate(code, 1 + index, "2026-10-20") for index, code in enumerate(codes)}

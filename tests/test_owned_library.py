@@ -86,7 +86,7 @@ class LibraryJobTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(); self.addCleanup(self.directory.cleanup)
         self.manager = JobManager(self.directory.name, api_key="test-only-key", start_worker=False)
-        self.manager.gate = Mock()
+        self.manager.gate.wait = Mock()
         self.app = WebApplication(self.manager, owned_library_enabled=True)
 
     def request(self, path, method="GET", body=None, token="", **overrides):
@@ -137,7 +137,7 @@ class LibraryJobTests(unittest.TestCase):
                     table_payload("A", "2026-09-08", USD=4, EUR=4))
         def price(app_id, region, currency):
             return replace(RegionalPriceResult.available(StorePrice(region,currency,10,10,0), "Alpha" if app_id == "10" else "Zebra"), developers=("Studio",), publishers=("Publisher",))
-        with patch("steam_price_polisher.web_app.UrllibJsonHttpClient") as factory, patch.object(SteamClient,"get_regional_price",side_effect=price) as prices, mock_batch_prices(prices):
+        with patch("steam_price_polisher.job_runner.UrllibJsonHttpClient") as factory, patch.object(SteamClient,"get_regional_price",side_effect=price) as prices, mock_batch_prices(prices):
             factory.return_value.get_json.side_effect = upstream
             first = self.submit(); self.manager.execute(first)
             self.assertEqual(first.snapshot()["state"], "complete")
@@ -158,9 +158,9 @@ class LibraryJobTests(unittest.TestCase):
                      ("test-only-key", {"response": {"game_count": 0}}, None, "complete"),
                      ("test-only-key", {"response": {"game_count": 2,"games": [{"appid": 1}, {"appid": 2}]}}, "library_limit", "failed")]
         for key, payload, code, state in scenarios:
-            manager = JobManager(self.directory.name,api_key=key,max_games=1,start_worker=False); manager.gate = Mock()
+            manager = JobManager(self.directory.name,api_key=key,max_games=1,start_worker=False); manager.gate.wait = Mock()
             job = manager.submit(PROFILE,ComparisonConfig(),"test",order="name",library=True)
-            with patch("steam_price_polisher.web_app.UrllibJsonHttpClient") as factory, patch("steam_price_polisher.web_app.CachedExchangeRateProvider") as rates:
+            with patch("steam_price_polisher.job_runner.UrllibJsonHttpClient") as factory, patch("steam_price_polisher.job_runner.CachedExchangeRateProvider") as rates:
                 factory.return_value.get_json.return_value = payload
                 manager.execute(job)
                 self.assertEqual(job.snapshot()["state"],state)

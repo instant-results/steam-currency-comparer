@@ -90,8 +90,8 @@ class GameAdditionTests(unittest.TestCase):
         job = self.manager.jobs[result["data"]["id"]]
         self.manager.queue.get_nowait(); self.manager.queue.task_done()
         price = lambda app, region, currency: RegionalPriceResult.available(StorePrice(region, currency, 10), "Game " + app)
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, mock_batch_prices(price), patch(
-                "steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp:
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, mock_batch_prices(price), patch(
+                "steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp:
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-10-23")}
             self.manager.execute(job)
             self.assertEqual(job.data["state"], "complete", job.data)

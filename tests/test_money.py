@@ -6,7 +6,7 @@ from pathlib import Path
 from steam_price_polisher.comparison import compare_game
 from steam_price_polisher.configuration import REGION_CURRENCIES
 from steam_price_polisher.models import ExchangeRate, StorePrice
-from steam_price_polisher.web_app import rates_to_baseline
+from steam_price_polisher.job_runner import rates_to_baseline
 
 
 def compare(home, other, amount, quote, baseline, expected):

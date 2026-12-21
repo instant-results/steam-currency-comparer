@@ -78,7 +78,7 @@ def _safe_fields(fields):
 _ROOT = Path(__file__).resolve().parent.parent
 _CODE_FILES = {"serve_web.py", "steam_wishlist_compare.py"} | {
     "steam_price_polisher/" + name for name in (
-        "event_log.py", "web_app.py", "http_client.py", "request_policy.py", "steam_access.py",
+        "event_log.py", "web_app.py", "job_runner.py", "http_client.py", "request_policy.py", "steam_access.py",
         "exchange_rates.py", "cache.py", "price_service.py", "analysis.py", "comparison.py",
         "configuration.py", "models.py", "owned_library.py", "batching.py",
     )

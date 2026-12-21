@@ -199,7 +199,7 @@ class CreatorApiTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.manager = JobManager(self.directory.name, start_worker=False)
-        self.manager.gate = Mock()
+        self.manager.gate.wait = Mock()
         self.app = WebApplication(self.manager)
 
     def request(self, path, method="GET", body=None, token="", **overrides):
@@ -221,7 +221,7 @@ class CreatorApiTests(unittest.TestCase):
         return self.manager.jobs[result["data"]["id"]]
 
     def execute(self, job, free_ids=()):
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             nbp.return_value.get_rate_details.return_value = {
                 "USD": ExchangeRate("USD", 4, "2026-10-02"), "EUR": ExchangeRate("EUR", 4.3, "2026-10-02")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: (
@@ -386,7 +386,7 @@ class CreatorApiTests(unittest.TestCase):
         selector = {"kind": "developer", "name": "Unknown studio"}
         job = self.submit(mode="catalog", creator_id=selector_id(selector), selector=selector)
         with patch.object(self.manager.catalogs, "get_page", return_value={"products": [], "total": 0,
-                "has_more": False, "next_start": 12, "source": "live"}), patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp:
+                "has_more": False, "next_start": 12, "source": "live"}), patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp:
             self.manager.execute(job)
         nbp.assert_not_called()
         self.assertEqual(job.snapshot()["state"], "complete")

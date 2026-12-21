@@ -26,7 +26,7 @@ class WebAppTests(unittest.TestCase):
         for stage in ("wishlist", "vanity", "rates", "prices", "name_prefetch"):
             with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
                 manager = JobManager(directory, start_worker=False, api_key="secret")
-                manager.gate = Mock()
+                manager.gate.wait = Mock()
                 identifier = "https://steamcommunity.com/id/example" if stage == "vanity" else PROFILE
                 job = manager.submit(identifier, ComparisonConfig(), "test",
                                      order="name" if stage == "name_prefetch" else "priority")
@@ -47,7 +47,7 @@ class WebAppTests(unittest.TestCase):
                     response.read.return_value = json.dumps(payload).encode()
                     return response
                 with patch.object(raw_client._opener, "open", side_effect=respond) as requests, patch(
-                    "steam_price_polisher.web_app.UrllibJsonHttpClient", return_value=raw_client
+                    "steam_price_polisher.job_runner.UrllibJsonHttpClient", return_value=raw_client
                 ):
                     manager.execute(job)
                 self.app = WebApplication(manager)
@@ -513,7 +513,7 @@ class WebAppTests(unittest.TestCase):
 
     def test_analysis_integrates_prices_rates_and_cache_resume(self):
         job = self.submit(); stored = self.manager.jobs[job["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10", "Test Game"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult(
@@ -538,7 +538,7 @@ class WebAppTests(unittest.TestCase):
         for region, currency in (("pl", "PLN"), ("us", "USD"), ("de", "EUR")):
             cache.put_price("10", region, currency, RegionalPriceResult.available(
                 StorePrice(region, currency, 12, 12, 0), "Old Game"))
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult(
@@ -560,7 +560,7 @@ class WebAppTests(unittest.TestCase):
     def test_partial_results_hide_upstream_error_details(self):
         from steam_price_polisher.steam_access import SteamTemporaryError
         job = self.submit(); stored = self.manager.jobs[job["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = SteamTemporaryError("secret", app_id="10", region="pl")
@@ -572,7 +572,7 @@ class WebAppTests(unittest.TestCase):
         from steam_price_polisher.models import WishlistFailure
         created = self.submit()
         stored = self.manager.jobs[created["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam:
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam:
             steam.return_value.get_wishlist.return_value = WishlistResult((), "failed", failure=WishlistFailure.TLS)
             self.manager.execute(stored)
         self.assertEqual(stored.snapshot()["state"], "failed")
@@ -582,7 +582,7 @@ class WebAppTests(unittest.TestCase):
     def test_755_game_wishlist_passes_size_validation(self):
         created = self.submit()
         stored = self.manager.jobs[created["id"]]
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.CachedExchangeRateProvider") as rates, patch("steam_price_polisher.web_app.AnalysisRunner") as runner:
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.CachedExchangeRateProvider") as rates, patch("steam_price_polisher.job_runner.AnalysisRunner") as runner:
             steam.return_value.get_wishlist.return_value = WishlistResult(tuple(WishlistItem(str(i + 1)) for i in range(755)), "mock")
             rates.return_value.get_rate_details.return_value = {"PLN": ExchangeRate("PLN", 1, None), "USD": ExchangeRate("USD", 4, "2026-09-08")}
             runner.return_value.run.return_value = iter(())
@@ -595,7 +595,7 @@ class WebAppTests(unittest.TestCase):
     def test_non_pln_baseline_converts_both_legs_and_preserves_rate_dates(self):
         _, config = validate_request({"identifier": PROFILE, "home": "gb", "regions": ["no", "pl"]})
         stored = self.manager.submit(PROFILE, config, "test-gbp")
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             steam.return_value.get_wishlist.return_value = WishlistResult((WishlistItem("10"),), "mock")
             nbp.return_value.get_rate_details.return_value = {"NOK": ExchangeRate("NOK", .4, "2026-09-08"), "GBP": ExchangeRate("GBP", 5, "2026-09-09")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult.available(StorePrice(region, currency, {"gb":10,"no":100,"pl":60}[region]), "Game")
@@ -625,7 +625,7 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(len(config.alternatives), 4)
 
     def test_example_mode_loads_curated_wishlist_including_witcher_3(self):
-        from steam_price_polisher.web_app import EXAMPLE_WISHLIST
+        from steam_price_polisher.job_runner import EXAMPLE_WISHLIST
         identifier, config = validate_request({"identifier": "example", "regions": ["us", "de"]})
         self.assertEqual(identifier, "example")
         self.assertEqual(len(EXAMPLE_WISHLIST), 7)
@@ -636,7 +636,7 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("1245620", app_ids)
 
         stored = self.manager.submit("example", config, "test-example")
-        with patch("steam_price_polisher.web_app.SteamClient") as steam, patch("steam_price_polisher.web_app.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
+        with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.NbpExchangeRateProvider") as nbp, mock_batch_prices(steam.return_value.get_regional_price):
             nbp.return_value.get_rate_details.return_value = {"USD": ExchangeRate("USD", 4, "2026-09-08"), "EUR": ExchangeRate("EUR", 4.3, "2026-09-08")}
             steam.return_value.get_regional_price.side_effect = lambda app, region, currency: RegionalPriceResult.available(StorePrice(region, currency, 50, 50, 0), "Game " + app)
             self.manager.execute(stored)
