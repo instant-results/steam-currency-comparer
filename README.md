@@ -327,6 +327,10 @@ Search and comparison requests share the same Steam request gate.
 [Lifecycle tests](tests/test_job_lifecycle.py) inject a runner and disable the
 background worker to exercise the queue without HTTP requests.
 
+After authorization, `job_polling.py` handles ETags and wishlist cursors.
+It captures each response and its revision under the job lock, then releases
+the lock before decoding retained rows. See the [polling protocol](docs/USAGE.md#polling-a-comparison).
+
 Run the Python suite with your virtual environment's interpreter:
 
 ```powershell

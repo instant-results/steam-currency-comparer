@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from steam_price_polisher.batching import BatchPolicy, SteamBatchProvider
 from steam_price_polisher.configuration import ComparisonConfig
+from steam_price_polisher.job_polling import poll_job
 from steam_price_polisher.models import ExchangeRate, RegionalPriceResult, StorePrice, WishlistItem, WishlistResult
 from steam_price_polisher.web_app import BusyError, JobManager, WebApplication
 from tests.batch_fixtures import BatchHttpFixture
@@ -221,7 +222,7 @@ class CurrencySwitchingTests(unittest.TestCase):
 
     def test_local_exclusions_filter_only_the_currency_job_before_price_requests(self):
         source = self.initial(app_ids=("20", "10"), added_app_ids=("10", "20"))
-        original = source.response()
+        original = poll_job(source)[1]
         response = self.request(source, {"regions": ["gb"], "excluded_app_ids": ["20", "99"]})
         self.assertEqual(response["status"], 202)
         changed = self.manager.jobs[response["body"]["id"]]
@@ -236,14 +237,14 @@ class CurrencySwitchingTests(unittest.TestCase):
         again = self.execute(self.change(changed, regions=("de",)))
         self.assertEqual([row["app_id"] for row in again.snapshot()["items"]], ["10"])
         self.assertNotIn(("20", "de"), self.http.values)
-        self.assertEqual(source.response(), original)
+        self.assertEqual(poll_job(source)[1], original)
         self.assertEqual(source.request_app_ids, ("20", "10"))
         self.assertEqual(source.added_app_ids, ("10", "20"))
         self.steam.get_wishlist.assert_not_called()
 
     def test_excluding_all_loaded_games_skips_retrieval_and_keeps_source(self):
         source = self.initial()
-        original = source.response()
+        original = poll_job(source)[1]
         calls = len(self.http.calls)
         response = self.request(source, {"regions": ["gb"], "excluded_app_ids": ["20", "10"]})
         self.assertEqual(response["status"], 202)
@@ -251,7 +252,7 @@ class CurrencySwitchingTests(unittest.TestCase):
         self.assertEqual(changed.snapshot()["items"], [])
         self.assertEqual(changed.data["total"], 0)
         self.assertEqual(len(self.http.calls), calls)
-        self.assertEqual(source.response(), original)
+        self.assertEqual(poll_job(source)[1], original)
 
     def test_currency_exclusions_are_bounded_validated_and_wishlist_only(self):
         source = self.initial()

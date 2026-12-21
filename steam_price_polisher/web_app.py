@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from .analysis import WISHLIST_ORDERS
 from .configuration import ComparisonConfig, MAX_COMPARISONS, STOREFRONTS
 from .http_client import HttpClientError, UrllibJsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
+from .job_polling import poll_job
 from .job_runner import InputError
 from .jobs import BusyError, JobManager
 from .request_policy import RetryingJsonHttpClient, RetryPolicy
@@ -338,8 +339,10 @@ class WebApplication:
                                                  "previous_job_id": job.id})
             if match[2] == "/cancel":
                 self.manager.cancel_job(job)
-                return respond("200 OK", job.response())
-            tag, snapshot = job.poll(
+                _, snapshot = poll_job(job)
+                return respond("200 OK", snapshot)
+            tag, snapshot = poll_job(
+                job,
                 environ.get("HTTP_IF_NONE_MATCH", ""),
                 cursor=environ.get("HTTP_X_WISHLIST_CURSOR", ""),
                 progress_only=environ.get("HTTP_X_JOB_PROGRESS") == "1",

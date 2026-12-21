@@ -13,7 +13,6 @@ import zlib
 from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import asdict
-from io import BytesIO
 from pathlib import Path
 
 from .analysis import WISHLIST_ORDERS
@@ -67,18 +66,10 @@ class RetainedRows(Sequence):
             return self.entries == other.entries
         return list(self) == other
 
-    def response(self, metadata, offset=0):
-        """Decode only the requested rows, without rebuilding the Python row graph."""
-        body = BytesIO()
-        # Replace the closing brace with the final field. All values use json.dumps.
-        body.write(json.dumps(metadata, allow_nan=False).encode()[:-1])
-        body.write(b', "items": [')
-        for index, (_, payload) in enumerate(self.entries[offset:]):
-            if index:
-                body.write(b", ")
-            body.write(zlib.decompress(payload))
-        body.write(b"]}")
-        return body.getvalue()
+    def json_rows(self, offset: int = 0):
+        """Yield stored JSON without reconstructing the Python row graph."""
+        for index in range(offset, len(self.entries)):
+            yield zlib.decompress(self.entries[index][1])
 
 
 class Job:
@@ -203,7 +194,29 @@ class Job:
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
             self._mark_changed()
 
-    def _snapshot(self, offset=0):
+    @property
+    def revision(self) -> int:
+        return self._revision
+
+    @property
+    def row_generation(self) -> int:
+        return self._row_generation
+
+    @property
+    def is_wishlist(self) -> bool:
+        return not (self.creator_request or self.library)
+
+    @property
+    def checked(self) -> int:
+        return len(self.data["items"])
+
+    def progress(self) -> dict:
+        with self.lock:
+            return {"state": self.data["state"], "message": self.data["message"],
+                    "total": self.data["total"], "checked": self.checked}
+
+    def capture(self, offset: int = 0) -> dict:
+        """Copy active rows from offset. Immutable retained rows support deferred slicing."""
         with self.lock:
             result = {**self.data, "rates": list(self.data["rates"]), "warnings": list(self.data["warnings"])}
             if not isinstance(result["items"], RetainedRows):
@@ -214,52 +227,10 @@ class Job:
             return result
 
     def snapshot(self):
-        result = self._snapshot()
+        result = self.capture()
         if isinstance(result["items"], RetainedRows):
             result["items"] = list(result["items"])
         return result
-
-    def response(self):
-        return self.poll()[1]
-
-    def poll(self, if_none_match="", cursor="", *, progress_only=False):
-        """Capture a validator and its snapshot atomically, before encoding rows."""
-        with self.lock:
-            tag = f'"{self.id}-{self._revision}"'
-            wishlist = not (self.creator_request or self.library)
-            incremental = cursor and wishlist and not self.previous_job_id
-            progress = progress_only and wishlist and not cursor and not self.is_terminal
-            checked = len(self.data["items"])
-            offset = 0
-            if progress:
-                tag = f'"{self.id}-progress-{self._revision}"'
-            elif incremental:
-                # The validator describes the assembled state, not the bytes of a suffix.
-                tag = f'W/"{self.id}-rows-{self._revision}"'
-                prefix = f"{self.id}:{self._row_generation}:"
-                count = cursor.removeprefix(prefix)
-                if cursor.startswith(prefix) and re.fullmatch(r"[0-9]{1,10}", count) and int(count) <= checked:
-                    offset = int(count)
-                else:
-                    # Initial request, missing prefix or stale generation. Send all rows.
-                    if_none_match = ""
-            if offset == checked or not incremental:
-                if if_none_match.strip() == "*" or any(
-                    value.strip().removeprefix("W/") == tag.removeprefix("W/")
-                    for value in if_none_match.split(",")
-                ):
-                    return tag, None
-            if progress:
-                # The browser keeps the displayed result until the replacement finishes.
-                return tag, {"state": self.data["state"], "message": self.data["message"],
-                             "total": self.data["total"], "checked": checked}
-            result = self._snapshot(offset)
-            if incremental:
-                result["row_cursor"] = {"generation": self._row_generation, "offset": offset, "checked": checked}
-        if isinstance(result["items"], RetainedRows):
-            rows = result.pop("items")
-            return tag, rows.response(result, offset)
-        return tag, result
 
     def remove_titles(self, app_ids):
         """Forget comparison records, retaining only IDs to reject late worker results.

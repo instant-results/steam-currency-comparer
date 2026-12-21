@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch, Mock
 
 from steam_price_polisher.configuration import ComparisonConfig
+from steam_price_polisher.job_polling import poll_job
 from steam_price_polisher.models import ExchangeRate, WishlistItem, WishlistResult, StorePrice, RegionalPriceResult, PriceStatus
 from steam_price_polisher.web_app import WebApplication, JobManager, validate_request, InputError, BusyError
 from tests.test_exchange_rates import table_payload
@@ -174,7 +175,7 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn(job.token, tag)
         self.assertEqual(self.request(path, token=job.token)["body"], first["body"])
         updated = job.updated
-        with patch.object(job, "_snapshot", side_effect=AssertionError("copied unchanged job")):
+        with patch.object(job, "capture", side_effect=AssertionError("copied unchanged job")):
             for validator in (tag, '"other", W/' + tag, "*"):
                 result = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=validator)
                 self.assertEqual(result["status"], 304)
@@ -216,7 +217,7 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(response["json"], json.loads(json.dumps(job.snapshot())))
             self.assertNotEqual(response["headers"]["ETag"], tag)
             tag = response["headers"]["ETag"]
-            with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
+            with patch.object(job, "capture", side_effect=AssertionError("unexpected snapshot")):
                 self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
 
     def test_progress_polls_skip_snapshots_and_isolate_validators(self):
@@ -234,7 +235,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR="start",
                                       **headers)["json"], cursor["json"])
         updated = job.updated
-        with patch.object(job, "_snapshot", side_effect=AssertionError("copied rows for progress")):
+        with patch.object(job, "capture", side_effect=AssertionError("copied rows for progress")):
             progress = self.request(path, token=job.token, HTTP_IF_NONE_MATCH=full["headers"]["ETag"], **headers)
             self.assertEqual(progress["json"], {"state": "running", "message": job.data["message"],
                                                 "total": 2, "checked": 1})
@@ -282,7 +283,7 @@ class WebAppTests(unittest.TestCase):
         for job in (self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
                     self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
             job.append({"app_id": "10"})
-            self.assertEqual(job.poll(progress_only=True), job.poll())
+            self.assertEqual(poll_job(job, progress_only=True), poll_job(job))
 
     def test_wishlist_cursor_delivers_suffix_through_completion(self):
         job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
@@ -342,14 +343,14 @@ class WebAppTests(unittest.TestCase):
                 job.update(state="running", total=2 if state == "complete" else 4)
                 job.append({"app_id": "10"})
                 job.append({"app_id": "20"})
-                active_tag, _ = job.poll(cursor="start")
+                active_tag, _ = poll_job(job, cursor="start")
                 job.update(state=state, warnings=["Final warning"], error="Failure" if state == "failed" else None)
-                full = json.loads(job.response())
+                full = json.loads(poll_job(job)[1])
                 self.assertNotIn("row_cursor", full)
                 retained = job.retained_bytes
                 with patch("steam_price_polisher.jobs.zlib.decompress", wraps=zlib.decompress) as decode:
                     for offset in (1, 2):
-                        _, body = job.poll(active_tag, f"{job.id}:0:{offset}")
+                        _, body = poll_job(job, active_tag, f"{job.id}:0:{offset}")
                         result = json.loads(body)
                         self.assertEqual(result.pop("row_cursor"), {"generation": 0, "offset": offset, "checked": 2})
                         self.assertEqual(result, {**full, "items": full["items"][offset:]})
@@ -362,9 +363,9 @@ class WebAppTests(unittest.TestCase):
         job.append({"app_id": "20"})
         job.update(state="complete")
         job.remove_titles(["10"])
-        tag, _ = job.poll(cursor="start")
+        tag, _ = poll_job(job, cursor="start")
         for cursor in ("start", f"{job.id}:0:1", f"{job.id}:1:2", "invalid"):
-            _, body = job.poll(tag, cursor)
+            _, body = poll_job(job, tag, cursor)
             result = json.loads(body)
             self.assertEqual(result["row_cursor"], {"generation": 1, "offset": 0, "checked": 1})
             self.assertEqual(result["items"], [{"app_id": "20"}])
@@ -377,7 +378,7 @@ class WebAppTests(unittest.TestCase):
                     self.manager.submit("", ComparisonConfig(), "catalog", creator_request={"mode": "featured"}),
                     self.manager.submit(PROFILE, ComparisonConfig(), "library", library=True)):
             job.append({"app_id": "10"})
-            _, result = job.poll(cursor=f"{job.id}:0:1")
+            _, result = poll_job(job, cursor=f"{job.id}:0:1")
             self.assertNotIn("row_cursor", result)
             self.assertEqual(result["items"], [{"app_id": "10"}])
 
