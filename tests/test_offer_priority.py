@@ -14,7 +14,8 @@ from steam_price_polisher.offer_selection import primary_price
 from steam_price_polisher.steam_access import SteamClient
 from tests.batch_fixtures import BatchHttpFixture, mock_batch_prices
 from steam_price_polisher.configuration import ComparisonConfig
-from steam_price_polisher.web_app import JobManager, validate_request, InputError, Cancelled
+from steam_price_polisher.job_runner import Cancelled
+from steam_price_polisher.web_app import JobManager, validate_request, InputError
 
 
 class OfferPriorityTests(unittest.TestCase):

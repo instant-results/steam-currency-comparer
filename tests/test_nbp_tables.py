@@ -12,7 +12,7 @@ from steam_price_polisher.exchange_rates import CachedExchangeRateProvider, Exch
 from steam_price_polisher.http_client import HttpClientError, is_network_access_denied
 from steam_price_polisher.models import ExchangeRate
 from steam_price_polisher.job_runner import rates_to_baseline
-from steam_price_polisher.web_app import JobManager
+from steam_price_polisher.jobs import JobManager
 from tests.test_exchange_rates import FakeHttpClient, table_payload
 
 

@@ -16,7 +16,7 @@ from steam_price_polisher import event_log
 from steam_price_polisher.configuration import ComparisonConfig
 from steam_price_polisher.http_client import HttpClientError
 from steam_price_polisher.request_policy import RetryingJsonHttpClient, RetryPolicy
-from steam_price_polisher.web_app import JobManager
+from steam_price_polisher.jobs import JobManager
 
 
 class EventLogTests(unittest.TestCase):

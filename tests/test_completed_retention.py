@@ -54,8 +54,8 @@ class CompletedRetentionTests(unittest.TestCase):
         job = self.submit()
         job.update(state="complete", items=[{"app_id": "1", "name": "a" * 10000}])
         self.manager.completed_bytes = job.retained_bytes + 1
-        with patch("steam_price_polisher.web_app.json.dumps", side_effect=AssertionError), \
-                patch("steam_price_polisher.web_app.zlib.decompress", side_effect=AssertionError):
+        with patch("steam_price_polisher.jobs.json.dumps", side_effect=AssertionError), \
+                patch("steam_price_polisher.jobs.zlib.decompress", side_effect=AssertionError):
             self.prune()
             self.assertIs(self.manager.get(job.id, job.token), job)
             self.manager.completed_bytes -= 1
@@ -116,7 +116,7 @@ class CompletedRetentionTests(unittest.TestCase):
         job.update(state="complete", total=2, items=[{"app_id": "1", "name": "First"},
                                                     {"app_id": "2", "name": "Second"}])
         original_size = job.retained_bytes
-        with patch("steam_price_polisher.web_app.zlib.decompress", side_effect=AssertionError):
+        with patch("steam_price_polisher.jobs.zlib.decompress", side_effect=AssertionError):
             job.remove_titles(["1"])
         self.assertLess(job.retained_bytes, original_size)
         self.manager.completed_bytes = job.retained_bytes

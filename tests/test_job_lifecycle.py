@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from steam_price_polisher.configuration import ComparisonConfig
-from steam_price_polisher.web_app import BusyError, JobManager
+from steam_price_polisher.jobs import BusyError, JobManager
 
 
 class JobLifecycleTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class JobLifecycleTests(unittest.TestCase):
 
     def test_partial_result_expires_one_hour_after_completion_even_when_read(self):
         self.runner.side_effect = lambda job: job.update(state="partial")
-        with patch("steam_price_polisher.web_app.time.monotonic", return_value=100) as clock:
+        with patch("steam_price_polisher.jobs.time.monotonic", return_value=100) as clock:
             job = self.submit("owner")
             clock.return_value = 200
             self.run_next()

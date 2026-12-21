@@ -347,7 +347,7 @@ class WebAppTests(unittest.TestCase):
                 full = json.loads(job.response())
                 self.assertNotIn("row_cursor", full)
                 retained = job.retained_bytes
-                with patch("steam_price_polisher.web_app.zlib.decompress", wraps=zlib.decompress) as decode:
+                with patch("steam_price_polisher.jobs.zlib.decompress", wraps=zlib.decompress) as decode:
                     for offset in (1, 2):
                         _, body = job.poll(active_tag, f"{job.id}:0:{offset}")
                         result = json.loads(body)

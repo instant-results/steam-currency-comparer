@@ -319,7 +319,7 @@ JavaScript with no build step. Wishlist retrieval, regional pricing, exchange
 rates, comparison arithmetic, and request pacing are separate modules in
 `steam_price_polisher/`. Browser assets are in `web/` and regression tests in `tests/`.
 
-In `web_app.py`, `JobManager` queues comparisons, handles cancellation and
+In `jobs.py`, `JobManager` queues comparisons, handles cancellation and
 retains finished results. Its default runner in `job_runner.py` discovers
 products, loads rates and publishes progress from `AnalysisRunner`. Search
 and comparison requests share the same Steam request gate. Lifecycle tests
