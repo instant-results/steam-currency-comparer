@@ -40,6 +40,7 @@ class CatalogRemovalTests(unittest.TestCase):
 
     def test_removal_preserves_shared_products_and_purges_private_group_records(self):
         before = self.job.snapshot()
+        original_size = self.job.retained_bytes
         for _ in range(2):
             self.assertEqual(self.request({"catalog_ids": ["studio"], "app_ids": ["1", "2"]})["status"], 200)
         self.assertEqual([row["app_id"] for row in self.job.data["items"]], ["1", "3"])
@@ -50,6 +51,8 @@ class CatalogRemovalTests(unittest.TestCase):
         self.assertEqual(list(self.job.data["catalogs"]), ["other"])
         self.assertEqual([item.app_id for item in self.job.loaded_items], ["1", "3"])
         self.assertEqual(self.job.data["total"], 2)
+        self.assertLess(self.job.retained_bytes, original_size)
+        self.assertEqual(json.loads(self.job.response()), json.loads(json.dumps(self.job.snapshot())))
         self.assertIn("studio", before["catalogs"])
         self.assertEqual(before["items"][0]["creator_ids"], ["studio", "other"])
 

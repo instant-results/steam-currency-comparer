@@ -51,6 +51,7 @@
   },
   "cl": {
     "currency": "CLP",
+    "display_digits": 0,
     "name": "Chile",
     "currency_name": "Chilean peso"
   },
@@ -91,16 +92,19 @@
   },
   "jp": {
     "currency": "JPY",
+    "display_digits": 0,
     "name": "Japan",
     "currency_name": "Japanese yen"
   },
   "kr": {
     "currency": "KRW",
+    "display_digits": 0,
     "name": "South Korea",
     "currency_name": "South Korean won"
   },
   "kw": {
     "currency": "KWD",
+    "display_digits": 3,
     "name": "Kuwait",
     "currency_name": "Kuwaiti dinar"
   },
@@ -176,6 +180,7 @@
   },
   "vn": {
     "currency": "VND",
+    "display_digits": 0,
     "name": "Vietnam",
     "currency_name": "Vietnamese dong"
   },

@@ -2,7 +2,32 @@
 
 ## Unreleased
 
-- Improve backend cache handling during comparisons.
+- Reuse the SQLite cache connection while comparing prices. Completed cache
+  writes remain available if a comparison is cancelled.
+- Cancelling a queued comparison immediately frees its slot. The same user
+  can submit another comparison while the worker is still busy.
+- Compress completed comparison rows in memory and double the result budget.
+  Discarded results no longer count against the space available for other comparisons.
+- Compare game prices and purchase offers at the displayed precision of the
+  baseline currency. Matching prices count as equal in results, filters,
+  sorting, catalog statistics and CSV exports.
+- Report cancellations during exchange-rate retrieval as cancelled comparisons
+  instead of service failures.
+- Combine the interactive price summary with availability and discount uniformity
+  filters across Wishlist, Developers and Publishers.
+- Show the loaded wishlist below the input and group currency actions together.
+- Add catalog search across loaded titles and direct navigation from organization
+  matches. Keep free products optional and exclude them from statistics on price
+  differences and from catalog CSV exports.
+
+## 0.12.0 — 2026-12-20
+
+- Refresh the visual identity, simplify example results and clarify price
+  rechecks, currency edits and the methodology link.
+- Add mobile comparison cards, storefront navigation and a Go to top control.
+- Show game addition status and let users find added games in the comparison.
+- Sort by each storefront with sticky headings. Align discount badges and
+  show regular prices in both the original and comparison currencies.
 
 ## 0.11.0 — 2026-10-25
 

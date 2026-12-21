@@ -7,6 +7,8 @@ from enum import Enum
 from datetime import date
 from math import isfinite
 
+from .money import difference
+
 
 @dataclass(frozen=True)
 class WishlistItem:
@@ -117,11 +119,11 @@ class GameComparison:
 
     @property
     def savings(self) -> float:
-        return max(0.0, self.cheapest_alternative.amount_in_home - self.home_price.amount)
+        return max(0.0, difference(self.cheapest_alternative.amount_in_home, self.home_price.amount))
 
     @property
     def overpayment(self) -> float:
-        return max(0.0, self.home_price.amount - self.cheapest_alternative.amount_in_home)
+        return max(0.0, difference(self.home_price.amount, self.cheapest_alternative.amount_in_home))
 
 
 @dataclass(frozen=True)
@@ -214,8 +216,8 @@ class ExchangeRate:
 
 @dataclass(frozen=True)
 class ComparisonMethodology:
-    version: str = "1"
-    rule: str = "FAIR means the PLN price is no higher than every selected converted price."
+    version: str = "2"
+    rule: str = "FAIR means the displayed baseline price is no higher than every displayed alternative after conversion and half-up rounding to baseline currency precision."
     limitations: tuple[str, ...] = (
         "Currency conversion is a price indicator, not a complete judgment of consumer fairness.",
         "Displayed US and EU prices may have different tax treatment; no VAT or sales-tax adjustment is applied.",

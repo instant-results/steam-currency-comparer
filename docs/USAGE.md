@@ -63,7 +63,7 @@ deployed as a public service.
 
 On a fresh visit, the wishlist tab automatically compares seven selected games
 using the current baseline and comparison currencies. The example is labeled and
-uses live Steam prices and NBP rates through the normal shared cache. No profile
+uses Steam prices and NBP rates through the normal shared cache. No profile
 is needed, and there is no separate example button.
 
 An existing saved wishlist comparison reconnects first, including its retry
@@ -73,6 +73,13 @@ If another comparison is running, the example waits until work finishes and the
 wishlist tab is visible. Typing a profile dismisses a pending example; submit
 **Compare regional prices** to compare your own wishlist. A failed or cancelled
 example is retried only with **Retry comparison**.
+The information button beside **Recheck prices** explains how long prices can
+be reused. Its link opens the price and exchange-rate section in **Methodology
+& Details**. The same help is available on Developers and Publishers.
+
+A successful wishlist comparison offers **Recheck prices** using the usual cache
+rules. Partial results offer **Retry comparison**. The **Cheapest alternative
+storefront** label excludes the baseline storefront, even when it costs less.
 
 All comparison tabs use one frontend coordinator for job starts, shared control
 locking and automatic work that waits for idle. User-started work reserves the
@@ -83,10 +90,12 @@ The server's shared worker, request pacing and job limits still apply.
 
 Currency selection sits above the full-width comparison. The selectors collapse
 when a run starts or saved results are restored; **Change currencies** reopens
-them without changing results. The button sits beside the selection summary;
-**Update currencies** appears only in the expanded panel. **Hide currencies**
-discards unapplied changes and restores the active tab's displayed currencies.
-Before any results exist, hiding restores the choices from opening setup instead.
+them without changing results. Below the selection summary, **Change currencies**
+becomes **Update currencies** with **Cancel** to its right. **Exchange rates**
+jumps to the rates section. Before results load, Update keeps valid choices
+for the next comparison without starting a request.
+**Cancel** restores the active tab's displayed currencies and closes the panel.
+Before any results exist, cancelling restores the choices from opening setup.
 Automatic collapse when submitting preserves the requested currencies. Picker
 lists sit side by side on wider screens and stack on phones. During loading,
 reopening is allowed but selection stays locked.
@@ -130,15 +139,41 @@ refresh. Catalog updates can still use their locally saved IDs.
 Catalog page cursors retain their discovery storefront. After changing the baseline,
 **Load more** starts at the first page for the new storefront and deduplicates
 against loaded products. It resumes an existing cursor only when its storefront
-matches. The current tab's **Refresh comparisons** also preserves displayed results
+matches. The current tab's **Recheck prices** also preserves displayed results
 until its loaded-product update finishes; after a failed update it retries that
 selection. Adding or expanding catalogs continues using their displayed currencies.
+
+## Compare prices on a phone
+
+At widths up to 700px each game has a card. The first price is the baseline.
+The other storefronts show converted prices with original amounts underneath.
+The conclusion compares the baseline against the cheapest selected alternative,
+including alternatives outside the current view.
+
+Swipe across the cards or use the arrow buttons to see more storefronts.
+The baseline stays visible and all games scroll together. Tap the chevron
+beside a title for details, including regular prices and credits. To compare
+purchase options, enable Steam’s best offers under **Display options** and
+expand a card to see available purchase links and secondary prices.
+
+In Wishlist, choose a regional discount filter and tap a price statistic to
+combine the two. Counts reflect the search, availability setting and the other
+filter. **Uncompared** pauses discount filtering. Select another price category
+to resume it. **Same percentage** includes games with a confirmed 0% discount
+in every selected storefront.
+
+Tap **Name**, the baseline currency,
+**Difference** or **%** to sort by title, baseline price, signed difference or
+percentage. The next line scrolls horizontally. Tap a currency there to sort
+by that storefront's converted price.
+Repeated taps cycle through ascending, descending and original order.
 
 ## Remove titles from a comparison
 
 Hover over a game's thumbnail to reveal the circular × overlapping its top-right
 corner. Keyboard focus within the thumbnail reveals it too; on touch devices, hold the thumbnail for half a second, release, then tap ×.
-Scrolling or tapping elsewhere hides it. Ordinary taps still open Steam. A hint
+On phones, expanding the card also reveals × until you collapse it. Outside
+expanded cards, scrolling or tapping elsewhere hides ×. Ordinary taps open Steam. A hint
 appears until the first successful hold in the browser tab. The button removes the entire title, including its default and best
 offers, from the current comparison. Rows, counts, catalog statistics and CSV
 update immediately. This differs from search and display filters: removed titles
@@ -182,7 +217,7 @@ numeric IDs. The browser applies the Undo window before invoking cleanup.
 
 Removal history retains up to 10,000 App IDs per comparison tab. Additional
 removal at the limit is refused with an explanation. Cleanup uses batches of
-1,000 IDs; fetched-product limits remain unchanged. **Retry comparison** starts
+1,000 IDs; fetched-product limits remain unchanged. **Recheck prices** or **Retry comparison** starts
 a fresh wishlist comparison, clears removals and ends pending Undo notices.
 **Update currencies** and **Retry currency update** retain removals.
 
@@ -212,8 +247,8 @@ the prior snapshot intact. Reload reconnects active additions or offers retry af
 expiry. Restored queued work waits for any active comparison. Starting another
 wishlist replaces the comparison and clears its pending additions.
 
-Manual games carry a Manually added label; even missing-price manual rows stay visible
-unless hidden by an explicit filter. They participate in counts, sorting, currency
+Manual games carry a Manually added label and follow the same availability filters
+as wishlist games. They participate in counts, sorting, currency
 updates, removal and CSV. Explicitly adding a removed game clears its exclusion for
 the new job; old-job cleanup cannot remove it from that new job. Undo remains available
 for seven seconds. No action modifies the actual Steam wishlist.
@@ -221,8 +256,26 @@ for seven seconds. No action modifies the actual Steam wishlist.
 CSV schema 1 appends `manually_added` (true/false). Manual rows have no wishlist-profile
 attribution, even when profile export is enabled, and are not labeled example data.
 Saved comparisons with explicit selections recreate those IDs after server expiry,
-including manual additions; they do not need to rediscover the wishlist. Retry comparison
+including manual additions; they do not need to rediscover the wishlist. Refreshing or retrying
 rechecks the retained selection. Submitting a profile again loads its current wishlist.
+
+### Steam game search interactions
+
+Matches appear inline. The expanded list fits roughly three to six full rows
+and part of the next row, depending on screen size and title wrapping. A fade
+marks additional matches below. Compact mode keeps roughly two and a half
+rows. Both modes preserve the query and scroll position.
+
+- Escape, switching tabs, using currency controls, sorting or filtering the
+  comparison, and successful navigation to a game compact the list. Page
+  scrolling compacts it once the entire search section passes above the viewport,
+  unless a result retains focus or the reveal dialog is open.
+- Focus or click the input, scroll the list or select Add to expand it.
+  View in comparison remains available directly from compact results.
+- Clicking empty page space deliberately leaves the list unchanged. Hover,
+  input focus loss and cancelling the reveal dialog also leave it unchanged.
+- Clear search discards the query and matches. Games already added or queued
+  remain in place. A new search starts at the top.
 
 ### Backend game search and explicit selections
 
@@ -352,19 +405,32 @@ to add to the current comparison." or "Choose a publisher to add to the current
 comparison." Each tab retains its own matches; clearing the query clears its
 results block.
 
-The catalog filter bar offers All games, Cheaper / equal, Pricier, Different
-discounts and Uncompared, using the same default-game-price rules as Wishlist.
-One selection applies within each group in the active tab; group order stays
-unchanged. Developers and Publishers remember separate selections through reload,
-expansion, currency updates and Undo. Pending products appear under All games;
-Uncompared covers checked products with missing prices or failed requests.
+**Search Steam** finds organizations. **Recheck prices** beside it updates
+the loaded comparison. Scroll longer match lists within the results area.
+Each match shows its add, loading, added or retry state. For an added organization,
+choose **View in comparison** to jump to its catalog. The heading briefly lights
+up and receives keyboard focus. Your filters and searches stay in place, even
+if they hide every game in that catalog. Removing the catalog hides the link
+and Undo restores it.
 
-Filtered groups show the visible count out of their loaded products, and remain
-visible with an explanation if nothing matches. Statistics and CSV always cover
-all loaded, checked products, including those hidden by these filters. Sorting
-applies to visible rows. Filters use the selected primary offer; secondary offers
-follow their parent game.
-Changing a filter performs no Steam requests.
+Use **Search loaded games** in the table header to filter by title across the
+current tab.
+
+Each tab remembers its own search within loaded games, availability, discount
+uniformity and price filters. New tabs default to **Available**. Use
+**Any** to include unavailable products. **Same percentage** includes games
+with no discount anywhere. **Uncompared** pauses the uniformity filter.
+Pending games appear under **All games** until checked.
+
+One interactive summary covers all loaded catalogs in a tab. Each Steam App ID
+counts once in that summary, even when the game appears under multiple credits.
+Filtering preserves groups and their order. Each group shows the number of
+matching products and keeps its **Load more** action when more are available.
+Filtering and title searches use loaded data and make no Steam requests.
+
+Catalog averages, medians and CSV include checked products hidden by display
+filters. Changing the primary offer updates the statistics and the comparison.
+See **How are catalog averages and medians calculated?** in Methodology & Details.
 
 Open **Developers** or **Publishers** beside **Your wishlist**. Developers starts
 with three selected games each from Supergiant Games, CD PROJEKT RED, and Techland.
@@ -375,8 +441,11 @@ using the currency panel's baseline and comparison currencies.
 Names and artwork appear immediately; prices and differences fill in as requests
 complete. **Load more** expands products whose Steam store pages credit that
 exact name as developer or publisher, depending on the tab. Catalogs include
-paid DLC, soundtracks, and other products. Free products, including demos, are
-removed after checking; missing regional prices alone do not imply free.
+paid DLC, soundtracks, and other products. **Show free products** is off by default
+and remembered separately in Developers and Publishers. It reveals loaded
+free titles, including demos, without a new request. They appear as Uncompared
+and stay out of catalog averages, medians and CSV. Search and filters still
+apply. Missing regional prices alone do not imply free.
 
 Steam can return its default 25-entry search page despite the requested 12 entries.
 Pagination advances through every returned slot, including skipped packages and
@@ -402,7 +471,7 @@ catalogs and their pagination remain. New defaults are compared automatically.
 Older combined-tab selections migrate only when they carry an explicit developer
 or publisher selector; old homepage catalogs are not assigned a role.
 New entries use the Steam-logo fallback. Existing results retain their comparison
-currencies until **Update currencies** or **Refresh comparisons** applies the currency-panel choices.
+currencies until **Update currencies** or **Recheck prices** applies the currency-panel choices.
 
 Search remains available during comparisons, while adding, refreshing, and
 expanding catalogs wait for the active comparison to finish or be cancelled.
@@ -418,7 +487,8 @@ are excluded from the displayed list.
 Each developer's or publisher's icon and name sit above its games, beside an average percentage
 difference for each selected foreign storefront. Each compared, loaded product
 has equal weight: `(baseline price - converted foreign price) / converted foreign
-price * 100`. The mean uses unrounded differences; negative means cheaper in the
+price * 100`. The mean uses unrounded percentages calculated from displayed prices.
+Negative means cheaper in the
 baseline, positive means pricier. Missing, pending, free, and zero-reference
 products do not contribute. Each average shows its own sample count. Below each
 average, the median shows the middle product difference after sorting; with an
@@ -441,16 +511,16 @@ prices align in fixed-width slots and scroll together; game/title, baseline and
 DIFFERENCE stay pinned. Per-currency statistics are a separate overview, expandable
 when more than four alternatives are selected; expansion survives display changes
 and reload. Dividers mark the pinned baseline and DIFFERENCE boundaries.
-Narrow screens place identity above the price row, keeping the baseline and
-DIFFERENCE at its edges. Catalog tables use synchronized horizontal scrolling.
+Medium screens place identity above the price row. Phone cards show the
+comparison below the prices. Catalog tables use synchronized horizontal scrolling.
 The arrow is shallow, has a flat top and no visible border, and fades most strongly
 at its top center; its white label remains accessible to keyboard and screen-reader
 users. The introduction keeps the free-product note, progress status, and statistics
 explanation with consistent text sizing. The exclusion note sits on its own line.
-Currency choices appear in the shared currency panel above the comparison, numbered **02 / CURRENCIES** in every visible tab.
+Currency choices appear in the shared currency panel above the comparison in every visible tab.
 
 Currency selections are shared between tabs. Existing results keep the currencies
-used for that comparison; **Refresh comparisons** applies the current currency-panel
+used for that comparison; **Recheck prices** applies the current currency-panel
 choices to all displayed creator products, including expanded pages. Changing the
 baseline preserves existing cursor context and starts new-storefront discovery from
 the first page on the next Load more. Use it to
@@ -522,7 +592,7 @@ CSV and reload behavior. No sign-in, cookie or API key is required.
 ### Retry catalog comparisons
 
 The comparison control in each catalog results heading describes the available
-operation. Successful comparisons offer **Refresh comparisons**. Failed,
+operation. Successful comparisons offer **Recheck prices**. Failed,
 cancelled, expired or partially failed price comparisons offer **Retry comparison**.
 An interrupted catalog addition or expansion offers **Retry loading NAME**, using
 the organization's name. Initial catalog-registry failures offer **Retry loading
@@ -542,7 +612,7 @@ Each role retains its pending comparison/currency retry through reload in the
 same tab; running jobs reconnect before retry is offered. Removed products stay
 excluded. Removing the target catalog clears its catalog-load retry. Starting
 another comparison, addition or expansion replaces the previous retry context; successful recovery
-restores Refresh comparisons. Name-search failures continue to use Search Steam.
+restores Recheck prices. Name-search failures continue to use Search Steam.
 
 ## Run the command-line prototype
 
@@ -629,6 +699,30 @@ Local network permission denial stops retrieval rather than using stale rates.
 Cache schema 9 retains each rate's source and records complete-table fetch times;
 legacy Table A rows and Steam price observations are preserved on migration.
 
+### Displayed-price equality
+
+The comparison uses the prices shown in the baseline currency. To convert a
+foreign price, multiply the original Steam amount by its NBP quote in PLN and
+divide by the baseline currency's NBP quote. PLN has a quote of 1. Keep the
+ratio exact until rounding the result. A midpoint rounds up.
+
+| Baseline currency | Decimal places |
+| --- | ---: |
+| CLP, JPY, KRW, VND | 0 |
+| KWD | 3 |
+| All other supported currencies | 2 |
+
+Apply the same precision to the baseline price itself. For example, 2.50 USD
+at a sample rate of 3.751 PLN per USD converts to 9.3775 PLN. That displays as
+9.38 PLN and ties a 9.38 PLN baseline. The difference is 0.00 PLN and 0.0%.
+If the displayed reference is zero, the percentage is unavailable.
+
+The first selected alternative wins a displayed tie. Default game prices,
+Steam offers and mixed primary offers follow the same rule. Sorting, filters
+and catalog statistics use these amounts. Average and median calculations use
+the individual percentages before rounding them to one decimal for display.
+The original Steam amounts and NBP quotes remain available for other analyses.
+
 `FAIR` means the baseline price is no higher than **every** selected foreign price
 converted to the baseline currency. This is a currency-conversion indicator, not a complete
 judgment of consumer fairness or a checkout quote:
@@ -686,11 +780,17 @@ with console diagnostics and a fixed warning.
 python -m unittest discover -v
 ```
 
-Frontend rendering regression checks (Node.js):
+Run the complete frontend suite from the repository root with Node.js.
 
 ```powershell
 node --test tests/test_web_render.cjs
 ```
+
+The runner discovers `*.test.cjs` files directly under `tests/frontend/`.
+Each module can also run independently. For example, to check phone cards
+and touch interactions, run `node --test tests/frontend/mobile.test.cjs`.
+Shared DOM utilities, sample data and app setup live in
+[`tests/frontend/helpers/`](../tests/frontend/helpers/).
 
 Repeatable preview lifecycle checks (included in the Python suite):
 
@@ -803,8 +903,12 @@ reuse the enriched cache. Already completed results from an older server may sti
 have blank credits; run another comparison to obtain them. Exporting itself adds
 no Steam or NBP requests.
 
-CSV is intended for spreadsheets and analysis; numeric values use decimal points,
-without currency symbols, grouping, or display rounding. Booleans are `true`/`false`.
+CSV numeric values use decimal points without currency symbols or grouping.
+Baseline amounts and differences follow displayed-price equality. Percentages
+retain their calculation precision. For a conversion before display rounding,
+use `final_price × rate_to_pln / baseline_rate_to_pln` with decimal arithmetic.
+Both original quotes are available even when the ratio has a repeating decimal.
+Booleans are `true`/`false`.
 Unknown or inapplicable values are empty fields; zero remains numeric zero. The file
 has a UTF-8 BOM, comma separators, quoted fields, and CRLF row endings. Quotes,
 commas, and line breaks inside text are preserved. Credit names and comparison
@@ -859,20 +963,24 @@ that external host.
 
 ## Readability and sorting
 
-Wishlist title search sits in the second table-header row, below **Game name**
-and beside the individual currency labels. Its bordered
-field fills the game column on desktop and the visible table width on narrow
-screens. It filters loaded titles without fetching more data; clear it to restore
-matching results under the current filters and sorting. Name sorting remains a
-separate button above search.
+Wishlist search sits above **Game name**. It filters loaded titles locally
+and preserves the sort order. On desktop the second row stays below the
+horizontal scrollbar while you scroll through the comparison. The **Go to top**
+button (**Top** on narrower tables) above the game artwork fades in as you scroll down. It brings the
+tab’s comparison summary back into view without
+changing your horizontal scroll position.
 
-Foreign final prices use 16px text. Column headings identify Game name and
-the baseline storefront. Difference offers independent absolute and percentage sort buttons;
-repeated clicks cycle lowest to highest (A–Z), highest to lowest (Z–A), then
-original loading order. Switching to another column starts ascending. Missing
-numeric values stay last in either direction. The enlarged arrow lights its
-top 40% for ascending or bottom 40% for descending with a light-blue gradient;
-neither end lights when unsorted. This replaces Reset sorting. Uncompared
+Select **Game name**, a bold currency code, or one of the two **Difference**
+controls. The first click sorts ascending, the second descending and the third
+restores loading order. The arrow lights at the corresponding end. On Developers
+and Publishers, games sort within each catalog and the catalogs stay in place.
+
+Storefront sorting uses the displayed primary price in the baseline currency.
+Ties keep their loading order. Missing prices stay last in either direction.
+The selected storefront stays sorted when columns move. Removing it restores
+loading order. The country descriptions below the codes are plain text.
+
+Uncompared
 shows contextual help explaining missing prices, failed requests, and the separate
 availability toggle. Storefront labels remain geographic: currency alone does not
 establish identical regional offers.
@@ -882,7 +990,7 @@ establish identical regional offers.
 
 Select a baseline in the searchable currency panel above the comparison and one to 36 other currencies.
 The baseline cannot also be an alternative. Select all chooses every other
-representative storefront; Clear removes alternatives. Search does not deselect
+representative storefront; Clear all removes alternatives. Search does not deselect
 hidden choices. The browser and API use the same 37-currency registry. See
 [supported storefronts and table behavior](STOREFRONTS.md) for the complete mapping,
 pinned columns, synchronized horizontal scrolling and amount-unit validation.
@@ -981,7 +1089,7 @@ changing wishlist retrieval or adding Steam-compatible loading orders.
 ### Product credits
 
 Your wishlist shows both **Developer:** and **Publisher:** beneath each game's
-artwork/title, using the same small, muted text as the catalog tabs. Role labels
+artwork/title. On phones, expand the card to see both credits. Role labels
 and names share a fluid grid, so both name lists align and wrapped names stay in
 their own column. See [text and localization decisions](TEXT_AND_LOCALIZATION.md)
 for wording and future translation guidance. All reported
@@ -1010,10 +1118,14 @@ selected purchase option. Each request has one country context. The existing
 selection limit is now one to 36 alternatives, using one representative country
 for each of the 37 supported live currencies.
 
-The checkbox sits directly above the comparison table in each tab. Wishlist
-groups it with Show unavailable products in a wrapping row above the game
-filters. Catalog display checkboxes also appear above their filters. The blue
-circular i button after its label opens an explanation without
+On phones, open **Display options** to find the checkbox. On wider screens,
+the checkbox sits directly above the comparison table in each tab. Wishlist and
+both catalog tabs place the primary offer choices to its right when space permits.
+The Availability
+row can show all products, hide unavailable ones or show only unavailable ones.
+Request failures alone do not count as unavailable. Discount uniformity
+compares percentages across storefronts. The blue circular i button after
+the offer label opens an explanation without
 changing the checkbox. Close it with its circular X, the i button or Escape.
 Clicking elsewhere leaves it open. The bubble opens centered on the i, adjusting
 near viewport edges, and scrolls with the page. Its setting is shared across tabs

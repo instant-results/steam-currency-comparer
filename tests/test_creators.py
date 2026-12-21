@@ -242,7 +242,7 @@ class CreatorApiTests(unittest.TestCase):
         result = self.request("/api/jobs/" + job.id, token=job.token)["data"]
         self.assertEqual(result["profile"], "")
         self.assertEqual(result["source"], "creators")
-        self.assertEqual(self.request("/api/jobs/" + job.id + "/cancel", "POST", {}, job.token)["data"]["state"], "cancelling")
+        self.assertEqual(self.request("/api/jobs/" + job.id + "/cancel", "POST", {}, job.token)["data"]["state"], "cancelled")
 
     def test_featured_prices_reuse_normal_cache_and_have_creator_membership(self):
         job = self.submit()

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from fractions import Fraction
 
 from .comparison import compare_game
 from .configuration import ComparisonConfig, RegionConfig
+from .money import displayed_amount
 from .models import (
     GameComparison,
     PriceStatus,
@@ -124,7 +126,7 @@ class AnalysisRunner:
     def run(
         self,
         wishlist: Sequence[WishlistItem],
-        rates_to_home: Mapping[str, float],
+        rates_to_home: Mapping[str, float | Fraction],
         *,
         order: str = "priority",
         preserve_order: bool = False,
@@ -178,6 +180,8 @@ class AnalysisRunner:
                 offer = service.best_offers(item.app_id, (self._home,))[self._home.region]
                 price = primary_price(default, offer, offer_basis)
                 value = price.get("amount" if order == "price" else "discount_percent") if price else None
+                if value is not None and order == "price":
+                    value = displayed_amount(value, self._home.currency)
                 if value is None and order == "price" and result and result.is_free:
                     value = 0
                 return (value is None, (-value if order == "discount" else value) if value is not None else 0)
@@ -202,9 +206,15 @@ class AnalysisRunner:
                 for region in regions:
                     offer = offers[region.region]
                     factor = 1 if region.region == self._home.region else rates[region.currency]
-                    offer["rate_to_home"] = factor
+                    offer["rate_to_home"] = float(factor)
                     if offer.get("price"):
-                        offer.update(rate_to_home=factor, amount_in_home=offer["price"]["amount"] * factor)
+                        offer["amount_in_home"] = displayed_amount(
+                            offer["price"]["amount"], self._home.currency, factor
+                        )
+                    if progress.comparison is None and region.region in defaults:
+                        # Partial rows can still be completed by selecting a package.
+                        price = defaults[region.region]
+                        price["amount_in_home"] = displayed_amount(price["amount"], self._home.currency, factor)
                 best = None
                 if all(offers[r.region].get("status") == "available" for r in regions):
                     prices = [StorePrice(**offers[r.region]["price"]) for r in regions]
@@ -264,7 +274,7 @@ class AnalysisRunner:
         index: int,
         total: int,
         item: WishlistItem,
-        rates_to_home: Mapping[str, float],
+        rates_to_home: Mapping[str, float | Fraction],
         *,
         home_lookup: PriceLookup | None = None,
         home_error: SteamAccessError | None = None,

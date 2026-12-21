@@ -165,6 +165,64 @@ class WebAppTests(unittest.TestCase):
         self.assertLess(page.index('id="wishlist-tab"'), page.index('id="library-tab"'))
         self.assertLess(page.index('id="library-tab"'), page.index('id="developers-tab"'))
 
+    def test_cancel_waiting_job_releases_owner_and_full_queue_slot(self):
+        manager = JobManager(self.directory.name, start_worker=False, max_jobs=2)
+        first = manager.submit(PROFILE, ComparisonConfig(), "first")
+        waiting = manager.submit(PROFILE, ComparisonConfig(), "second")
+        with self.assertRaises(BusyError):
+            manager.submit(PROFILE, ComparisonConfig(), "third")
+        manager.cancel_job(waiting)
+        manager.cancel_job(waiting)
+        retry = manager.submit(PROFILE, ComparisonConfig(), "second")
+        self.assertEqual(waiting.snapshot()["state"], "cancelled")
+        self.assertIs(manager.get(waiting.id, waiting.token), waiting)
+        for expected in (first, retry):
+            self.assertIs(manager.queue.get_nowait(), expected)
+            manager.queue.task_done()
+        self.assertEqual(manager.queue.unfinished_tasks, 0)
+
+    def test_cancel_between_dequeue_and_execution_skips_runner(self):
+        runner = Mock()
+        manager = JobManager(self.directory.name, start_worker=False, max_jobs=1, runner=runner)
+        job = manager.submit(PROFILE, ComparisonConfig(), "owner")
+        self.assertIs(manager.queue.get_nowait(), job)
+        manager.cancel_job(job)
+        retry = manager.submit(PROFILE, ComparisonConfig(), "owner")
+        manager.execute(job)
+        manager.queue.task_done()
+        runner.assert_not_called()
+        self.assertEqual(job.snapshot()["state"], "cancelled")
+        self.assertEqual(manager.queue.unfinished_tasks, 1)
+        self.assertIs(manager.queue.get_nowait(), retry)
+        manager.queue.task_done()
+
+    def test_running_cancellation_holds_capacity_until_runner_returns(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def run(job):
+            started.set()
+            release.wait(5)
+
+        manager = JobManager(self.directory.name, start_worker=False, max_jobs=1, runner=run)
+        job = manager.submit(PROFILE, ComparisonConfig(), "owner")
+        worker = threading.Thread(target=manager.execute, args=(manager.queue.get_nowait(),))
+        worker.start()
+        try:
+            self.assertTrue(started.wait(5))
+            manager.cancel_job(job)
+            self.assertEqual(job.snapshot()["state"], "cancelling")
+            for owner in ("owner", "other"):
+                with self.assertRaises(BusyError):
+                    manager.submit(PROFILE, ComparisonConfig(), owner)
+        finally:
+            release.set()
+            worker.join(5)
+        self.assertFalse(worker.is_alive())
+        manager.queue.task_done()
+        self.assertEqual(job.snapshot()["state"], "cancelled")
+        manager.submit(PROFILE, ComparisonConfig(), "owner")
+
     def test_job_requires_capability_token_and_can_be_cancelled(self):
         job = self.submit(); path = "/api/jobs/" + job["id"]
         self.assertEqual(self.request(path)["status"], 404)
@@ -176,8 +234,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response["json"]["regions"], ["us", "de"])
         self.assertEqual(response["json"]["order"], "priority")
         self.assertNotIn(job["token"], response["body"].decode())
-        self.assertEqual(self.request(path + "/cancel", "POST", {}, job["token"])["json"]["state"], "cancelling")
-        self.manager.execute(self.manager.jobs[job["id"]])
+        self.assertEqual(self.request(path + "/cancel", "POST", {}, job["token"])["json"]["state"], "cancelled")
         self.assertEqual(self.request(path, token=job["token"])["json"]["state"], "cancelled")
 
     def test_cross_origin_and_invalid_bodies_do_not_create_jobs(self):

@@ -1,0 +1,13 @@
+[
+  {"home":"pl","other":"us","amount":2.50,"quote":3.752,"baseline":1,"expected":9.38},
+  {"home":"pl","other":"us","amount":2.50,"quote":3.751,"baseline":1,"expected":9.38},
+  {"home":"pl","other":"us","amount":2.50,"quote":3.7499,"baseline":1,"expected":9.37},
+  {"home":"pl","other":"us","amount":1,"quote":1.005,"baseline":1,"expected":1.01},
+  {"home":"de","other":"us","amount":1.50,"quote":1.01,"baseline":3,"expected":0.51},
+  {"home":"de","other":"us","amount":5,"quote":3.78,"baseline":4.20,"expected":4.50},
+  {"home":"de","other":"pl","amount":1,"quote":1,"baseline":3,"expected":0.33},
+  {"home":"jp","other":"us","amount":1,"quote":3.81,"baseline":0.02,"expected":191},
+  {"home":"kw","other":"us","amount":1,"quote":3.005,"baseline":10,"expected":0.301},
+  {"home":"pl","other":"vn","amount":10,"quote":0.00015,"baseline":1,"expected":0},
+  {"home":"pl","other":"vn","amount":100000,"quote":0.00015,"baseline":1,"expected":15}
+]

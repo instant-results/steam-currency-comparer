@@ -1,9 +1,19 @@
 # Text and localization decisions
 
-Updated: 2026-10-24. This is the current reference for user-facing wording,
+This is the current reference for user-facing wording,
 typography, and text alignment. Update the relevant decision when changing copy
 or its presentation. English is the current interface language; a translation
 system and language selector have not been implemented.
+
+## English and Polish support
+
+Plan for official Polish support alongside English. Keep interface language
+independent of the baseline storefront. Use complete translatable messages
+with placeholders, including accessible names and error messages. Preserve
+monetary precision when formatting numbers, currencies and dates for a locale.
+Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
+22 gry. Check diacritics, wrapping, alignment and touch targets in both
+languages on desktop and narrow screens.
 
 ## Product credits
 
@@ -61,9 +71,9 @@ ascending; Reset sorting is removed. Preserve keyboard activation, aria-pressed,
 and aria-sort on the active column. Difference has two independent buttons in
 one header, so expose direction on each button as well.
 Make arrows 12x18px across screen sizes, muted when inactive.
-Ascending uses a blue gradient on the
-top 40%; descending lights the bottom 40%. Align Game name and baseline-price
-arrow centers vertically in the desktop row, independent of label wrapping.
+Ascending lights the upper tip and descending the lower tip. Both gradients
+fade to the inactive colour at 62% of the arrow height. Align all sort arrows
+vertically in the lower desktop header row.
 
 ## Wishlist CSV attribution
 
@@ -73,10 +83,12 @@ the value can be a profile URL or SteamID, and is blank when unchecked.
 
 ## Wishlist completion
 
-Show number · Complete inside the Games checked card when wishlist/example
-processing finishes with complete status. Match Complete and its separator to
-the number's font size and weight. Allow wrapping between number and status;
-on narrow screens, give Games checked its own row above the other two cards.
+Use **Example price comparison** with **Curated sample of games** (Polish
+proposal **Przykładowe porównanie cen** and **Wybrane gry**). Omit the
+success banner. Keep warnings and identify manually added games in the heading.
+The table footer shows counts only, including any hidden unavailable games.
+
+Keep Complete as an accessible status outside the interactive price counts.
 Hide the now-empty progress area. Active, partial, failed, cancelled and expired states retain their
 progress/status presentation. Complete describes finished processing, including
 checked products with unavailable prices; it does not promise full price coverage.
@@ -85,7 +97,7 @@ checked products with unavailable prices; it does not promise full price coverag
 
 Use **Update currencies** for the explicit action on a completed comparison in the
 current tab. **Displayed: PLN against USD and EUR** identifies the snapshot in use;
-currency-panel choices can differ while the user prepares another selection. Pending
+the collapsed selector shows it only when the wishlist and selection differ. Pending
 progress names the requested currencies without changing displayed price labels.
 **Retry currency update** repeats a failed or cancelled selection. An expired
 source is recreated automatically by Update currencies; progress identifies
@@ -97,13 +109,23 @@ alignment, horizontal table scrolling and both compact and separate credit layou
 
 ## Catalog recovery wording
 
-Use Refresh comparisons after a successful run. An interrupted price comparison
+Use **National Bank of Poland (NBP)** in English and **Narodowy Bank Polski (NBP)**
+in Polish. Explain publication frequency by currency without table codes.
+Use **Cancel comparison** (**Anuluj porównanie**) without a stop symbol.
+
+Use **Recheck prices** (Polish proposal **Sprawdź ceny ponownie**) after a
+successful comparison in all three tabs. The adjacent information button uses
+**How prices are checked** (**Jak sprawdzamy ceny**). Its link opens **How often
+are prices and exchange rates updated?** (**Jak często aktualizujemy ceny i kursy
+walut?**) in Methodology & Details. Allow the longer labels to wrap.
+
+An interrupted price comparison
 uses Retry comparison; catalog discovery/expansion uses Retry loading NAME, where
 NAME is the supplied organization name rendered as text. Registry initialization
 uses Retry loading catalogs. Currency updates use Retry currency update, including
 partial technical failures. The action repeats original settings, so notices must
 not imply it applies subsequent currency-panel edits. Search Steam remains the
-name-search action. Wrap long retry labels within the results heading.
+name-search action. Place Recheck prices beside Search Steam and wrap long retry labels within the action area.
 
 ## Many-currency comparisons
 
@@ -114,10 +136,11 @@ not imply an EU-wide price. See [picker flag design](DESIGN_DECISIONS.md#currenc
 
 Use **Find a currency or country**, **Select all**, and **Clear** for selection.
 Place currency controls above the comparison, with **Selected:** identifying
-the current choices. Put **Change currencies** beside the summary; it reopens
-the selectors. **Update currencies** is available only while they are expanded.
-**Hide currencies** discards unapplied edits, restores the active tab's displayed
-currencies and closes setup. Explain this beside the expanded controls. Automatic
+the current choices. Place **Change currencies** below the summary. When
+expanded, show **Update currencies** followed by **Cancel**. Use **Clear all**
+for removing all alternatives and **Exchange rates** for the in-page link.
+Polish proposals are **Zmień waluty**, **Zaktualizuj waluty**, **Anuluj**,
+**Wyczyść wszystko** and **Kursy walut**. Automatic
 collapse during submission preserves that request. See [layout decisions](DESIGN_DECISIONS.md#currency-setup-and-comparison-width).
 The currencies panel contains selection/update guidance without a repeated app
 description or decorative footer icon.
@@ -134,16 +157,22 @@ On desktop, keep the regional area at least 510px wide. One selected currency
 uses a centered 255px content slot, matching each slot in the two-currency view;
 two currencies fill that area equally. Three or more use 170px slots. Apply the
 same alignment to normal/sticky labels and both offer sets, including missing
-observations. At viewport widths up to 1000px, use the existing stacked identity
-layout and 125px regional slots so pinned columns leave regional content visible.
+observations. Between 701px and 1000px, stack identity above the price row
+and use 125px regional slots.
 
-Keep the existing column order and typography. Pin game/title and baseline on the
+At 700px and below, render each result as a card. Keep the title, baseline and
+comparison visible during horizontal scrolling. Show one or two alternatives
+at a time and label each price with its storefront. Put the original amount
+under the converted price. Allow labels to wrap in expanded cards. Keep sale
+badges visible and move regular-price notes into the expanded view.
+
+Above 700px, keep the existing column order. Pin game/title and baseline on the
 left and DIFFERENCE on the right; regional headings and both offer sets use the
 same ordered slots. On narrow screens put identity above the price row, keeping
 baseline and DIFFERENCE at its edges. Missing observations occupy their regional
 slot rather than shifting other prices. The overall difference identifies the
-cheapest selected storefront. Put **Cheapest:** on its own line, with the currency
-and country beneath; allow natural wrapping on narrow screens. Large catalog
+cheapest selected alternative. Put **Cheapest alternative storefront** above
+the currency and country and allow natural wrapping. Large catalog
 metrics use **Regional statistics**.
 Keep difference values and their captions 18px from the right cell edge on
 desktop and 14px on narrow screens. This adds 6px of breathing room at the
@@ -152,29 +181,65 @@ space permits and wrap naturally on phones. Apply the extra inset to body cells
 only; DIFFERENCE and its sorting controls retain symmetric header padding and
 remain centered in the column.
 
-Use two header levels. On desktop, vertically centre GAME NAME, the baseline
-heading, OTHER STOREFRONTS and DIFFERENCE in the same main heading row. Keep OTHER
-STOREFRONTS and its conversion caption fixed horizontally within the visible
-regional area, with both lines horizontally centered in that visible area. Center
-DIFFERENCE and its sorting controls within the pinned header cell; numeric row
-values remain right-aligned. Put individual currency/country labels in a separate
-row below, scrolling with the corresponding prices. Keep each country below its
-currency.
-When this label row reaches the sticky scrollbar, retain its currency/country
-titles immediately below the scrollbar until the comparison ends. Match its
-column widths, typography and horizontal offset to the original labels and prices;
-use the same behavior when no horizontal scrollbar is needed. Retain original
-accessible table labels and keep any visual copy hidden from assistive technology.
-Use 5px vertical padding in the sticky title copy (rather than the normal 10px)
-to reduce its height without shrinking either text line.
+On desktop, centre the price headings and Difference vertically beside the
+wishlist search. Left-align **PRICE IN POLAND** (or the chosen baseline) with
+its currency code, country label and price. Keep the conversion caption under
+**OTHER STOREFRONTS**. The catalog header uses **Search loaded games**
+(**Szukaj we wczytanych grach**). Its accessible name identifies the active role.
+Align **Game name** with the titles below. The jump control pairs a circular
+arrow with **Go to top** or **Top** when artwork is 86px wide. Both labels
+can use **W górę** in Polish. Use the heading font size at medium weight.
+The visible label names the whole button, including the icon. Its tooltip
+reads **Jump to comparison statistics** (**Przejdź do statystyk porównania**)
+and targets the active tab’s statistics stripe.
+The sticky second row contains Game name, each currency and both Difference
+controls. Only the bold label and arrow activate sorting. Provide accessible
+names such as "Sort by price in Germany (EUR)" ("Sortuj według ceny w Niemczech
+w EUR"). On phones, allow the alternative currencies to scroll horizontally.
 Country codes now follow country names in both normal and sticky titles,
 separated by a middle dot with a space on either side (United States · US).
 Remove the country-code prefix from default and best-offer price rows. Keep the
-converted price at the start and show the original price in the existing muted
-12px country-code styling at the end. Keep the original currency code at the
+converted price at the start and the original price at the end. On desktop,
+use 16px semibold for baseline and converted prices and 13px regular in a
+muted blue-grey for original prices. At widths up to 1000px, retain the
+compact styling with 12px original prices. Keep the original currency code at the
 same right edge across rows. Original amount and code form one unit that can
 wrap together below the converted price when space is limited. Do not change
 comparison arithmetic, sale-note currencies, or CSV values.
+
+In Methodology & Details, **How are discounts calculated?** (Polish proposal
+**Jak obliczamy rabaty?**) explains Steam percentages, calculated discounts
+and effective savings. Keep the ≈ symbol in examples. Use the regular price
+of the standalone game as the reference for effective savings.
+
+Wishlist, Developers and Publishers use Availability (Dostępność) and
+Discount uniformity (Jednolitość rabatów). Availability includes Any,
+Available and Unavailable. The discount choices compare percentages,
+including Same percentage (Taki sam procent) and Different percentage
+(Inny procent).
+
+Display options precede the full-width filter rows and
+the centered price comparison buttons. All discount values (Wszystkie wartości
+rabatów) clears only the discount filter. Same percentage
+requires matching known percentages, including zero across every storefront.
+Uncompared (Nieporównane) pauses discount filtering until another price is chosen.
+Exchange rates shares the selection heading row. Only invalid currency selections
+need a prompt beside the search label.
+
+The methodology heading "What does this comparison include?" translates as
+"Co obejmuje porównanie?".
+
+For discounted games, show the current price, discount badge and crossed-out
+regular price in that order. Use the same baseline unit for both prices
+(e.g. zł). Other storefronts also show both amounts in the original currency.
+Expanded mobile cards stack the regular prices. Collapsed cards omit them.
+Keep the standalone game reference explicit for effective discounts.
+
+Expanded mobile cards with a calculated game discount show one note above
+the prices, even when several storefronts have calculated discounts. Use
+"≈ Discount calculated from regular and current prices." (Polish proposal
+"≈ Rabat obliczony na podstawie ceny regularnej i aktualnej."). Steam
+percentages and effective offer savings alone do not trigger this note.
 
 With best offers enabled, show Game price primary and Steam's best offer primary
 radio labels under Primary offer. A cheaper alternative's discount badge uses
@@ -204,10 +269,14 @@ Keep compact country labels inline with amounts on narrow screens.
 ## Best-offer display control
 
 Place **Show Steam's best purchase offers alongside game prices** directly above
-the comparison table in every tab. Wishlist and the internal library place it and
-Show unavailable products in a dedicated wrapping row above result filters.
-Catalog credit and best-offer checkboxes also precede their filters, after the
-overview. Match checkbox typography; narrower
+the comparison table in every tab. Wishlist and both catalog tabs place the primary offer choices beside the checkbox when space allows.
+The internal library retains its unavailable products checkbox.
+In Developers and Publishers, place **Show free products** (**Pokaż bezpłatne
+produkty**) with the credit and best-offer checkboxes. Use **Free product**
+(**Bezpłatny produkt**) for the uncompared row.
+Both catalog CSV buttons reference a visible explanation that free products
+are excluded even when shown (**Bezpłatne produkty nie trafiają do pliku CSV,
+nawet gdy są widoczne w tabeli**). Match checkbox typography; narrower
 layouts wrap complete controls and allow the long offer label to wrap naturally.
 
 Place a small blue circular i button immediately after the offer label, outside
@@ -295,8 +364,12 @@ arrows. Comparison actions use a compact 200px desktop button; retain the full-w
 phone layout and the shared start/cancel action slot. A heading without an icon
 keeps the section-label typography.
 
-The remaining arrow usage needs a separate review: the brand mark, How we compare
-anchor, currency section ornament and empty states mix decoration with navigation.
+The header uses one weight for the full Steam Currency Comparer name. The two
+opposing price tags share an SVG with the favicon. The adjacent name labels
+the home link, so the image has an empty text alternative.
+
+The underlined How we compare link leads to Methodology & Details on the same page.
+The currency section ornament and empty states still need a separate arrow review.
 Do not add arrows to ordinary actions or headings without a clear purpose. External
 Steam/NBP links and functional sort/dropdown indicators have distinct meanings;
 their review should preserve those cues and accessible controls.
@@ -310,12 +383,47 @@ Game-title arrow styling remains a separate typography decision.
 
 The wishlist input label is "Steam profile, game ID, store URL or game name".
 Its help text is "Load a public wishlist, or add individual games to this comparison."
+When profile results are present, replace it with "Loaded wishlist: {profile}" (Polish
+"Wczytana lista życzeń: {profile}"). Adding games or editing the input preserves this attribution.
 The submit label follows the input: "Compare regional prices", "Search games" or
 "Add". Name search runs after four seconds without typing and remains available
-through explicit submission. Search-match buttons say "Add" and precede the name
-visually and in keyboard order, including on phones. Their accessible names include
-the product name and App ID. Manual rows use "Manually added". Developer/publisher
-catalog actions retain "Add".
+through explicit submission. Game search actions precede the name visually and
+in keyboard order, including on phones. Reserve space for the widest translated
+state so titles stay aligned. Accessible names include the product name and App ID.
+
+Use "Steam game matches" for the list and "Clear search" for the clear
+button. Polish equivalents are "Wyniki wyszukiwania gier na Steam" and
+"Wyczyść wyszukiwanie". Count matches using locale plural rules
+(1 matching game, 2 matching games, 1 pasująca gra, 2 pasujące gry,
+5 pasujących gier).
+
+| Game search action | English | Polish design reference |
+| --- | --- | --- |
+| Available | + Add | + Dodaj |
+| Waiting for another job | Queued | W kolejce |
+| In progress (spinner with accessible text) | Adding… | Dodawanie… |
+| In the comparison | ✓ Added | ✓ Dodano |
+| Retry one queued game | ↻ Retry | ↻ Ponów |
+| Retry the entire queue | Retry all | Ponów wszystkie |
+
+Added means the game is in the comparison, including when its price is
+unavailable. Removing it restores Add and Undo restores Added. Manual rows
+use "Manually added". Catalog actions share the Add, Adding, Added and Retry states.
+For an added catalog, show **View in comparison ↓** (Polish proposal
+**Pokaż w porównaniu ↓**) below the name. The accessible label includes the
+organization and role, for example “View in comparison: Techland, Developer”
+or “Pokaż w porównaniu: Techland, producent”. Allow the action to wrap.
+
+"View in comparison" locates the game by Steam App ID. When a game is hidden,
+the dialog names the conflicting wishlist search, filter or availability
+setting. Show only the changes needed to reveal the game. Give Cancel and
+the confirmation action equal visual weight and allow both labels to wrap.
+Cancel and Escape leave the comparison unchanged.
+
+The catalog averages and medians explanation lives under **How are catalog
+averages and medians calculated?** (**Jak obliczamy średnie i mediany w katalogach?**).
+Distinguish the unique game count for the tab from each catalog’s own statistics.
+
 Catalog matches use the same separate results block and row styling as Wishlist.
 Use "Choose a developer to add to the current comparison." and "Choose a publisher
 to add to the current comparison." above their respective lists.

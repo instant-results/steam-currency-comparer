@@ -1,9 +1,38 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-let items = [], filter = "all", sort = "arrival", direction = 1, job = null, running = false, demoMode = false, timer = null, lastRequest = null;
+let items = [], filter = "all", discountFilter = "any", availability = "hide", sort = "arrival", direction = 1, job = null, running = false, demoMode = false, timer = null, lastRequest = null;
 let displayedWishlist = null, pendingCurrency = null, retryCurrency = null, wishlistExpired = false;
-const money = (value) => new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(value);
+const rateFormat = new Intl.NumberFormat("en-GB", {minimumFractionDigits: 2, maximumFractionDigits: 12});
 const node = (tag, text, className) => { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (className) el.className = className; return el; };
+// Each tab owns its filter selection and counts, with the same controls and labels.
+for (const toolbar of document.querySelectorAll("[data-filter-prefix]")) {
+  const block = $("comparison-filters").content.cloneNode(true);
+  const prefix = toolbar.dataset.filterPrefix;
+  for (const element of block.querySelectorAll("[id]")) element.id = prefix + element.id;
+  for (const group of block.querySelectorAll("[aria-labelledby]")) {
+    group.setAttribute("aria-labelledby", prefix + group.getAttribute("aria-labelledby"));
+  }
+  toolbar.after(block.querySelector(".price-stripe"));
+  toolbar.append(block);
+}
+const matchLabels = {
+  add: "+ Add", queued: "Queued", adding: "", added: "✓ Added", retry: "↻ Retry", retryAll: "Retry all"
+};
+const matchDescriptions = {
+  add: game => `Add ${game}`,
+  queued: game => `Queued for comparison: ${game}`,
+  adding: game => `Adding ${game}`,
+  added: game => `Added to comparison: ${game}`,
+  retry: game => `Retry adding ${game}`,
+  retryAll: game => `Retry all queued games, including ${game}`
+};
+function comparisonLink(description, locate) {
+  const view = node("button", "View in comparison ↓", "view-game");
+  view.type = "button";
+  view.setAttribute("aria-label", `View in comparison: ${description}`);
+  view.addEventListener("click", locate);
+  return view;
+}
 // One viewport stack across tabs. Row payloads exist only in these short-lived entries.
 const removalNotices = (() => {
   const entries = [];
@@ -141,6 +170,8 @@ function removeWishlistTitle(appId) {
   wishlistRemovals.remove(appId, item.name, {item});
 }
 const storefronts = JSON.parse(document.documentElement.dataset.storefronts);
+const pricesInCurrency = createMoney(storefronts);
+const money = pricesInCurrency.format;
 const maxComparisons = Object.keys(storefronts).length - 1;
 function buildStorefrontControls() {
   for (const [region, value] of Object.entries(storefronts)) {
@@ -230,10 +261,9 @@ function displayedCurrencySelection() {
 function setCurrencyPanelExpanded(expanded, discardChanges = false) {
   const body = $("currency-panel-body"), toggle = $("currency-panel-toggle");
   // Return focus before hiding a control used to start a currency update.
-  if (!expanded && body.contains(document.activeElement)) toggle.focus();
+  if (!expanded && (body.contains(document.activeElement) || document.activeElement === $("update-currencies"))) toggle.focus();
   body.hidden = !expanded;
   toggle.setAttribute("aria-expanded", String(expanded));
-  toggle.textContent = expanded ? "Hide currencies" : "Change currencies";
   if (expanded) {
     const selection = currencySelection();
     currencyPanelRestoreSelection = {home: selection.home, regions: [...selection.regions]};
@@ -256,7 +286,7 @@ function syncCurrencyPanel(hasComparison) {
 }
 function preserveComparisonScroll(update) {
   const x = window.scrollX || 0, y = window.scrollY || 0;
-  const wraps = [...document.querySelectorAll('.table-wrap')].map(el => [el, el.scrollLeft]);
+  const wraps = [...document.querySelectorAll('.table-wrap, .page-table thead, .page-table tbody')].map(el => [el, el.scrollLeft]);
   update();
   for (const [el, left] of wraps) el.scrollLeft = left;
   window.scrollTo?.({left: x, top: y, behavior: "instant"});
@@ -268,13 +298,27 @@ function validCurrencies(value) {
 function refreshCurrencyAction() {
   const catalog = window.creatorPane?.active;
   const displayed = displayedCurrencySelection();
-  const selected = currencySelection(), button = $("update-currencies");
-  button.disabled = comparisonCoordinator.busy || !validCurrencies(selected) || !displayed || sameCurrencies(selected, displayed);
-  $("currency-update-help").hidden = !displayed;
-  $("currency-edit-help").hidden = !displayed;
-  $("currency-update-help").textContent = displayed ? `Displayed: ${currencyLabel(displayed)}. Updates apply to this tab.${!catalog && wishlistExpired ? " Updating currencies will reload this saved comparison." : ""}` : "";
   syncCurrencyPanel(Boolean(displayed));
-  button.hidden = !displayed || $("currency-panel-body").hidden;
+  const selected = currencySelection(), button = $("update-currencies");
+  const collapsed = $("currency-panel-body").hidden;
+  const restore = displayed || currencyPanelRestoreSelection;
+  const locked = comparisonCoordinator.busy;
+  const pending = !locked && restore && !sameCurrencies(selected, restore);
+  const valid = validCurrencies(selected);
+  $("currency-panel-toggle").textContent = collapsed ? "Change currencies" : "Cancel";
+  button.disabled = !pending || !valid;
+  button.hidden = collapsed;
+
+  const help = $("currency-edit-help");
+  help.hidden = locked || valid;
+  help.textContent = valid ? "" : "Select at least one comparison currency.";
+
+  const reminder = $("wishlist-currencies");
+  reminder.hidden = !collapsed || catalog || !displayed || sameCurrencies(selected, displayed);
+  if (!reminder.hidden) reminder.textContent = `Displayed: ${currencyLabel(displayed)}`;
+  $("currency-update-help").hidden = collapsed || !displayed;
+  $("currency-update-help").textContent = displayed ? `Displayed: ${currencyLabel(displayed)}.${!catalog && wishlistExpired ? " Updating currencies will reload this saved comparison." : ""}` : "";
+  window.creatorPane?.syncCurrencyReminder();
   window.gameAdditions?.refreshControls();
 }
 function updateSelections(event) {
@@ -322,15 +366,39 @@ function showBaseline(home) {
 function comparisonRegions(values, fallbackItems = []) {
   return values?.length ? values : fallbackItems.find(item => item.comparison)?.comparison.alternatives.map(price => price.region) || [];
 }
-function regionalHeadings(regions) {
-  return regions.map(region => {
-    const label = node("span", storefronts[region].currency, "storefront-heading");
-    label.append(node("small", `${storefronts[region].name} · ${region.toUpperCase()}`)); return label;
-  });
+function sortControl(text, column, description, extraClass, onSort) {
+  const button = node("button", undefined, ("sort " + extraClass).trim());
+  button.type = "button";
+  button.dataset.sort = column;
+  button.setAttribute("aria-label", description);
+  const arrow = node("span", "↕", "sort-arrow");
+  arrow.setAttribute("aria-hidden", "true");
+  button.append(node("span", text), arrow);
+  button.addEventListener("click", () => onSort(column));
+  return button;
 }
+function storefrontHeading(region, makeButton, column = "region-" + region) {
+  const {name, currency} = storefronts[region];
+  const label = node("span", undefined, "storefront-heading");
+  label.append(makeButton ? makeButton(currency, column, `price in ${name} (${currency})`) : node("span", currency),
+    node("small", name + " · " + region.toUpperCase()));
+  return label;
+}
+function updateStorefronts(target, home, regions, onSort, prefix = "") {
+  $(prefix + "home-currency").textContent = storefronts[home].currency;
+  $(prefix + "home-description").textContent = storefronts[home].name + " · " + home.toUpperCase();
+  // Retain the focused control while prices arrive or the user changes sort direction.
+  const key = regions.join(",");
+  if (target.dataset.regions === key) return;
+  target.dataset.regions = key;
+  const makeButton = (text, column, description) =>
+    sortControl(text, column, "Sort by " + description, prefix ? "library-sort" : "", onSort);
+  target.replaceChildren(...regions.map(region => storefrontHeading(region, makeButton)));
+}
+const cardLayout = window.matchMedia?.("(max-width: 700px)");
 const offerAlignmentFrames = new WeakMap(), offerAlignmentObservers = new WeakMap();
 function alignBestOffers(table) {
-  if (!showBestOffers || !table.getBoundingClientRect().width) return;
+  if (cardLayout?.matches || !showBestOffers || !table.getBoundingClientRect().width) return;
   // Align the primary bands first; their wrapping establishes the secondary start.
   for (const row of table.querySelectorAll("tbody tr")) {
     if (!row.classList.contains?.("paired-offers")) continue;
@@ -377,85 +445,157 @@ function scheduleOfferAlignment(table) {
     alignBestOffers(table);
   }));
 }
-function setComparisonLayout(table, regions, credits = false) {
+function setComparisonLayout(table, home, regions, credits = false) {
   table.classList.toggle("comparison-matrix", true);
   table.classList.toggle("matrix-with-credits", credits);
   const count = String(Math.max(regions.length, 1));
   const area = table.closest?.(".comparison-area");
   area?.classList.toggle("matrix-with-credits", credits);
+  // Reserve room for seven-digit amounts without widening ordinary comparisons.
+  const largeUnits = region => ["IDR", "VND", "COP"].includes(storefronts[region]?.currency);
+  for (const surface of [area, table]) {
+    surface?.classList.toggle("wide-baseline", largeUnits(home));
+    surface?.classList.toggle("wide-prices", largeUnits(home) || regions.some(largeUnits));
+  }
   area?.style.setProperty("--region-count", count);
   table.style.setProperty("--region-count", count);
   table.parentElement?.refreshScrollControls?.();
   scheduleOfferAlignment(table);
 }
+function cardNavigation(wrap, shell) {
+  const bar = node("div", undefined, "card-navigation");
+  const range = node("span");
+  range.setAttribute("aria-live", "polite");
+  function arrow(text, label, step) {
+    const button = node("button", text);
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", () => {
+      const width = wrap.clientWidth / 3;
+      wrap.scrollLeft = (Math.round(wrap.scrollLeft / width) + step) * width;
+    });
+    return button;
+  }
+  const previous = arrow("←", "Previous storefront", -1);
+  const next = arrow("→", "Next storefront", 1);
+  bar.append(previous, range, next);
+  shell.append(bar);
+  return overflow => {
+    bar.hidden = !wrap.clientWidth || overflow < 2;
+    if (bar.hidden) return;
+    const count = Number(wrap.querySelector("table").style.getPropertyValue("--region-count"));
+    const first = Math.max(1, Math.min(count - 1, 1 + Math.round(wrap.scrollLeft * 3 / wrap.clientWidth)));
+    const text = `Alternatives ${first}–${first + 1} of ${count}`;
+    if (range.textContent !== text) range.textContent = text;
+    previous.disabled = wrap.scrollLeft < 1;
+    next.disabled = wrap.scrollLeft >= overflow - 1;
+  };
+}
+
+function comparisonJump(panel) {
+  const button = node("button", undefined, "comparison-jump");
+  const icon = node("span", undefined, "jump-icon");
+  icon.setAttribute("aria-hidden", "true");
+  button.append(icon, node("span", "Go to top", "jump-label"), node("span", "Top", "jump-label-short"));
+  button.type = "button";
+  button.title = "Jump to comparison statistics";
+  button.hidden = true;
+  button.addEventListener("click", () => {
+    const summary = panel.querySelector(".summary");
+    if (!summary) return;
+    const top = window.scrollY + summary.getBoundingClientRect().top - 12;
+    summary.setAttribute("tabindex", "-1");
+    summary.focus({preventScroll: true});
+    window.scrollTo({top, behavior: "auto"});
+  });
+  return (row, distance) => {
+    const cell = row.querySelector(".pinned-game");
+    if (!cell) return;
+    if (button.parentElement !== cell) cell.prepend(button);
+    const opacity = Math.max(0, Math.min(1, distance / 360));
+    button.hidden = opacity === 0;
+    button.style.opacity = String(opacity);
+    button.disabled = opacity < 0.3;
+  };
+}
+
 function bindComparisonScroll(prefix, wrap) {
   const rail = $(prefix + "-scrollbar"), extent = $(prefix + "-scrollbar-extent");
-  let synchronizedLeft, stickyTitles, headingSignature;
-  const refreshStickyTitles = () => {
-    // The original headings stay in the table for layout and accessibility.
-    // Show a visual copy beneath the sticky scrollbar only after reaching it.
-    if (typeof wrap.getBoundingClientRect !== "function") return;
-    const table = wrap.querySelector("table"), source = table.querySelector(".storefront-label-cell .storefront-headings");
-    const area = wrap.closest(".comparison-area"), shell = rail.parentElement;
-    if (!source || !area) return;
-    if (!stickyTitles) {
-      stickyTitles = node("div", undefined, "sticky-storefront-titles comparison-matrix");
-      stickyTitles.setAttribute("aria-hidden", "true");
-      shell.append(stickyTitles);
-    }
-    if (headingSignature !== source.innerHTML) {
-      const copy = source.cloneNode(true);
-      copy.removeAttribute("id");
-      stickyTitles.replaceChildren(copy);
-      headingSignature = source.innerHTML;
-    }
-    stickyTitles.classList.toggle("matrix-with-credits", table.classList.contains("matrix-with-credits"));
-    const count = table.style.getPropertyValue("--region-count") || "1";
-    stickyTitles.style.setProperty("--region-count", count);
-    const sourceBox = source.getBoundingClientRect(), shellBox = shell.getBoundingClientRect();
-    const wrapBox = wrap.getBoundingClientRect();
-    const homeBox = table.querySelector(".storefront-label-row .pinned-home").getBoundingClientRect();
-    const differenceBox = table.querySelector(".storefront-label-row .pinned-difference").getBoundingClientRect();
-    // Use rendered cell edges: the table can be narrower than its scroll surface,
-    // and this copy lives outside the table's container-query sizing context.
-    const left = Math.max(sourceBox.left, homeBox.right, wrapBox.left);
-    const right = Math.min(sourceBox.right, differenceBox.left, wrapBox.right);
-    stickyTitles.style.left = `${left - shellBox.left}px`;
-    stickyTitles.style.width = `${Math.max(0, right - left)}px`;
-    stickyTitles.style.setProperty("--region-width", `${sourceBox.width / Number(count)}px`);
-    stickyTitles.firstElementChild.style.transform = `translateX(${sourceBox.left - left}px)`;
-    const top = shellBox.bottom;
-    stickyTitles.hidden = wrap.clientWidth === 0 || right <= left || sourceBox.top > top || area.getBoundingClientRect().bottom <= top + sourceBox.height;
+  const table = wrap.querySelector("table"), shell = rail.parentElement;
+  const catalog = wrap.parentElement?.classList.contains("creator-columns");
+  const refreshJump = comparisonJump($(prefix + "-panel"));
+  const navigation = cardLayout && cardNavigation(wrap, shell);
+  const head = table.tHead, body = table.tBodies?.[0];
+  const split = !catalog && head && body;
+  let cardMode;
+  const refreshJumpVisibility = () => {
+    if (cardLayout?.matches || !wrap.clientWidth || !head?.rows[1]) return;
+    // A catalog table sticks as a whole. Measure its stationary container instead.
+    const distance = catalog ? -shell.parentElement.getBoundingClientRect().top - head.rows[0].offsetHeight
+      : shell.getBoundingClientRect().bottom - table.getBoundingClientRect().top - head.rows[0].offsetHeight;
+    refreshJump(head.rows[1], distance);
   };
+  // Only horizontal scrolling needs synchronization. Ignore late events from
+  // a programmatic assignment when a new drag has already changed the leader.
+  const followers = new Map();
+  const surfaces = split ? [head, body, rail] : [wrap, rail];
+  function sync(source) {
+    for (const other of surfaces) {
+      if (other !== source && Math.abs(other.scrollLeft - source.scrollLeft) > .5) {
+        other.scrollLeft = source.scrollLeft;
+        followers.set(other, other.scrollLeft);
+      }
+    }
+  }
   const refresh = () => {
-    const overflow = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-    if (!Number.isFinite(overflow)) return;
-    rail.hidden = overflow < 1;
-    rail.parentElement.hidden = false;
-    rail.parentElement.classList.toggle("without-scrollbar", overflow < 1);
-    // The proxy covers only the visible regional columns, but has exactly the
-    // same scroll range as the table with its pinned columns at either edge.
-    extent.style.width = `${rail.clientWidth + overflow}px`;
-    if (Math.abs(rail.scrollLeft - wrap.scrollLeft) > .5) {
-      synchronizedLeft = wrap.scrollLeft;
-      rail.scrollLeft = wrap.scrollLeft;
+    const mobile = Boolean(cardLayout?.matches);
+    if (split && cardMode !== mobile) {
+      // Keep the keyboard scroll target on the element that scrolls at this width.
+      cardMode = mobile;
+      wrap.tabIndex = mobile ? 0 : -1;
+      body.tabIndex = mobile ? -1 : 0;
+      body.setAttribute("aria-label", wrap.getAttribute("aria-label"));
     }
-    refreshStickyTitles();
+    const surface = split && !mobile ? head : wrap;
+    const overflow = Math.max(0, surface.scrollWidth - surface.clientWidth);
+    if (!Number.isFinite(overflow)) return;
+    rail.parentElement.hidden = false;
+    if (mobile) {
+      navigation(overflow);
+      return;
+    }
+    rail.hidden = overflow < 1;
+    rail.parentElement.classList.toggle("without-scrollbar", overflow < 1);
+    extent.style.width = `${rail.clientWidth + overflow}px`;
+    sync(surface);
+    if (head?.rows[1]) {
+      // Only the sorting row stays on screen, immediately below the rail.
+      const offset = (shell.offsetHeight - head.rows[0].offsetHeight) + "px";
+      if (catalog) wrap.parentElement.style.top = offset;
+      else head.style.setProperty("--heading-top", offset);
+      refreshJumpVisibility();
+    }
   };
-  rail.addEventListener("scroll", () => {
-    // A delayed event from a programmatic update must not rewind a newer drag.
-    if (synchronizedLeft !== undefined && Math.abs(rail.scrollLeft - synchronizedLeft) < .5) return;
-    synchronizedLeft = undefined;
-    wrap.scrollLeft = rail.scrollLeft;
-    refresh();
+  for (const surface of surfaces) surface.addEventListener("scroll", () => {
+    if (cardLayout?.matches) return;
+    const expected = followers.get(surface);
+    followers.delete(surface);
+    if (expected !== undefined && Math.abs(expected - surface.scrollLeft) < .5) return;
+    if (surface === body && !body.childElementCount) return;
+    sync(surface);
   });
-  wrap.addEventListener("scroll", refresh);
+  if (navigation) wrap.addEventListener("scroll", () => {
+    if (cardLayout.matches) refresh();
+  });
   window.addEventListener?.("resize", refresh);
-  window.addEventListener?.("scroll", refreshStickyTitles, {passive: true});
+  window.addEventListener?.("scroll", refreshJumpVisibility, {passive: true});
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(refresh);
     observer.observe(wrap);
-    observer.observe(wrap.querySelector("table"));
+    observer.observe(table);
+    if (head) observer.observe(head);
+    if (head?.rows[0]) observer.observe(head.rows[0]);
+    observer.observe(shell);
   }
   wrap.refreshScrollControls = refresh;
   refresh();
@@ -473,17 +613,20 @@ function gameArtwork(appId) {
   frame.append(img);
   return frame;
 }
+const defaultProfileHelp = $("profile-help").textContent || "";
 function showProfile(profile) {
+  const personal = profile && profile !== "selection" && profile !== "example";
+  $("profile-help").textContent = personal && items.length ? `Loaded wishlist: ${profile}` : defaultProfileHelp;
   currentProfile = profile || "";
   if (profile === "selection") {
     currentProfile = ""; $("profile-attribution").textContent = "Manually selected games";
   } else if (profile === "example") {
     $("profile-attribution").textContent = items.some(item => item.manually_added)
-      ? "Curated example wishlist + manually added games" : "Curated example wishlist";
-  } else {
-    $("profile-attribution").textContent = profile ? `Wishlist: ${profile}` : "Saved comparison · profile was not recorded by the earlier app version";
+      ? "Curated example wishlist + manually added games" : "Curated sample of games";
+  } else if (!profile) {
+    $("profile-attribution").textContent = "Saved comparison · profile was not recorded by the earlier app version";
   }
-  $("profile-attribution").hidden = false;
+  $("profile-attribution").hidden = Boolean(personal);
 }
 function restoreRequest(saved) {
   const request = saved?.request;
@@ -511,17 +654,26 @@ function discountLabel(price, negative = false) {
   const percent = calculated ? Math.floor(price.discount_percent) : price.discount_percent;
   return `${calculated ? "≈" : ""}${negative && percent > 0 ? "−" : ""}${percent}%`;
 }
-function saleNote(price, currency) {
+function saleNote(price, displayUnit, rateToHome = null) {
   const note = node("div", undefined, "sale-note");
   if (price.discount_percent == null || price.base_amount == null) {
     note.append(node("small", "Sale details unavailable"));
   } else if (price.discount_percent > 0 || price.discount_calculated && price.base_amount > (price.amount ?? price.original_amount)) {
     const badge = node("span", discountLabel(price, true), "sale-badge");
-    badge.title = isCalculatedDiscount(price)
+    const calculated = isCalculatedDiscount(price);
+    if (calculated) badge.classList.add("calculated-discount");
+    badge.title = calculated
       ? "Calculated by this app from the regular and current prices, rounded down to a whole percentage point."
       : "Discount percentage provided by Steam.";
-    note.append(badge, node("s", `${money(price.base_amount)} ${currency}`));
-  } else { note.append(node("small", "Base price · no sale")); }
+    const regular = node("div", undefined, "regular-prices");
+    if (Number.isFinite(rateToHome) && rateToHome > 0) {
+      regular.append(node("s", `${money(pricesInCurrency.convert(price.base_amount, displayUnit, rateToHome), displayUnit)} ${displayUnit}`),
+        node("s", `${money(price.base_amount, price.currency)} ${price.currency}`, "regular-original"));
+    } else {
+      regular.append(node("s", `${money(price.base_amount, price.currency)} ${displayUnit}`));
+    }
+    note.append(badge, regular);
+  }
   return note;
 }
 function hasDifferentDiscounts(comparison) {
@@ -530,13 +682,21 @@ function hasDifferentDiscounts(comparison) {
     .map(price => price.discount_percent).filter(value => Number.isFinite(value));
   return new Set(known).size > 1;
 }
+function cheapestAlternative(comparison) {
+  return comparison.alternatives.reduce((a, b) => a.amount_in_home <= b.amount_in_home ? a : b);
+}
+function priceDifference(comparison) {
+  if (!comparison) return null;
+  const home = comparison.home_price;
+  return pricesInCurrency.difference(home.amount, cheapestAlternative(comparison).amount_in_home, home.currency);
+}
 function percentageDifference(comparison) {
-  const reference = Math.min(...comparison.alternatives.map(price => price.amount_in_home));
-  return reference > 0 ? (comparison.home_price.amount - reference) / reference * 100 : null;
+  const home = comparison.home_price;
+  return pricesInCurrency.percent(home.amount, cheapestAlternative(comparison).amount_in_home, home.currency);
 }
 function percentageLabel(value) {
   if (value == null) return "Percentage unavailable";
-  const rounded = Math.round(value * 10) / 10;
+  const rounded = Math.sign(value) * Math.round(Math.abs(value) * 10) / 10;
   return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}%`;
 }
 function saveJob(value) { try { if(value) sessionStorage.setItem("polisher-job", JSON.stringify(value)); else sessionStorage.removeItem("polisher-job"); } catch (_) {} }
@@ -544,15 +704,13 @@ function saveWishlist() {
   if (!displayedWishlist && !job) return;
   saveJob({...job, request: lastRequest, displayed: displayedWishlist, pending: pendingCurrency, retryCurrency, expired: wishlistExpired,
     removals: wishlistRemovals.serialize(),
-    view: {search: $("search").value, filter, sort, direction, showUnavailable: $("show-unavailable").checked}});
+    view: {search: $("search").value, filter, discountFilter, sort, direction, availability}});
 }
 function applyWishlistSnapshot(data, body) {
   filterWishlistSnapshot(data);
   lastRequest = body; demoMode = body.identifier === "example";
   showBaseline(body.home); items = data.items; showRates(data.rates);
   $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison";
-  $("wishlist-currencies").textContent = `Displayed: ${currencyLabel(body)}`;
-  $("wishlist-currencies").hidden = false;
   render();
 }
 async function updateWishlistCurrencies(selection = currencySelection()) {
@@ -584,7 +742,7 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
     pendingCurrency = null;
     setBusy(false); status("UPDATE COULD NOT START");
     notice(`${error.message} Displayed results are unchanged. Retry the currency update.`, true);
-    $("retry").textContent = "Retry currency update ↻"; saveWishlist();
+    saveWishlist();
   }
 }
 async function pollWishlistCurrencies() {
@@ -605,19 +763,67 @@ async function pollWishlistCurrencies() {
         notice(data.state === "partial" ? "Currencies updated. Some games could not be compared; retry to check missing prices." : (data.warnings || []).join(" "));
       } else notice(`${data.error || (data.state === "cancelled" ? "Currency update cancelled." : "Currency update failed.")} Displayed results are unchanged. Retry the currency update.`, data.state === "failed");
       setBusy(false); status(data.state.toUpperCase());
-      $("retry").textContent = retryCurrency ? "Retry currency update ↻" : "Retry comparison ↻";
       saveWishlist();
     });
   } catch (error) {
     if (error.status === 404) {
       pendingCurrency = null; setBusy(false); status("UPDATE EXPIRED");
       notice("The currency update expired. Displayed results are unchanged. Retry the currency update.", true);
-      $("retry").textContent = "Retry currency update ↻"; saveWishlist();
+      saveWishlist();
     } else { notice("Connection interrupted. Reconnecting to the currency update; displayed results remain available…", true); timer = setTimeout(pollWishlistCurrencies, 4000); }
   }
 }
-function notice(text, error = false) { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("error", error); }
-function setBusy(value) { running = value; $("analyze").hidden = value; $("cancel").hidden = !value; $("cancel-label").textContent = "Cancel comparison"; $("identifier").disabled = value; $("wishlist-order").disabled = value; comparisonCoordinator.setBusy("wishlist", value); $("progress").hidden = !value; $("progress-label").hidden = !value; $("cancel").disabled = false; $("retry").hidden = value || !lastRequest; window.gameAdditions?.refreshControls(); }
+function notice(text, error = false) {
+  const element = $("notice");
+  element.textContent = text;
+  element.hidden = !text;
+  element.classList.toggle("error", error);
+}
+function setBusy(value) {
+  const recheck = !value && lastRequest && displayedWishlist?.data.state === "complete" && !wishlistExpired && !retryCurrency;
+  showRecheckHelp($("retry-info"), recheck);
+  if (!value) {
+    $("retry").textContent = retryCurrency ? "Retry currency update ↻"
+      : recheck ? "Recheck prices ↻" : "Retry comparison ↻";
+  }
+  running = value; $("analyze").hidden = value; $("cancel").hidden = !value; $("cancel-label").textContent = "Cancel comparison"; $("identifier").disabled = value; $("wishlist-order").disabled = value; comparisonCoordinator.setBusy("wishlist", value); $("progress").hidden = !value; $("progress-label").hidden = !value; $("cancel").disabled = false; $("retry").hidden = value || !lastRequest; window.gameAdditions?.refreshControls(); }
+function validTableSort(column, regions) {
+  if (["name", "home", "difference", "percentage"].includes(column)) return column;
+  return regions.some(region => column === "region-" + region) ? column : "arrival";
+}
+
+function sortGames(games, column, direction, home, regions, getItem = game => game) {
+  if (column === "arrival") return;
+  if (column === "name") {
+    games.sort((a, b) => direction * (getItem(a)?.name || a.name).localeCompare(getItem(b)?.name || b.name));
+    return;
+  }
+  const region = column.startsWith("region-") ? column.slice(7) : null;
+  const prices = new Map();
+  for (const game of games) {
+    const item = getItem(game), comparison = item?.comparison;
+    let value;
+    if (region || column === "home") {
+      value = region ? comparison?.alternatives.find(p => p.region === region)?.amount_in_home : comparison?.home_price.amount;
+      // A paired offer can have a displayed price even if another region is missing.
+      if (!comparison && showBestOffers && item?.best_offers && !item.pending && !item.catalogFree) {
+        const offers = offerGroup(item, home, regions), key = region || home;
+        if (offers.hasAlternative) value = offers.primary[key]?.amount_in_home;
+      }
+      if (Number.isFinite(value)) value = pricesInCurrency.convert(value, storefronts[home].currency);
+    } else if (comparison) {
+      value = column === "percentage" ? percentageDifference(comparison)
+        : priceDifference(comparison);
+    }
+    if (Number.isFinite(value)) prices.set(game, value);
+  }
+  games.sort((a, b) => {
+    const left = prices.get(a), right = prices.get(b);
+    if (left == null) return right == null ? 0 : 1;
+    return right == null ? -1 : direction * (left - right);
+  });
+}
+
 function nextTableSort(sort, direction, column) {
   if (sort !== column) return {sort: column, direction: 1};
   return direction === 1 ? {sort: column, direction: -1} : {sort: "arrival", direction: 1};
@@ -660,14 +866,18 @@ function offerGroup(item, home, regions) {
     factors[region] = region === home ? 1 : converted?.rate_to_home ?? raw?.rate_to_home
       ?? item.best_offer_comparison?.alternatives.find(price => price.region === region)?.rate_to_home
       ?? (raw?.price?.amount > 0 && Number.isFinite(raw.amount_in_home) ? raw.amount_in_home / raw.price.amount : null);
-    defaults[region] = price ? {kind: "game", id: item.app_id, name: item.name, price, source: price.source, status: "available"} : null;
+    const localAmount = amount => Number.isFinite(factors[region])
+      ? pricesInCurrency.convert(amount, storefronts[home].currency, factors[region]) : null;
+    const displayed = region === home ? c?.home_price.amount : converted?.amount_in_home;
+    defaults[region] = price ? {kind: "game", id: item.app_id, name: item.name, price, source: price.source,
+      amount_in_home: displayed ?? price.amount_in_home ?? localAmount(price.amount), status: "available"} : null;
     const candidate = raw?.status === "available" && ["bundle", "package"].includes(raw.kind)
       && Number.isSafeInteger(raw.id) && raw.id > 0 && Number.isFinite(raw.price?.amount) && raw.price.amount >= 0
       && raw.price.currency === storefronts[region].currency && (!price || raw.price.amount < price.amount);
     if (candidate) {
       const base = price?.base_amount;
       const percent = Number.isFinite(base) && base > 0 ? (base - raw.price.amount) / base * 100 : null;
-      best[region] = {...raw, price: {...raw.price, base_amount: base ?? null, discount_percent: percent,
+      best[region] = {...raw, amount_in_home: raw.amount_in_home ?? localAmount(raw.price.amount), price: {...raw.price, base_amount: base ?? null, discount_percent: percent,
         discount_calculated: true, effective_discount: true}};
       hasAlternative = true;
       hasPair ||= Boolean(price);
@@ -675,30 +885,30 @@ function offerGroup(item, home, regions) {
     chosen[region] = selectedOfferBasis() === "best" ? best[region] : defaults[region];
   }
   function comparison(offers) {
-    if (!regions.length || ![home, ...regions].every(region => offers[region]?.price && Number.isFinite(factors[region]))) return null;
-    const homePrice = offers[home].price;
+    if (!regions.length || ![home, ...regions].every(region => Number.isFinite(offers[region]?.amount_in_home))) return null;
+    const homePrice = {...offers[home].price, amount: offers[home].amount_in_home};
     const alternatives = regions.map(region => ({...offers[region].price, region,
-      original_amount: offers[region].price.amount, amount_in_home: offers[region].price.amount * factors[region], rate_to_home: factors[region]}));
+      original_amount: offers[region].price.amount, amount_in_home: offers[region].amount_in_home, rate_to_home: factors[region]}));
     return {app_id: item.app_id, name: item.name, home_price: homePrice, alternatives,
       is_fair: alternatives.every(price => homePrice.amount <= price.amount_in_home)};
   }
-  return {defaults, best, primary: chosen, factors, hasPair, hasAlternative,
+  return {defaults, best, factors, primary: chosen, hasPair, hasAlternative,
     comparison: comparison(chosen), defaultComparison: comparison(defaults), bestComparison: comparison(best)};
 }
 function displayItem(item, home, regions) {
-  if (!item || item.pending || selectedOfferBasis() !== "best") return item;
+  if (!item || item.pending || item.catalogFree || selectedOfferBasis() !== "best") return item;
   const group = offerGroup(item, home, regions);
   return {...item, originalItem: item.originalItem || item, comparison: group.comparison, skipped: group.comparison ? null : item.skipped};
 }
 function regionalPriceLine(converted, currency, original, originalCurrency) {
   const line = node("span", undefined, "regional-price-line");
-  line.append(node("span", `${money(converted)} ${currency}`, "converted-price"));
+  line.append(node("span", `${money(converted, currency)} ${currency}`, "converted-price"));
   const native = node("small", undefined, "original-price");
-  native.append(node("span", money(original), "original-price-amount"), node("span", originalCurrency, "original-price-currency"));
+  native.append(node("span", money(original, originalCurrency), "original-price-amount"), node("span", originalCurrency, "original-price-currency"));
   line.append(native);
   return line;
 }
-function offerPriceBlock(offer, converted, currency, originalPrice = null, label = "Steam best offer") {
+function offerPriceBlock(offer, converted, currency, originalPrice, rateToHome, label) {
   const block = node("div", undefined, "best-offer");
   block.append(node("small", label, "offer-label"));
   if (!offer?.price) {
@@ -706,7 +916,7 @@ function offerPriceBlock(offer, converted, currency, originalPrice = null, label
     return block;
   }
   const value = originalPrice ? regionalPriceLine(converted, currency, originalPrice.amount, originalPrice.currency)
-    : node("span", `${money(converted)} ${currency}`, "offer-price");
+    : node("span", `${money(converted, currency)} ${currency}`, "offer-price");
   value.className += " offer-value";
   block.append(value);
   const link = node("a", offer.kind === "game" ? "Game only" : `${offer.name} (${offer.kind})`, "offer-name");
@@ -714,23 +924,27 @@ function offerPriceBlock(offer, converted, currency, originalPrice = null, label
     link.href = `https://store.steampowered.com/${offer.kind === "game" ? "app" : offer.kind === "bundle" ? "bundle" : "sub"}/${encodeURIComponent(offer.id)}/`;
     link.target = "_blank"; link.rel = "noopener noreferrer";
   }
-  block.append(link);
-  block.title = `${money(offer.price.amount)} ${offer.price.currency} · ${formatProvenance(offer.source)} · Currency: ${offer.currency_basis || "storefront context"}`;
+  block.title = `${money(offer.price.amount, offer.price.currency)} ${offer.price.currency} · ${formatProvenance(offer.source)} · Currency: ${offer.currency_basis || "storefront context"}`;
   if (offer.price.effective_discount) {
+    block.append(link);
     const note = node("div", undefined, "sale-note effective-discount-note");
     if (offer.price.discount_percent == null) note.append(node("small", "Effective discount unavailable"));
     else {
       const badge = node("span", `≈${money(offer.price.discount_percent).replace(/\.00$/, "")}% effective`, "sale-badge effective-discount");
       badge.title = "Savings against the regular standalone game price when buying this offer. This is not the bundle's advertised discount.";
-      note.append(badge, node("small", `vs game normally ${money(offer.price.base_amount)} ${offer.price.currency}`));
+      note.append(badge, node("small", `vs game normally ${money(offer.price.base_amount, offer.price.currency)} ${offer.price.currency}`));
     }
     block.append(note);
-  } else if (offer.price.base_amount == null) block.append(node("small", "Regular-price discount unavailable"));
-  else block.append(saleNote(offer.price, offer.price.currency));
+  } else {
+    if (offer.price.base_amount == null) block.append(node("small", "Regular-price discount unavailable"));
+    else block.append(saleNote(offer.price, currency, rateToHome));
+    block.append(link);
+  }
   return block;
 }
+const cheapestAlternativeLabel = "Cheapest alternative storefront:";
 function appendBestOffers(tr, item, home, regions) {
-  if (!showBestOffers || item.pending) return;
+  if (!showBestOffers || item.pending || item.catalogFree) return;
   const raw = item.originalItem || item;
   if (!raw.best_offers) { tr.children[0].append(node("small", "Refresh comparison to load Steam best offers.", "offer-refresh")); return; }
   const group = offerGroup(raw, home, regions);
@@ -742,9 +956,10 @@ function appendBestOffers(tr, item, home, regions) {
   const showSecondary = group.hasPair || !primaryBest;
   const blockFor = (region, primary) => {
     const offer = (primary ? group.primary : secondary)[region];
-    const converted = Number.isFinite(group.factors[region]);
-    const block = offerPriceBlock(offer, converted ? offer?.price?.amount * group.factors[region] : offer?.price?.amount,
+    const converted = Number.isFinite(offer?.amount_in_home);
+    const block = offerPriceBlock(offer, offer?.amount_in_home ?? offer?.price?.amount,
       converted ? currency : storefronts[region].currency, region !== home && converted ? offer?.price : null,
+      region !== home && converted ? group.factors[region] : null,
       primary ? primaryBest ? "Primary · best offer" : "Primary · game" : primaryBest ? "Game price" : "Steam best offer");
     if (primary) block.className = "primary-offer";
     return block;
@@ -764,11 +979,13 @@ function appendBestOffers(tr, item, home, regions) {
     const block = node("div", undefined, `${primary ? "primary-offer" : "best-offer"} offer-difference${comparison ? comparison.is_fair ? " offer-fair" : " offer-pricier" : ""}`);
     block.append(node("small", primary ? "Primary comparison" : "Secondary comparison", "offer-label"));
     if (comparison) {
-      const cheapest = comparison.alternatives.reduce((a, b) => a.amount_in_home <= b.amount_in_home ? a : b);
-      const amount = comparison.home_price.amount - cheapest.amount_in_home;
-      block.append(node("span", `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount))} ${currency}`, "offer-value"),
+      const cheapest = cheapestAlternative(comparison);
+      const amount = priceDifference(comparison);
+      const signedAmount = `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${money(Math.abs(amount), currency)} ${currency}`;
+      if (cardLayout?.matches) block.append(cardConclusion(comparison, home, cheapest, signedAmount));
+      else block.append(node("span", signedAmount, "offer-value"),
         node("small", percentageLabel(percentageDifference(comparison))),
-        node("small", `Cheapest: ${storefronts[cheapest.region].name}`, "offer-name"));
+        node("small", `${cheapestAlternativeLabel} ${storefronts[cheapest.region].name}`, "offer-name"));
     } else block.append(node("small", "Not all storefront offers could be compared", "offer-value offer-unavailable"));
     return block;
   };
@@ -818,13 +1035,62 @@ const touchRemoval = (() => {
     }
   }};
 })();
+// Cards reuse the table's price nodes, purchase links and single scroll surface.
+function preparePriceCard(row, item, home, regions) {
+  const [title, baselineCell, alternatives] = row.children;
+  const toggle = node("button", undefined, "card-details");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-label", `Details for ${item.name || item.app_id}`);
+  toggle.addEventListener("click", () => {
+    toggle.setAttribute("aria-expanded", String(row.classList.toggle("expanded")));
+  });
+  title.prepend(toggle);
+  if (title.querySelector(".wishlist-credits") && item.developers?.length) {
+    title.querySelector(".game-title").append(node("small", item.developers.join(", "), "card-developer"));
+  }
+  const primary = baselineCell.querySelector(".primary-offer");
+  if (primary) title.append(node("small", primary.querySelector(".offer-label").textContent, "card-basis"));
+  if (!item.comparison && !primary) {
+    row.classList.add("uncompared-card");
+    return;
+  }
+  if (row.querySelector(".calculated-discount")) {
+    title.append(node("small", "≈ Discount calculated from regular and current prices.", "card-discount-note"));
+  }
+  const label = region => node("span", storefronts[region].name, "card-storefront");
+  (primary || baselineCell).prepend(label(home));
+  // Only add the ISO code when the price itself uses a different symbol.
+  if (storefronts[home].currency === "PLN") {
+    const currency = () => node("small", storefronts[home].currency, "card-currency");
+    if (primary) {
+      for (const price of baselineCell.querySelectorAll(".offer-price")) price.after(currency());
+    } else baselineCell.querySelector(".sale-note").before(currency());
+  }
+  const prices = alternatives.firstElementChild.children;
+  regions.forEach((region, index) => prices[index].prepend(label(region)));
+}
+
+function cardConclusion(comparison, home, cheapest, amount) {
+  const caption = node("span", undefined, "card-conclusion");
+  const percent = percentageDifference(comparison);
+  let change = "";
+  if (percent != null) {
+    const magnitude = percentageLabel(percent).replace(/^[+−]/, "");
+    change = magnitude === "0.0%" ? "<0.1% " : magnitude + " ";
+  }
+  const relation = comparison.home_price.amount === cheapest.amount_in_home ? "Same price"
+    : change + (comparison.is_fair ? "cheaper" : "pricier");
+  caption.append(node("strong", amount), node("span", `${relation} in ${storefronts[home].name} vs ${cheapest.region.toUpperCase()}`));
+  return caption;
+}
+
 function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRegions = null, onRemove = null) {
   const regions = selectedRegions?.length ? selectedRegions : item.comparison?.alternatives.map(p => p.region)
     || Object.keys(item.best_offers || {}).filter(region => region !== resultHome);
   item = displayItem(item, resultHome, regions);
   const baseline = () => storefronts[resultHome];
   const unit = () => baseline().currency === "PLN" ? "zł" : baseline().currency;
-  const diff = item => item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(p => p.amount_in_home));
   const tr = node("tr"), title = node("td");
   tr.dataset.appId = item.app_id;
   const link = node("a", undefined, "game-name"), artwork = gameArtwork(item.app_id), gameTitle = node("span", (item.name || `Steam product ${item.app_id}`) + " ↗", "game-title"), appIdTooltip = `Steam App ID: ${item.app_id}`;
@@ -869,10 +1135,10 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       badge.title = values.join(" · ") + ". Observed discounts differ; regional prices may have been checked at different times.";
       title.append(badge);
     }
-    const home = node("td", `${money(c.home_price.amount)} ${unit()}`, "price");
+    const home = node("td", `${money(c.home_price.amount, baseline().currency)} ${unit()}`, "price");
     const homeProvenance = formatProvenance(c.home_price.source);
     if (homeProvenance) home.title = homeProvenance;
-    home.append(saleNote(c.home_price, baseline().currency)); tr.append(home);
+    home.append(saleNote(c.home_price, unit())); tr.append(home);
     const td = node("td"), alternatives = node("div", undefined, "foreign");
     for (const region of regions) {
       const p = c.alternatives.find(value => value.region === region);
@@ -880,18 +1146,28 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       const price = node("span");
       price.append(regionalPriceLine(p.amount_in_home, unit(), p.original_amount, p.currency));
       const altProvenance = formatProvenance(p.source);
-      price.title = `${money(p.original_amount)} ${p.currency} × ${p.rate_to_home}${altProvenance ? ` · ${altProvenance}` : ""}`;
-      price.append(saleNote(p, p.currency));
+      price.title = `${money(p.original_amount, p.currency)} ${p.currency} × ${p.rate_to_home}${altProvenance ? ` · ${altProvenance}` : ""}`;
+      price.append(saleNote(p, Number.isFinite(p.rate_to_home) && p.rate_to_home > 0 ? unit() : p.currency, p.rate_to_home));
       alternatives.append(price);
     }
     td.append(alternatives); tr.append(td);
-    const delta = diff(item), difference = node("td", `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta))} ${unit()}`, "difference" + (c.is_fair ? " fair" : "")); const percentage = node("span", percentageLabel(percentageDifference(c)), "difference-percent");
-    percentage.title = percentageDifference(c) == null ? "Cannot calculate a percentage against a zero reference price." : `Compared with the cheapest selected foreign price, converted to ${baseline().currency}.`;
-    difference.append(percentage); difference.append(node("small", c.is_fair ? "Cheaper / equal" : `Pricier in ${baseline().name}`)); tr.append(difference);
-    const cheapest = c.alternatives.reduce((best, value) => value.amount_in_home < best.amount_in_home ? value : best);
-    const cheapestCaption = node("small", "Cheapest:", "cheapest-storefront");
+    const delta = priceDifference(c);
+    const signedAmount = `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${money(Math.abs(delta), baseline().currency)} ${unit()}`;
+    const difference = node("td", undefined, "difference" + (c.is_fair ? " fair" : ""));
+    const cheapest = cheapestAlternative(c);
+    if (cardLayout?.matches) {
+      difference.append(cardConclusion(c, resultHome, cheapest, signedAmount));
+    } else {
+      difference.textContent = signedAmount;
+      const percent = percentageDifference(c);
+      const percentage = node("span", percentageLabel(percent), "difference-percent");
+      percentage.title = percent == null ? "Cannot calculate a percentage against a zero reference price." : `Compared with the cheapest selected foreign price, converted to ${baseline().currency}.`;
+      difference.append(percentage, node("small", c.is_fair ? "Cheaper / equal" : `Pricier in ${baseline().name}`));
+    }
+    const cheapestCaption = node("small", cheapestAlternativeLabel, "cheapest-storefront");
     cheapestCaption.append(node("span", `${cheapest.currency} · ${storefronts[cheapest.region]?.name || cheapest.region.toUpperCase()}`, "cheapest-storefront-name"));
     difference.append(cheapestCaption);
+    tr.append(difference);
   } else {
     tr.append(node("td", item.pending ? "Waiting for regional prices…" : item.skipped?.reason || "Could not compare this game.", "skip-reason"));
     const foreign = node("td"), placeholders = node("div", undefined, "foreign");
@@ -899,30 +1175,88 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     foreign.append(placeholders); tr.append(foreign, node("td", item.pending ? "Waiting…" : "Not compared", "skip-reason"));
   }
   appendBestOffers(tr, item, resultHome, regions);
+  if (cardLayout?.matches) preparePriceCard(tr, item, resultHome, regions);
   for (const [index, name] of [[0,"pinned-game"],[1,"pinned-home"],[2,"scrolling-storefronts"],[3,"pinned-difference"]]) tr.children[index].className = `${tr.children[index].className || ""} ${name}`.trim();
   return tr;
+}
+function unavailableProduct(item) {
+  return !item.comparison && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
+}
+const priceFilters = ["all", "fair", "expensive", "skipped"];
+const discountFilters = ["any", "same", "discounts"];
+function matchesPrice(item, key) {
+  if (key === "all") return true;
+  if (key === "skipped") return !item.pending && !item.comparison;
+  return item.comparison?.is_fair === (key === "fair");
+}
+function matchesDiscount(item, key) {
+  if (key === "any") return true;
+  return key === "same" ? hasSameDiscounts(item.comparison) : hasDifferentDiscounts(item.comparison);
+}
+function filterComparison(searched, filter, discountFilter, availability, get, emptyTotal = 0) {
+  const matching = searched.filter(item => matchesPrice(item, filter) &&
+    (filter === "skipped" || matchesDiscount(item, discountFilter)));
+  const unavailable = matching.filter(unavailableProduct).length;
+  get("products-all").textContent = matching.length;
+  get("products-hide").textContent = matching.length - unavailable;
+  get("products-only").textContent = unavailable;
+  for (const key of ["all", "hide", "only"]) {
+    const button = get("availability-" + key);
+    button.classList.toggle("active", key === availability);
+    button.setAttribute("aria-pressed", String(key === availability));
+  }
+  const eligible = searched.filter(item => matchesAvailability(item, availability));
+  const discount = filter === "skipped" ? "any" : discountFilter;
+  const counts = {all:0, fair:0, expensive:0, skipped:0, any:0, same:0, discounts:0};
+  const visible = eligible.filter(item => {
+    const priceMatch = matchesPrice(item, filter);
+    const discountMatch = matchesDiscount(item, discountFilter);
+    // Uncompared pauses the discount selection, including in its prospective count.
+    if (!item.pending && !item.comparison) counts.skipped++;
+    if (discountMatch) {
+      counts.all++;
+      if (item.comparison) counts[item.comparison.is_fair ? "fair" : "expensive"]++;
+    }
+    if (!priceMatch) return false;
+    counts.any++;
+    if (hasSameDiscounts(item.comparison)) counts.same++;
+    if (hasDifferentDiscounts(item.comparison)) counts.discounts++;
+    return filter === "skipped" || discountMatch;
+  });
+  for (const [key, count] of Object.entries(counts)) {
+    get(key === "all" ? "count-total" : "count-" + key).textContent = key === "all" && !searched.length ? emptyTotal : count;
+    const button = get("filter-" + key);
+    const active = key === filter || key === discount;
+    button.disabled = filter === "skipped" && discountFilters.includes(key) && key !== "any";
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  return visible;
+}
+function matchesWishlistSearch(item, query) {
+  return item.name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+}
+function setWishlistFilter(value) {
+  if (discountFilters.includes(value)) discountFilter = value;
+  else if (priceFilters.includes(value)) filter = value;
 }
 function render() {
   const manualGames = items.some(item => item.manually_added);
   $("results-title").textContent = demoMode ? (manualGames ? "Example + added games" : "Example price comparison") : "Your price comparison";
   if (lastRequest) showProfile(lastRequest.identifier);
   const regions = comparisonRegions(lastRequest?.regions, items);
-  setComparisonLayout($("wishlist-table"), regions);
-  $("wishlist-storefront-headings").replaceChildren(...regionalHeadings(regions));
+  sort = validTableSort(sort, regions);
+  updateStorefronts($("wishlist-storefront-headings"), resultHome, regions, sortWishlist);
+  setComparisonLayout($("wishlist-table"), resultHome, regions);
   $("export-csv").disabled = !items.length;
   $("filter-help").hidden = filter !== "skipped";
   const viewItems = items.map(item => displayItem(item, resultHome, regions));
-  const comparable = viewItems.filter(item => item.comparison);
-  $("count-total").textContent = items.length || (running || demoMode || wishlistRemovals.size ? "0" : "—");
-  $("count-fair").textContent = comparable.filter(item => item.comparison.is_fair).length;
-  $("count-expensive").textContent = comparable.filter(item => !item.comparison.is_fair).length;
-  const search = $("search").value.trim().toLocaleLowerCase();
-  const hiddenUnavailable = item => !item.comparison && !item.manually_added && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
-  const showUnavailable = $("show-unavailable").checked;
-  const hiddenCount = showUnavailable ? 0 : viewItems.filter(hiddenUnavailable).length;
-  const visible = viewItems.filter(item => (showUnavailable || !hiddenUnavailable(item)) && item.name.toLocaleLowerCase().includes(search) && (filter === "all" || (filter === "discounts" ? hasDifferentDiscounts(item.comparison) : filter === "skipped" ? !item.comparison : item.comparison && item.comparison.is_fair === (filter === "fair"))));
-  const diff = item => item.comparison ? item.comparison.home_price.amount - Math.min(...item.comparison.alternatives.map(p => p.amount_in_home)) : null;
-  if (sort !== "arrival") visible.sort((a, b) => { if(sort === "name") return direction * a.name.localeCompare(b.name); const value = item => sort === "home" ? item.comparison?.home_price.amount : sort === "percentage" ? (item.comparison ? percentageDifference(item.comparison) : null) : diff(item); const av = value(a), bv = value(b); if(av == null) return bv == null ? 0 : 1; if(bv == null) return -1; return direction * (av - bv); });
+  const search = $("search").value.trim();
+  const hiddenCount = availability === "hide" ? viewItems.filter(unavailableProduct).length : 0;
+  const searched = viewItems.filter(item => matchesWishlistSearch(item, search));
+  const visible = filterComparison(searched, filter, discountFilter, availability, $,
+    items.length ? 0 : running || demoMode || wishlistRemovals.size ? "0" : "—");
+  sortGames(visible, sort, direction, resultHome, regions);
   const rows = $("rows");
   const visibleIds = new Set(visible.map(item => item.app_id));
   for (const row of [...rows.children]) {
@@ -932,7 +1266,7 @@ function render() {
   for (const id of rowCache.keys()) if (!currentIds.has(id)) rowCache.delete(id);
   let position = 0;
   for (const item of visible) {
-    const signature = resultHome + regions.join(",") + showBestOffers + primaryOfferMode + JSON.stringify(item);
+    const signature = resultHome + regions.join(",") + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
     let cached = rowCache.get(item.app_id);
     if (!cached || cached.signature !== signature) {
     const tr = comparisonRow(item, resultHome, true, regions, removeWishlistTitle);
@@ -951,8 +1285,9 @@ function render() {
     $("empty").querySelector("p").textContent = "Use Undo while its notice is available, or start a new comparison.";
   }
   if(!visible.length && (items.length || running)) { $("empty").querySelector("h3").textContent = items.length ? "No games match these filters." : demoMode ? "Checking the example wishlist…" : "Checking your wishlist…"; $("empty").querySelector("p").textContent = items.length ? "Try another filter or game name." : "Results appear as each game is checked. Steam requests are paced to respect its limits."; }
-  $("row-count").textContent = `${visible.length} of ${items.length} games${hiddenCount ? ` · ${hiddenCount} unavailable hidden` : ""}${demoMode ? manualGames ? " · example + added games" : " · curated example" : ""}`;
+  $("row-count").textContent = `${visible.length} of ${items.length} games${hiddenCount ? ` · ${hiddenCount} unavailable hidden` : ""}`;
   updateSortIndicators(document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)'), sort, direction);
+  window.gameAdditions?.refreshMatches();
   saveWishlist();
 }
 function formatRateTime(isoString) {
@@ -979,7 +1314,7 @@ function renderRates(rates, target) {
     if (rate.retrieved_at_utc) {
       try { row.title = `Retrieved: ${new Date(rate.retrieved_at_utc).toLocaleString([], {hour12: false})}. Publication date: ${rate.effective_date || "unknown"}.`; } catch (_) {}
     }
-    row.append(label, node("span", `${money(rate.rate_to_pln)} PLN`));
+    row.append(label, node("span", `${rateFormat.format(rate.rate_to_pln)} PLN`));
     target.append(row);
   }
   if(!rates.length) target.append(node("p", "Loading exchange rates…", "rate-placeholder"));
@@ -994,7 +1329,6 @@ async function start(body, preserveRemovals = false) {
     removalNotices.commitOwner("wishlist"); wishlistRemovals = newWishlistRemovals(); wishlistArrivalOrder.clear();
   }
   displayedWishlist = null; pendingCurrency = null; retryCurrency = null; wishlistExpired = false;
-  $("wishlist-currencies").hidden = true; $("retry").textContent = "Retry comparison ↻";
   clearTimeout(timer); sort = "arrival"; job = null; saveJob(null); demoMode = body.identifier === "example"; items = []; lastRequest = body; showBaseline(body.home || "pl"); showProfile(body.identifier); $("search").value = ""; notice(""); setBusy(true); $("cancel").disabled = true; $("cancel-label").textContent = "Connecting…"; status("CONNECTING", true); $("results-title").textContent = demoMode ? "Example price comparison" : "Your price comparison"; $("progress-label").textContent = "Loading wishlist…"; $("progress").value = 0; showRates([]); render();
   try {
     const excluded = wishlistRemovals.exclusions();
@@ -1016,11 +1350,14 @@ async function poll() {
     const complete = ["complete", "partial", "cancelled", "failed"].includes(data.state);
     if (["complete", "partial"].includes(data.state) && lastRequest && items.length) {
       displayedWishlist = {request: {...lastRequest, home: data.home || lastRequest.home || "pl"}, data};
-      $("wishlist-currencies").textContent = `Displayed: ${currencyLabel(displayedWishlist.request)}`;
-      $("wishlist-currencies").hidden = false; saveWishlist();
+      saveWishlist();
     }
     status(data.state.toUpperCase(), !complete); if (data.state === "cancelling") { $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; } $("progress-label").textContent = data.message; $("progress").max = Math.max(data.total, 1); $("progress").value = data.items.length;
-    if(data.error) notice(data.error, true); else if(data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games."); else if(data.warnings.length) notice(data.warnings.join(" ")); else if(data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt."); else if(demoMode && complete) notice("Example comparison: showing live Steam prices and official NBP exchange rates for a curated sample of games. Run your own wishlist for personal data."); else notice("");
+    if (data.error) notice(data.error, true);
+    else if (data.state === "partial") notice("Some games could not be compared because a request failed. Retry to reuse completed prices and check the remaining games.");
+    else if (data.warnings.length) notice(data.warnings.join(" "));
+    else if (data.state === "cancelled") notice("Comparison cancelled. Completed regional prices are cached for your next attempt.");
+    else notice("");
     if(complete) { setBusy(false); if(!items.length) { $("empty").querySelector("h3").textContent = data.state === "cancelled" ? "Comparison cancelled." : "No results this time."; $("empty").querySelector("p").textContent = demoMode ? "Use Retry comparison to check the example again, or enter your public Steam profile above." : "Check your profile and make sure your wishlist is public, then try again."; } } else timer = setTimeout(poll, 1200);
   } catch(error) { if(error.status === 404) { saveJob(null); setBusy(false); status("COMPARISON EXPIRED"); notice(error.message, true); return; } status("CONNECTION INTERRUPTED"); notice("Connection interrupted. Reconnecting to your comparison…", true); timer = setTimeout(poll, 4000); }
 }
@@ -1060,16 +1397,22 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
   const {example = false, includeOwner = false, profile = null, sourceTab = "wishlist", regions = [], order = null} = options;
   const homeIdentity = baseline().currency === "PLN";
   const homeRate = homeIdentity ? {} : rates.find(value => value.currency === baseline().currency) || {};
+  function convertBase(amount, rate, identity, factor) {
+    const source = identity ? 1 : rate.rate_to_pln;
+    const target = homeIdentity ? 1 : homeRate.rate_to_pln;
+    return source && target ? pricesInCurrency.convert(amount, baseline().currency, source, target)
+      : pricesInCurrency.convert(amount, baseline().currency, factor);
+  }
   const rows = [priceCsvHeaders];
   for (const item of exportItems) {
     const c = item.comparison;
-    const prices = c ? [{...c.home_price, region:home, currency:baseline().currency, original_amount:c.home_price.amount, amount_in_home:c.home_price.amount}, ...c.alternatives]
+    const prices = c ? [{...c.home_price, region:home, currency:baseline().currency, original_amount:item.default_prices?.[home]?.amount ?? c.home_price.amount, amount_in_home:c.home_price.amount}, ...c.alternatives]
       : item.best_offers || item.default_prices ? [...new Set([...Object.keys(item.default_prices || {}), ...Object.keys(item.best_offers || {})])].map(region => {
         const price = item.default_prices?.[region], factor = region === home ? 1 : item.best_offers?.[region]?.rate_to_home;
         return {...price, region, original_amount: price?.amount,
-          amount_in_home: price && Number.isFinite(factor) ? price.amount * factor : null};
+          amount_in_home: price?.amount_in_home ?? (price && Number.isFinite(factor) ? pricesInCurrency.convert(price.amount, baseline().currency, factor) : null)};
       }) : [{}];
-    const cheapest = c ? c.alternatives.reduce((best, price) => price.amount_in_home < best.amount_in_home ? price : best) : null;
+    const cheapest = c ? cheapestAlternative(c) : null;
     const reference = cheapest?.amount_in_home;
     const comparisonRegions = c ? c.alternatives.map(price => price.region) : regions.length ? regions
       : Object.keys(item.best_offers || item.default_prices || {}).filter(region => region !== home);
@@ -1083,7 +1426,7 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         price.region, price.currency, price.original_amount, price.base_amount, price.discount_percent,
         identity ? 1 : rate.rate_to_pln, rate.effective_date, rate.retrieved_at_utc, rate.checked_at_utc,
         identity ? "Identity conversion" : rate.source, identity ? "identity" : rate.cache_status,
-        price.amount_in_home, c ? c.home_price.amount - reference : null, c ? percentageDifference(c) : null,
+        price.amount_in_home, priceDifference(c), c ? percentageDifference(c) : null,
         c ? hasDifferentDiscounts(c) : null, item.source_summary];
       row.push(home, baseline().currency, factor,
         homeIdentity ? 1 : homeRate.rate_to_pln, homeRate.effective_date,
@@ -1094,9 +1437,9 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         comparisonRegions.join("; "), comparisonRegions.map(region => storefronts[region].currency).join("; "),
         sourceTab === "wishlist" ? order : null, item.index, c?.home_price.amount,
         cheapest?.region, cheapest?.currency, reference, c?.is_fair,
-        foreign ? c.home_price.amount - price.amount_in_home : null,
-        foreign && price.amount_in_home > 0 ? (c.home_price.amount - price.amount_in_home) / price.amount_in_home * 100 : null,
-        price.base_amount != null && factor != null ? price.base_amount * factor : null,
+        foreign ? pricesInCurrency.difference(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
+        foreign ? pricesInCurrency.percent(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
+        price.base_amount != null && factor != null ? convertBase(price.base_amount, rate, identity, factor) : null,
         price.source, homeIdentity ? "Identity conversion" : homeRate.source,
         item.skipped?.reason, item.skipped?.region, item.skipped?.retryable,
         item.cache_hits, item.stale_cache_hits, item.live_requests,
@@ -1107,14 +1450,13 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
       row.push(offer?.status, offer?.kind, offer?.id, offer?.name, offer?.price?.amount,
         offer?.price?.currency, offer?.currency_basis, offer?.price?.base_amount, offer?.price?.discount_percent,
         offer?.amount_in_home ?? bestPrice?.amount_in_home, offer?.source,
-        best ? best.home_price.amount - Math.min(...best.alternatives.map(p => p.amount_in_home)) : null,
+        priceDifference(best),
         best ? percentageDifference(best) : null, price.discount_calculated, offer?.price?.discount_calculated, item.manually_added === true);
       const primary = group.primary[price.region], primaryComparison = group.comparison;
-      const primaryFactor = group.factors[price.region];
       row.push(selectedOfferBasis(), primary?.kind, primary?.id, primary?.price?.amount,
-        primary?.price && Number.isFinite(primaryFactor) ? primary.price.amount * primaryFactor : null,
+        primary?.amount_in_home,
         primary?.price?.discount_percent, Boolean(primary?.price?.effective_discount),
-        primaryComparison ? primaryComparison.home_price.amount - Math.min(...primaryComparison.alternatives.map(p => p.amount_in_home)) : null,
+        priceDifference(primaryComparison),
         primaryComparison ? percentageDifference(primaryComparison) : null);
       rows.push(row);
     }
@@ -1152,7 +1494,10 @@ document.querySelectorAll('[name="home"], [name="region"]').forEach(el => el.add
 updateSelections();
 comparisonCoordinator.subscribe(updateSelections);
 $("update-currencies").addEventListener("click", () => {
-  if (window.creatorPane?.active) window.creatorPane.updateCurrencies();
+  if (!displayedCurrencySelection()) {
+    setCurrencyPanelExpanded(false);
+    refreshCurrencyAction();
+  } else if (window.creatorPane?.active) window.creatorPane.updateCurrencies();
   else if (!window.libraryPane?.active) updateWishlistCurrencies();
 });
 $("cancel").addEventListener("click", async () => { if (window.gameAdditions?.busy) { await window.gameAdditions.cancel(); return; } const target = pendingCurrency?.job || job; if(!target) return; $("cancel").disabled = true; $("cancel-label").textContent = "Cancelling…"; try { await request(`/api/jobs/${target.id}/cancel`, {method: "POST", body: "{}", headers: {Authorization: `Bearer ${target.token}`}}); $("progress-label").textContent = "Cancelling — waiting for the current request to finish…"; } catch(error) { notice(error.message, true); $("cancel").disabled = false; $("cancel-label").textContent = "Cancel comparison"; } });
@@ -1161,7 +1506,10 @@ $("retry").addEventListener("click", () => {
   else if(lastRequest) start(lastRequest);
 });
 $("search").addEventListener("input", render);
-$("show-unavailable").addEventListener("change", render);
+document.querySelectorAll("#wishlist-panel [data-availability]").forEach(button => button.addEventListener("click", () => {
+  availability = button.dataset.availability;
+  render();
+}));
 let openOfferHelp = null, offerHelpObserver = null;
 function closeOfferHelp(returnFocus = false) {
   if (!openOfferHelp) return;
@@ -1210,6 +1558,21 @@ function refreshOfferHelpPosition() {
   if (openOfferHelp) positionOfferHelp(openOfferHelp.button, openOfferHelp.popup, true);
 }
 window.addEventListener?.("resize", refreshOfferHelpPosition);
+function showRecheckHelp(button, visible) {
+  button.hidden = !visible;
+  if (!visible && openOfferHelp?.button === button) closeOfferHelp();
+}
+for (const id of ["retry-info", "developers-refresh-info", "publishers-refresh-info"]) {
+  const button = $(id);
+  button.addEventListener("click", () => toggleOfferHelp(button, $("freshness-help")));
+}
+$("freshness-help-close").addEventListener("click", () => closeOfferHelp(true));
+$("freshness-link").addEventListener("click", () => {
+  closeOfferHelp();
+  $("price-freshness").open = true;
+  $("freshness-heading").focus({preventScroll:true});
+});
+if (window.location?.hash === "#price-freshness") $("price-freshness").open = true;
 const bestOfferControls = ["show-best-offers", "developers-show-best-offers", "publishers-show-best-offers", "library-show-best-offers"].map($);
 function syncOfferControls() {
   for (const control of bestOfferControls) {
@@ -1218,13 +1581,54 @@ function syncOfferControls() {
     for (const mode of ["game", "best"]) $(control.id + "-" + mode).checked = primaryOfferMode === mode;
   }
 }
+function syncCardFilter(panel, value) {
+  const picker = panel.querySelector(".card-filter");
+  if (picker) picker.value = value;
+}
+function renderComparisonTabs() {
+  render(); window.creatorPane?.render(); window.libraryPane?.render();
+}
+// Keep the full input labels, with shorter examples where the desktop hints clip.
+if (cardLayout) {
+  const hints = [["identifier", "e.g. Portal 2 or 620"], ["developer-query", "e.g. ConcernedApe"], ["publisher-query", "e.g. Devolver Digital"]]
+    .map(([id, compact]) => ({field: $(id), compact, original: $(id).placeholder}));
+  function updateHints() {
+    for (const {field, compact, original} of hints) field.placeholder = cardLayout.matches ? compact : original;
+  }
+  updateHints();
+  cardLayout.addEventListener("change", () => {
+    closeOfferHelp(false);
+    updateHints();
+    renderComparisonTabs();
+  });
+}
+for (const options of document.querySelectorAll(".display-options")) {
+  const button = node("button", "Display options", "card-options");
+  button.type = "button";
+  button.setAttribute("aria-expanded", "false");
+  button.addEventListener("click", () => {
+    closeOfferHelp(false);
+    button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+  });
+  const filters = options.parentElement.querySelector(".filters");
+  if (filters.classList.contains("discount-filters")) { options.before(button); continue; }
+  const picker = node("select", undefined, "card-filter");
+  picker.setAttribute("aria-label", filters.getAttribute("aria-label"));
+  for (const filterButton of filters.querySelectorAll("button")) {
+    const option = node("option", filterButton.textContent);
+    option.value = filterButton.dataset.filter;
+    picker.append(option);
+  }
+  picker.addEventListener("change", () => filters.querySelector(`[data-filter="${picker.value}"]`).click());
+  options.before(picker, button);
+}
 function changeOfferDisplay() {
   syncOfferControls();
   try {
     sessionStorage.setItem("polisher-best-offers", String(showBestOffers));
     sessionStorage.setItem("polisher-primary-offer", primaryOfferMode);
   } catch (_) {}
-  render(); window.creatorPane?.render(); window.libraryPane?.render();
+  renderComparisonTabs();
 }
 for (const control of bestOfferControls) {
   const button = $(control.id + "-info"), popup = $(control.id.replace("show-best-offers", "best-offers-help"));
@@ -1242,8 +1646,26 @@ for (const control of bestOfferControls) {
   });
 }
 syncOfferControls();
-document.querySelectorAll('.filter:not(.library-filter)').forEach(button => button.addEventListener('click', () => { filter = button.dataset.filter; document.querySelectorAll('.filter:not(.library-filter)').forEach(el => { el.classList.toggle('active', el === button); el.setAttribute('aria-pressed', String(el === button)); }); render(); }));
-document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)').forEach(button => button.addEventListener('click', () => { ({sort, direction} = nextTableSort(sort, direction, button.dataset.sort)); render(); }));
+document.querySelectorAll('#wishlist-panel [data-filter]').forEach(button => button.addEventListener("click", () => {
+  setWishlistFilter(button.dataset.filter);
+  render();
+}));
+function matchesAvailability(item, key) {
+  if (key === "only") return unavailableProduct(item);
+  return key === "all" || !unavailableProduct(item);
+}
+function hasSameDiscounts(comparison) {
+  const percent = comparison?.home_price?.discount_percent;
+  return Number.isFinite(percent) && comparison.alternatives.length > 0 &&
+    comparison.alternatives.every(price => price.discount_percent === percent);
+}
+function sortWishlist(column) {
+  ({sort, direction} = nextTableSort(sort, direction, column));
+  render();
+}
+document.querySelectorAll('.sort:not(.library-sort):not(.catalog-sort)').forEach(button => {
+  if (!button.dataset.sort.startsWith("region-")) button.addEventListener("click", () => sortWishlist(button.dataset.sort));
+});
 $("identifier").addEventListener("input", () => { automaticExampleDismissed = true; comparisonCoordinator.cancel("wishlist-example"); });
 
 // Deferred scripts restore their tabs before DOMContentLoaded. Catalog restoration
@@ -1275,7 +1697,10 @@ if (document.modelContext?.registerTool) {
       execute(input) {
         if (!input || typeof input.search !== "string" || input.search.length > 200 || !["all", "fair", "expensive", "discounts", "skipped"].includes(input.category)) throw new Error("Invalid result filter");
         $("search").value = input.search;
-        document.querySelector(`[data-filter="${input.category}"]`).click();
+        filter = "all";
+        discountFilter = "any";
+        setWishlistFilter(input.category);
+        render();
         return {summary: $("row-count").textContent, example: demoMode};
       }
     }, {signal: lifecycle.signal})).catch(() => {});
@@ -1294,17 +1719,21 @@ try {
       retryCurrency = validCurrencies(saved.retryCurrency) ? saved.retryCurrency : null;
       const view = saved.view || {};
       $("search").value = typeof view.search === "string" ? view.search : "";
-      filter = ["all", "fair", "expensive", "discounts", "skipped"].includes(view.filter) ? view.filter : "all";
-      sort = ["arrival", "name", "home", "percentage", "difference"].includes(view.sort) ? view.sort : "arrival";
-      direction = view.direction === -1 ? -1 : 1; $("show-unavailable").checked = view.showUnavailable === true;
-      document.querySelectorAll('.filter:not(.library-filter)').forEach(el => { el.classList.toggle("active", el.dataset.filter === filter); el.setAttribute("aria-pressed", String(el.dataset.filter === filter)); });
+      filter = priceFilters.includes(view.filter) ? view.filter : "all";
+      discountFilter = discountFilters.includes(view.discountFilter) ? view.discountFilter
+        : view.filter === "discounts" ? "discounts" : "any";
+      sort = validTableSort(view.sort, displayedWishlist.request.regions);
+      direction = view.direction === -1 ? -1 : 1;
+      availability = ["all", "hide", "only"].includes(view.availability) ? view.availability :
+        view.showUnavailable === true ? "all" : "hide";
+      pricesInCurrency.restore(displayedWishlist.data.items, displayedWishlist.request.home, displayedWishlist.data.rates);
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
       if (saved.pending && validCurrencies(saved.pending.request) && /^[A-Za-z0-9_-]{32}$/.test(saved.pending.job?.id) && /^[A-Za-z0-9_-]{43}$/.test(saved.pending.job?.token)) {
         pendingCurrency = saved.pending; retryCurrency = {home: pendingCurrency.request.home, regions: pendingCurrency.request.regions};
         preferredComparisons = [...pendingCurrency.request.regions];
         document.querySelectorAll('[name="home"]').forEach(el => el.checked = el.value === pendingCurrency.request.home);
         setBusy(true); status("RECONNECTING", true); saveWishlist(); pollWishlistCurrencies();
-      } else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); $("retry").textContent = retryCurrency ? "Retry currency update ↻" : "Retry comparison ↻"; saveWishlist(); }
+      } else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); saveWishlist(); }
     } else { if (!restoreRequest(saved)) showProfile(null); setBusy(true); status("RECONNECTING", true); poll(); }
   }
 } catch (_) { saveJob(null); }

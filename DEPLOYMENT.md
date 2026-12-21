@@ -55,16 +55,19 @@ for the production server and proxy settings.
   are in memory. Multiple web threads are supported; multiple processes require
   a shared job store and distributed Steam pacing first.
 - One analysis runs at a time, with at most 20 unfinished jobs and a bounded
-  worker queue. Completed results have a separate limit of 100 jobs and 32 MiB
-  of serialized snapshots, plus one-hour expiry; oldest results are evicted first.
-  This is a serialized-size budget, not a strict process-memory ceiling. Active
-  jobs are not evicted. Busy clients receive a retryable HTTP 429 response.
+  worker queue. Completed results expire after one hour. The server keeps up
+  to 100 results within a separate 64 MiB budget for compressed rows, product
+  IDs and serialized metadata. It considers newer results first and skips any
+  that exceed the remaining budget. Active jobs are exempt. Process memory
+  also includes Python objects, discovery data and uncompressed responses.
+  Busy clients receive a retryable HTTP 429 response.
 - One unfinished job per client connection/IP and at most 1,000 wishlist games
   per analysis. There is no application-level per-minute submission limit;
   retained jobs and the worker queue remain bounded. Large cold wishlists can
   take many minutes because Steam calls are paced at 1.5-second intervals.
-- Cancellation is cooperative: an in-flight request may finish before the
-  worker stops. Completed prices remain cached for the next attempt.
+- Cancelling a waiting job immediately frees its queue slot and client allowance.
+  Running jobs retain their slot until the worker stops. An in-flight request
+  may finish first. Completed prices remain cached for the next attempt.
 - Results use unguessable job IDs **and** separate bearer tokens. There is no
   public result listing. Tokens stay in tab-scoped session storage, allowing refresh to reconnect.
   Closing the tab loses access. Server restarts lose jobs, but retain the price cache.

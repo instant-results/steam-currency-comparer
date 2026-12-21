@@ -9,12 +9,12 @@ Available in `0.7.0-beta`, integrated into `main` through
 
 Use the searchable currency panel above the comparison to find a currency or
 country. Selectors collapse when a comparison starts or saved results are restored;
-Change currencies reopens them from beside the selection summary. Update currencies
-appears only while expanded. Hide currencies discards unapplied edits and restores
+Change currencies reopens them from below the selection summary. Update currencies
+and Cancel share the action row with an Exchange rates link. Cancel restores
 the active tab's displayed currencies; automatic collapse during a run preserves
 the submitted selection.
 The picker lists sit side by side above 600px and stack on smaller screens. Select all
-chooses every alternative to the current baseline; Clear removes alternatives.
+chooses every alternative to the current baseline; Clear all removes alternatives.
 Searching hides choices without changing their selection. Changing the baseline
 excludes that country from alternatives while retaining temporarily conflicting
 preferences; Select all can fill the remaining choices again. After loading,
@@ -27,7 +27,12 @@ EUR uses the EU flag as a currency cue; Germany remains its price source and
 visible country label. Other flags identify the representative country.
 Currency/country text remains available independently of the decorative flags.
 
-Game/title and baseline stay pinned on the left, and DIFFERENCE stays pinned on
+On phones up to 700px wide, each game card keeps its baseline in view beside
+up to two alternatives. The original amount appears below the converted price.
+Swipe or use the arrows to move all cards through the same ordered storefronts.
+The comparison below each card considers every selected alternative.
+
+On wider screens, game/title and baseline stay pinned on the left, and DIFFERENCE stays pinned on
 the right. The comparison uses the workspace's full width. Desktop identity
 columns normally adapt between 300px and 480px, growing further when needed to
 fill unused space if all selected storefronts fit. Narrow screens keep identity
@@ -35,7 +40,8 @@ above prices.
 The main column headings share a vertical centre on desktop. OTHER
 STOREFRONTS and its conversion caption remain fixed horizontally; the individual
 currency/country labels occupy a separate row below and scroll with the prices.
-Once that row reaches the sticky scrollbar, its titles remain visible directly
+The bold currency codes and arrows sort by the displayed primary price.
+Once that row reaches the sticky scrollbar, its controls remain visible directly
 beneath it while scrolling through results. They keep the same horizontal offset,
 including across catalog tables, and stop following at the comparison boundary.
 Titles remain available when all columns fit without a scrollbar. Country labels
@@ -57,7 +63,7 @@ Catalog currency headings and all catalog tables synchronize their horizontal
 position. Filters, sorts,
 per-tab completed/pending snapshots and CSV keep their existing behavior.
 
-At narrow widths the pinned game/title occupies a full-width row above prices;
+From 701px to 1000px the pinned game/title occupies a full-width row above prices;
 baseline and DIFFERENCE remain at the left/right edges of the price row. Optional
 catalog credits occupy another identity row. This leaves space for regional prices
 without compressing text or widening the page. Desktop optional credit columns
@@ -67,13 +73,13 @@ Catalog summaries show per-currency average/median/sample sizes. With more than
 four alternatives these metrics are grouped under expandable Regional statistics.
 The overall DIFFERENCE still compares the baseline with the cheapest selected
 alternative and now identifies that storefront. Missing required regional prices
-still make a product uncompared; Show unavailable products and retained partial
-best offers use the existing rules. More countries do not change that arithmetic.
+still make a product uncompared. The **Availability** filter distinguishes
+unavailable products from technical failures. Selecting **Any** includes both.
 
 With one or two comparison currencies, the desktop regional area keeps a 510px
 minimum. A single currency uses a centered 255px content slot; two use 255px each.
 With three or more, each slot is 170px. Labels, prices and both offer sets share
-these positions. The existing narrow layout uses 125px regional slots.
+these positions. The 701px to 1000px layout uses 125px regional slots.
 
 ## Registry
 
@@ -135,6 +141,10 @@ pricing groups (CIS, LATAM, MENA, South Asia) are excluded from this stage.
   representatives; price and StoreBrowse parsing produced no errors. The check
   used normal 1.5-second pacing and retries, with no user profile or wishlist.
   Local aggregate results are ignored in .steam-price-polisher/qa/storefront-validation.json.
+
+The [display precision](USAGE.md#displayed-price-equality) of the baseline
+currency determines comparison rounding. The storefront registry specifies
+`display_digits` for exceptions to the two-decimal default.
 
 Steam appdetails and StoreBrowse amounts continue to use hundredths, including
 JPY, KRW and KWD. Do not substitute native ISO minor-unit rules (for example,
