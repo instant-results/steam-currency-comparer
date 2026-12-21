@@ -121,6 +121,69 @@ for (const flow of ["developer", "publisher", "library", "addition"]) {
   });
 }
 
+test("final wishlist suffix is assembled before saving, even with a pending removal", async () => {
+  const ctx = pollingSetup();
+  ctx.run('let saved; sessionStorage.setItem = (key, value) => { saved = JSON.parse(value); }');
+  const final = activeRows(["3"], 2);
+  Object.assign(final.data, {state:"complete", total:3, warnings:["Final warning"]});
+  ctx.replies.push(activeRows(["1","2"]), final);
+  await ctx.run("poll()");
+  ctx.run('removeWishlistTitle("1")');
+  await ctx.next();
+  assert.equal(ctx.run('saved.displayed.data.items.map(row => row.app_id).join()'), "2,3");
+  assert.equal(ctx.run('saved.displayed.data.row_cursor'), undefined);
+  assert.equal(ctx.get("notice").textContent, "Final warning");
+  assert.equal(ctx.get("progress").max, 2);
+  ctx.get("removal-notices").children[0].children[1].listeners.click();
+  assert.equal(ctx.run('saved.displayed.data.items.map(row => row.app_id).join()'), "1,2,3");
+});
+
+test("metadata-only progress and terminal updates leave wishlist rows in place", async () => {
+  for (const state of ["complete", "partial", "cancelled", "failed"]) {
+    const ctx = pollingSetup();
+    const progress = activeRows([], 2), final = activeRows([], 2);
+    Object.assign(progress.data, {message:"Updated progress", warnings:["New warning"]});
+    Object.assign(final.data, {state, total:state === "complete" ? 2 : 5,
+      rates:[{currency:"USD", rate_to_pln:4}], error:state === "failed" ? "Failure" : null});
+    ctx.replies.push(activeRows(["1","2"]), progress, final);
+    await ctx.run("setBusy(true); poll()");
+    await ctx.next();
+    assert.equal(ctx.get("progress-label").textContent, "Updated progress");
+    assert.equal(ctx.get("notice").textContent, "New warning");
+    await ctx.next();
+    assert.equal(ctx.run("renders"), 1);
+    assert.equal(ctx.run("items.length"), 2);
+    assert.equal(ctx.run("currentRates[0].rate_to_pln"), 4);
+    assert.equal(ctx.get("status-badge").textContent, state.toUpperCase());
+    assert.equal(ctx.run("running"), false);
+    assert.equal(ctx.timers.length, 0);
+    if (state === "failed") assert.equal(ctx.get("notice").textContent, "Failure");
+    if (["complete", "partial"].includes(state)) {
+      assert.equal(ctx.run("displayedWishlist.data.items.length"), 2);
+      assert.equal(ctx.run("displayedWishlist.data.state"), state);
+    } else assert.equal(ctx.run("displayedWishlist"), null);
+  }
+});
+
+test("inconsistent completion waits for a full replacement, including an empty reset", async () => {
+  const ctx = pollingSetup();
+  const bad = activeRows([], 2), reset = activeRows([], 0, 2);
+  Object.assign(bad.data, {state:"complete"});
+  bad.data.row_cursor.checked++;
+  reset.data.state = "cancelled";
+  ctx.replies.push(activeRows(["1","2"]), bad, reset);
+  await ctx.run("setBusy(true); poll()");
+  await ctx.next();
+  assert.equal(ctx.run("running"), true);
+  assert.equal(ctx.run("displayedWishlist"), null);
+  await ctx.next();
+  assert.equal(ctx.calls[2].headers["X-Wishlist-Cursor"], "start");
+  assert.equal(ctx.calls[2].headers["If-None-Match"], undefined);
+  assert.equal(ctx.run("items.length"), 0);
+  assert.equal(ctx.get("rows").children.length, 0);
+  assert.equal(ctx.get("status-badge").textContent, "CANCELLED");
+});
+
 function activeRows(ids, offset = 0, generation = 1) {
   const checked = offset + ids.length;
   return {status:200, tag:`"rows-${generation}-${checked}"`, data:wishlistSnapshot("running", {

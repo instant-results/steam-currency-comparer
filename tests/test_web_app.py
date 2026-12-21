@@ -4,6 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -218,7 +219,7 @@ class WebAppTests(unittest.TestCase):
             with patch.object(job, "_snapshot", side_effect=AssertionError("unexpected snapshot")):
                 self.assertEqual(self.request(path, token=job.token, HTTP_IF_NONE_MATCH=tag)["status"], 304)
 
-    def test_wishlist_cursor_delivers_suffix_then_full_terminal_snapshot(self):
+    def test_wishlist_cursor_delivers_suffix_through_completion(self):
         job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
         path = "/api/jobs/" + job.id
         job.update(state="running", total=3)
@@ -242,8 +243,12 @@ class WebAppTests(unittest.TestCase):
         job.append({"app_id": "30"})
         job.update(state="complete")
         final = self.request(path, token=job.token, **headers)
-        self.assertNotIn("row_cursor", final["json"])
-        self.assertEqual([row["app_id"] for row in final["json"]["items"]], ["10", "20", "30"])
+        self.assertEqual(final["json"]["row_cursor"], {"generation": 0, "offset": 1, "checked": 3})
+        self.assertEqual(final["json"]["items"], [{"app_id": "20"}, {"app_id": "30"}])
+        self.assertEqual(first["json"]["items"] + final["json"]["items"], job.snapshot()["items"])
+        self.assertEqual(self.request(path, token=job.token, **headers)["json"], final["json"])
+        headers.update(HTTP_X_WISHLIST_CURSOR=f"{job.id}:0:3", HTTP_IF_NONE_MATCH=final["headers"]["ETag"])
+        self.assertEqual(self.request(path, token=job.token, **headers)["status"], 304)
 
     def test_cursor_resets_on_removal_even_when_row_count_recovers(self):
         job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
@@ -265,13 +270,41 @@ class WebAppTests(unittest.TestCase):
         resumed = self.request(path, token=job.token, HTTP_X_WISHLIST_CURSOR=f"{job.id}:1:2")
         self.assertEqual(resumed["json"]["items"], [{"app_id": "40"}])
 
-    def test_row_cursor_keeps_other_flows_and_all_terminal_states_full(self):
+    def test_terminal_cursor_decodes_only_missing_rows_and_preserves_metadata(self):
         for state in ("complete", "partial", "failed", "cancelled"):
-            job = self.manager.submit(PROFILE, ComparisonConfig(), state)
-            job.append({"app_id": "10"})
-            job.update(state=state)
-            _, body = job.poll(cursor=f"{job.id}:0:1")
-            self.assertEqual(json.loads(body)["items"], [{"app_id": "10"}])
+            with self.subTest(state=state):
+                job = self.manager.submit(PROFILE, ComparisonConfig(), state)
+                job.update(state="running", total=2 if state == "complete" else 4)
+                job.append({"app_id": "10"})
+                job.append({"app_id": "20"})
+                active_tag, _ = job.poll(cursor="start")
+                job.update(state=state, warnings=["Final warning"], error="Failure" if state == "failed" else None)
+                full = json.loads(job.response())
+                self.assertNotIn("row_cursor", full)
+                retained = job.retained_bytes
+                with patch("steam_price_polisher.web_app.zlib.decompress", wraps=zlib.decompress) as decode:
+                    for offset in (1, 2):
+                        _, body = job.poll(active_tag, f"{job.id}:0:{offset}")
+                        result = json.loads(body)
+                        self.assertEqual(result.pop("row_cursor"), {"generation": 0, "offset": offset, "checked": 2})
+                        self.assertEqual(result, {**full, "items": full["items"][offset:]})
+                    self.assertEqual(decode.call_count, 1)
+                self.assertEqual(job.retained_bytes, retained)
+
+    def test_terminal_cursor_recovers_after_removal_and_on_reconnect(self):
+        job = self.manager.submit(PROFILE, ComparisonConfig(), "owner")
+        job.append({"app_id": "10"})
+        job.append({"app_id": "20"})
+        job.update(state="complete")
+        job.remove_titles(["10"])
+        tag, _ = job.poll(cursor="start")
+        for cursor in ("start", f"{job.id}:0:1", f"{job.id}:1:2", "invalid"):
+            _, body = job.poll(tag, cursor)
+            result = json.loads(body)
+            self.assertEqual(result["row_cursor"], {"generation": 1, "offset": 0, "checked": 1})
+            self.assertEqual(result["items"], [{"app_id": "20"}])
+
+    def test_row_cursor_keeps_other_flows_full(self):
         source = self.manager.submit(PROFILE, ComparisonConfig(), "source")
         source.loaded_items = (WishlistItem("10"),)
         source.update(state="complete")
