@@ -19,6 +19,7 @@ from .money import exact
 from .owned_library import LibraryAccessError
 from .request_policy import RequestGate, RetryingJsonHttpClient, RetryPolicy
 from .steam_access import SteamClient
+from .validation import InputError
 
 EXAMPLE_WISHLIST = (
     WishlistItem("413150", "Stardew Valley"),
@@ -32,10 +33,6 @@ EXAMPLE_WISHLIST = (
 
 
 class Cancelled(Exception):
-    pass
-
-
-class InputError(ValueError):
     pass
 
 

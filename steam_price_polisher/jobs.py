@@ -21,7 +21,8 @@ from .creators import CreatorCatalogService, CreatorSearchService
 from .event_log import elapsed_ms, emit, error_metadata, job_context
 from .games import GameSearch
 from .http_client import NETWORK_ACCESS_MESSAGE, is_network_access_denied
-from .job_runner import Cancelled, ComparisonJobRunner, InputError
+from .job_runner import Cancelled, ComparisonJobRunner
+from .validation import InputError
 from .models import ComparisonMethodology
 from .request_policy import RequestGate
 
