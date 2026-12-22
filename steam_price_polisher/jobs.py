@@ -15,13 +15,13 @@ from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
 
+from . import results
 from .analysis import WISHLIST_ORDERS
 from .batching import BatchPolicy
 from .creators import CreatorCatalogService, CreatorSearchService
 from .discovery import DiscoveryRequest, DiscoveryResult
 from .event_log import elapsed_ms, emit, error_metadata, job_context
 from .games import GameSearch
-from .http_client import NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .job_runner import Cancelled, ComparisonJobRunner
 from .models import ComparisonMethodology
 from .request_policy import RequestGate
@@ -302,6 +302,18 @@ class Job:
                     self.update(state="complete", message="No loaded products to compare.")
             return selected
 
+    def finish_comparison(self, *, partial: bool) -> None:
+        """Freeze emitted order for currency changes using only rows still present."""
+        with self.lock:
+            self.check_cancelled()
+            rows = self.data["items"]
+            originals = {item.app_id: item for item in self.loaded_items}
+            self.loaded_items = tuple(originals[row["app_id"]] for row in rows)
+            warning = results.offer_warning(rows)
+            if warning:
+                self.update(warnings=[*self.data["warnings"], warning])
+            self.update(**results.completion(len(rows), catalog=bool(self.creator_request), partial=partial))
+
     def remove_titles(self, app_ids):
         """Forget comparison records, retaining only IDs to reject late worker results.
 
@@ -520,13 +532,7 @@ class JobManager:
                 job.mark_cancelled()
             except Exception as exc:
                 diagnostic = error_metadata(exc)
-                if is_network_access_denied(exc):
-                    job.update(state="failed", error=NETWORK_ACCESS_MESSAGE,
-                               error_code="network_access_denied", message="Server network access blocked.")
-                else:
-                    # Never return exception strings, URLs, API keys, or local paths.
-                    job.update(state="failed", error="Could not complete the comparison. Steam or the exchange-rate service may be unavailable. Try again shortly.",
-                               message="Comparison could not be completed.")
+                job.update(**results.worker_failure(exc))
             finally:
                 result = job.data
                 if result["state"] == "failed":
