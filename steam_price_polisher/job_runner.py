@@ -13,9 +13,9 @@ from .analysis import AnalysisRunner
 from .batching import BatchPolicy, CachedBatchPriceService, SteamBatchProvider
 from .cache import SQLiteCache
 from .creators import CreatorCatalogService, CreatorSearchService
-from .discovery import DiscoveryFailure, discover
+from .discovery import DiscoveryFailure, DiscoveryRequest, discover
 from .exchange_rates import CachedExchangeRateProvider, NbpExchangeRateProvider
-from .http_client import UrllibJsonHttpClient
+from .http_client import JsonHttpClient, UrllibJsonHttpClient
 from .models import ExchangeRate, SkipCategory
 from .money import exact
 from .request_policy import RequestGate, RetryingJsonHttpClient, RetryPolicy
@@ -30,6 +30,24 @@ def rates_to_baseline(rates: Mapping[str, ExchangeRate], currency: str) -> dict[
     """Keep the ratio exact until each converted price is rounded for display."""
     baseline = exact(rates[currency].rate_to_pln)
     return {key: exact(rate.rate_to_pln) / baseline for key, rate in rates.items()}
+
+
+def _load_rates(job, request: DiscoveryRequest, catalog_warnings: tuple[str, ...],
+                client: JsonHttpClient, cache: SQLiteCache) -> dict[str, Fraction]:
+    provider = CachedExchangeRateProvider(NbpExchangeRateProvider(client), cache)
+    currencies = tuple(dict.fromkeys((*job.config.currencies, job.config.home.currency)))
+    rates = provider.get_rate_details(currencies)
+    job.check_cancelled()
+    checked_at = datetime.now(timezone.utc)
+    retrieved = {}
+    for rate in rates.values():
+        entry = cache.get_exchange_rate(rate.currency)
+        if entry is not None:
+            retrieved[rate.currency] = entry.fetched_at
+    job.update(state="running", message=results.analysis_message(request),
+               rates=results.rate_rows(rates.values(), retrieved, checked_at),
+               warnings=results.rate_warnings(rates.values(), catalog_warnings))
+    return rates_to_baseline(rates, job.config.home.currency)
 
 
 class CancellableHttpClient:
@@ -86,19 +104,7 @@ class ComparisonJobRunner:
 
         job.update(message="Getting exchange rates…")
         cache = SQLiteCache(self.data_directory / "cache.sqlite3")
-        provider = CachedExchangeRateProvider(NbpExchangeRateProvider(client()), cache)
-        currencies = tuple(dict.fromkeys((*job.config.currencies, job.config.home.currency)))
-        rates = provider.get_rate_details(currencies)
-        job.check_cancelled()
-        checked_at = datetime.now(timezone.utc)
-        retrieved = {}
-        for rate in rates.values():
-            entry = cache.get_exchange_rate(rate.currency)
-            if entry is not None:
-                retrieved[rate.currency] = entry.fetched_at
-        job.update(state="running", message=results.analysis_message(request),
-                   rates=results.rate_rows(rates.values(), retrieved, checked_at),
-                   warnings=results.rate_warnings(rates.values(), selection.warnings))
+        rates = _load_rates(job, request, selection.warnings, client(), cache)
 
         prices = SteamBatchProvider(steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled)
         runner = AnalysisRunner(CachedBatchPriceService(prices, cache), home=job.config.home,
@@ -106,7 +112,7 @@ class ComparisonJobRunner:
         partial = False
         with cache.connection_scope():
             for progress in runner.run(
-                selection.items, rates_to_baseline(rates, job.config.home.currency),
+                selection.items, rates,
                 order=request.order, preserve_order=request.preserve_order, offer_basis=job.offer_basis,
             ):
                 job.check_cancelled()

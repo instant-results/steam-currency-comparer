@@ -319,13 +319,24 @@ JavaScript with no build step. Wishlist retrieval, regional pricing, exchange
 rates, comparison arithmetic, and request pacing are separate modules in
 `steam_price_polisher/`. Browser assets are in `web/` and regression tests in `tests/`.
 
-`web_app.py` handles HTTP requests. In `jobs.py`, `JobManager` manages the queue
-and result retention, while each `Job` coordinates worker pickup, cancellation
-and completion. Only finished jobs expire. The default runner in `job_runner.py`
-discovers products, loads rates and publishes progress from `AnalysisRunner`.
-Search and comparison requests share the same Steam request gate.
+`web_app.py` handles HTTP routing, origin checks, body size limits and job
+authorization. `validation.py` validates decoded search, comparison, currency
+change and removal requests. It turns comparison settings into a `JobSubmission`
+with defaults for each source.
+
+In `jobs.py`, `JobManager` manages the queue and result retention, while each
+`Job` coordinates worker pickup, cancellation and completion. Only finished
+jobs expire. The default runner in `job_runner.py` coordinates discovery,
+exchange rates and price analysis. Search and comparison requests share the
+same Steam request gate.
 [Lifecycle tests](tests/test_job_lifecycle.py) inject a runner and disable the
 background worker to exercise the queue without HTTP requests.
+
+`discovery.py` resolves a `DiscoveryRequest` into ordered products, catalog
+memberships, page metadata and warnings. Currency changes reuse the saved
+selection. Before publishing the selection, the job applies any removals
+made during discovery under its lock. `results.py` prepares rate timestamps,
+comparison rows, warnings and public error messages.
 
 After authorization, `job_polling.py` handles ETags and wishlist cursors.
 It captures each response and its revision under the job lock, then releases
