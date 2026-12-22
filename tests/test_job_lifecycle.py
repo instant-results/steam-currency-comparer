@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from steam_price_polisher.configuration import ComparisonConfig
-from steam_price_polisher.job_runner import InputError
+from steam_price_polisher.validation import InputError
 from steam_price_polisher.jobs import BusyError, JobManager
 
 

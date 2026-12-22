@@ -626,7 +626,7 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(len(config.alternatives), 4)
 
     def test_example_mode_loads_curated_wishlist_including_witcher_3(self):
-        from steam_price_polisher.job_runner import EXAMPLE_WISHLIST
+        from steam_price_polisher.discovery import EXAMPLE_WISHLIST
         identifier, config = validate_request({"identifier": "example", "regions": ["us", "de"]})
         self.assertEqual(identifier, "example")
         self.assertEqual(len(EXAMPLE_WISHLIST), 7)

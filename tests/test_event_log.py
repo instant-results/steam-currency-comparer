@@ -110,7 +110,7 @@ class EventLogTests(unittest.TestCase):
         manager.execute(job)
         failure = self.events()[-1]
         self.assertEqual(failure["event"], "job_failed")
-        self.assertEqual(failure["code_file"], "steam_price_polisher/job_runner.py")
+        self.assertEqual(failure["code_file"], "steam_price_polisher/discovery.py")
         self.assertNotIn("secret", self.path.read_text() + self.console.getvalue())
         self.assertNotIn("secret-key", repr(manager.runner))
 
