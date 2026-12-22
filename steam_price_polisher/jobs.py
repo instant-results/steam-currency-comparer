@@ -18,13 +18,14 @@ from pathlib import Path
 from .analysis import WISHLIST_ORDERS
 from .batching import BatchPolicy
 from .creators import CreatorCatalogService, CreatorSearchService
+from .discovery import DiscoveryRequest, DiscoveryResult
 from .event_log import elapsed_ms, emit, error_metadata, job_context
 from .games import GameSearch
 from .http_client import NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .job_runner import Cancelled, ComparisonJobRunner
-from .validation import InputError
 from .models import ComparisonMethodology
 from .request_policy import RequestGate
+from .validation import InputError
 
 TERMINAL = {"complete", "partial", "cancelled", "failed"}
 RESULT_TTL_SECONDS = 3600
@@ -233,6 +234,74 @@ class Job:
             result["items"] = list(result["items"])
         return result
 
+    def discovery_request(self) -> DiscoveryRequest:
+        with self.lock:
+            previous = None
+            if self.previous_job_id is not None:
+                previous = DiscoveryResult(
+                    self.loaded_items, deepcopy(self.creator_membership), warnings=tuple(self.catalog_warnings),
+                )
+            return DiscoveryRequest(
+                identifier=self.identifier, home=self.config.home.region, order=self.order,
+                previous=previous, app_ids=self.request_app_ids, added_app_ids=self.added_app_ids,
+                creator_request=deepcopy(self.creator_request), library=self.library,
+            )
+
+    def currency_copy(self, config, owner, excluded_app_ids) -> Job:
+        """Snapshot a finished selection and filter local exclusions only on the new job."""
+        with self.lock:
+            child = Job(self.data["profile"], config, owner, self.order, self.creator_request,
+                        self.library, self.offer_basis)
+            excluded = set(excluded_app_ids)
+            source = DiscoveryResult(
+                self.loaded_items, self.creator_membership, deepcopy(self.data.get("catalogs", {})),
+                tuple(self.catalog_warnings),
+            )
+            selected = source.filtered(excluded, set())
+            child.loaded_items = selected.items
+            child.creator_membership = selected.memberships
+            child.catalog_warnings = list(selected.warnings)
+            if self.creator_request:
+                child.data["catalogs"] = selected.catalogs
+            if self.request_app_ids is not None:
+                child.request_app_ids = tuple(key for key in self.request_app_ids if key not in excluded)
+            child.added_app_ids = tuple(key for key in self.added_app_ids if key not in excluded)
+            child.excluded_app_ids.update(self.excluded_app_ids)
+            child.excluded_catalog_ids.update(self.excluded_catalog_ids)
+            child.comparison_id = self.comparison_id
+            child.previous_job_id = self.id
+            child.data.update(previous_job_id=self.id, total=len(selected.items),
+                              message="Queued — updating comparison currencies.")
+            return child
+
+    def publish_selection(self, discovered: DiscoveryResult) -> DiscoveryResult:
+        """Reconcile removals made during discovery before publishing any catalog or title."""
+        with self.lock:
+            if not discovered.items and self.previous_job_id is not None:
+                self.update(state="complete", message="No loaded products to compare.")
+                return discovered
+            if not discovered.items and self.library:
+                self.loaded_items = ()
+                self.update(state="complete", message="Steam returned an empty library. Free-to-play games are excluded.")
+                return discovered
+            self.remove_titles(discovered.orphaned(self.excluded_catalog_ids))
+            selected = discovered.filtered(self.excluded_app_ids, self.excluded_catalog_ids)
+            self.loaded_items = selected.items
+            self.creator_membership = selected.memberships
+            self.catalog_warnings = list(selected.warnings)
+            if self.creator_request and self.previous_job_id is None:
+                self.update(catalogs=selected.catalogs)
+            self.update(total=len(selected.items))
+            if not selected.items:
+                if self.excluded_app_ids:
+                    self.update(state="complete", message="All titles have been removed from this comparison.")
+                elif self.creator_request:
+                    self.update(state="complete", warnings=list(selected.warnings),
+                                message="No individual products found on this catalog page. Try Load more if available, or check the exact name.")
+                else:
+                    self.update(state="complete", message="No loaded products to compare.")
+            return selected
+
     def remove_titles(self, app_ids):
         """Forget comparison records, retaining only IDs to reject late worker results.
 
@@ -366,41 +435,17 @@ class JobManager:
                 if any(job.comparison_id == source_job.comparison_id and not job.is_terminal
                        for job in self.jobs.values()):
                     raise BusyError("A currency change is already running for this comparison.")
-                identifier = source_job.data["profile"]
-                order, creator_request, library = source_job.order, source_job.creator_request, source_job.library
-                offer_basis = source_job.offer_basis
             if any(job.owner == owner and not job.is_terminal for job in self.jobs.values()):
                 raise BusyError("A comparison is already running from this connection. Wait for it or cancel it first.")
             if sum(not job.is_terminal for job in self.jobs.values()) >= self.max_jobs or self.queue.full():
                 raise BusyError("The comparison service is busy. Please try again later.")
-            job = Job(identifier, config, owner, order, creator_request, library, offer_basis)
-            job.request_app_ids = tuple(app_ids) if app_ids is not None else None
-            job.added_app_ids = tuple(added_app_ids)
-            if source_job is None:
-                job.excluded_app_ids.update(excluded_app_ids)
+            if source_job is not None:
+                job = source_job.currency_copy(config, owner, excluded_app_ids)
             else:
-                with source_job.lock:
-                    job.request_app_ids = source_job.request_app_ids
-                    job.added_app_ids = source_job.added_app_ids
-                    job.loaded_items = source_job.loaded_items
-                    if excluded_app_ids:
-                        # Currency jobs reuse this selection directly. Filter only the child
-                        # and avoid retaining the browser's entire removal history.
-                        excluded = set(excluded_app_ids)
-                        job.loaded_items = tuple(item for item in job.loaded_items if item.app_id not in excluded)
-                        if job.request_app_ids is not None:
-                            job.request_app_ids = tuple(key for key in job.request_app_ids if key not in excluded)
-                        job.added_app_ids = tuple(key for key in job.added_app_ids if key not in excluded)
-                    job.creator_membership = deepcopy(source_job.creator_membership)
-                    job.catalog_warnings = list(source_job.catalog_warnings)
-                    job.excluded_app_ids.update(source_job.excluded_app_ids)
-                    job.excluded_catalog_ids.update(source_job.excluded_catalog_ids)
-                    if creator_request:
-                        job.data["catalogs"] = deepcopy(source_job.data["catalogs"])
-                job.comparison_id = source_job.comparison_id
-                job.previous_job_id = source_job.id
-                job.data.update(previous_job_id=source_job.id, total=len(job.loaded_items),
-                                message="Queued — updating comparison currencies.")
+                job = Job(identifier, config, owner, order, creator_request, library, offer_basis)
+                job.request_app_ids = tuple(app_ids) if app_ids is not None else None
+                job.added_app_ids = tuple(added_app_ids)
+                job.excluded_app_ids.update(excluded_app_ids)
             self.jobs[job.id] = job
             emit("job_queued", job_id=job.id)
             self.queue.put_nowait(job)
