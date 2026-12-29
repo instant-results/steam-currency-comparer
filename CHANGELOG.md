@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Close failed upstream HTTP responses promptly while preserving retry information.
 - Fix preview server lifecycle tests in Windows virtual environments.
 - Download only progress while updating wishlist currencies or adding games.
   The current table stays visible until the replacement results are ready.
