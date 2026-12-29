@@ -1,3 +1,4 @@
+import io
 import ssl
 import errno
 import unittest
@@ -9,6 +10,19 @@ from steam_price_polisher.request_policy import RetryingJsonHttpClient
 
 
 class HttpClientTests(unittest.TestCase):
+    def test_http_error_closes_response_and_preserves_retry_information(self):
+        client = UrllibJsonHttpClient()
+        body = io.BytesIO(b"rate limited")
+        error = urllib.error.HTTPError("https://example.test", 429, "Too Many Requests",
+                                      {"Retry-After": "30"}, body)
+        with patch.object(client._opener, "open", side_effect=error):
+            with self.assertRaises(HttpClientError) as raised:
+                client.get_json("https://example.test")
+        self.assertTrue(body.closed)
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertTrue(raised.exception.transient)
+        self.assertEqual(raised.exception.retry_after, 30)
+
     def test_local_socket_denial_is_sanitized_and_not_retried(self):
         windows_error = OSError("private path")
         windows_error.winerror = 10013
