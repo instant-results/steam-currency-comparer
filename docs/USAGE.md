@@ -1,6 +1,8 @@
 # Usage and technical reference
 
 For installation and your first comparison, start with the [README](../README.md).
+The local server and command-line tool require Python 3.15 or newer.
+Examples using `python` assume the project's virtual environment is active.
 
 ## Local operation and loading order
 
@@ -629,7 +631,7 @@ restores Recheck prices. Name-search failures continue to use Search Steam.
 The sample SteamID64 `76561198000000000`, `/id/example` URL, and `your-key`
 are placeholders; replace them with your own values. They are not a working demo.
 
-Python 3.10 or newer is required. Numeric SteamID64 values and `/profiles/...`
+Numeric SteamID64 values and `/profiles/...`
 URLs work without an API key:
 
 ```powershell
