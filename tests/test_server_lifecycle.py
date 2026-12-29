@@ -18,6 +18,17 @@ from steam_price_polisher.version import __version__
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def launch_python(*args, env=None, **options):
+    """Keep the Popen PID and direct parent relationship under Windows venvs."""
+    executable = sys.executable
+    if os.name == "nt" and sys.prefix != sys.base_prefix:
+        # The venv redirector normally stays alive between parent and child.
+        # Give CPython the same venv context without that extra process.
+        executable = sys._base_executable
+        env = {**(os.environ if env is None else env), "__PYVENV_LAUNCHER__": sys.executable}
+    return subprocess.Popen([executable, *args], env=env, **options)
+
+
 class ServerLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -30,14 +41,15 @@ class ServerLifecycleTests(unittest.TestCase):
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def launch(self, port=0, parent=False):
-        command = [sys.executable, str(ROOT / "serve_web.py"), "--port", str(port)]
+        command = [str(ROOT / "serve_web.py"), "--port", str(port)]
         if parent:
-            command = [sys.executable, "-c",
-                       "import subprocess,sys; p=subprocess.Popen(sys.argv[1:], "
+            command = ["-c", "import subprocess,sys; "
+                       "from tests.test_server_lifecycle import launch_python; "
+                       "p=launch_python(*sys.argv[1:], "
                        "stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr); input()", *command]
-        process = subprocess.Popen(command, cwd=ROOT, env=self.env, stdin=subprocess.PIPE,
-                                   stdout=self.log, stderr=self.log,
-                                   creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
+        process = launch_python(*command, cwd=ROOT, env=self.env, stdin=subprocess.PIPE,
+                                stdout=self.log, stderr=self.log,
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
         self.addCleanup(self.stop_process, process)
         return process
 
@@ -76,7 +88,8 @@ class ServerLifecycleTests(unittest.TestCase):
 
     def test_duplicate_rejected_signal_shutdown_and_immediate_restart(self):
         process = self.launch()
-        port, _ = self.ready()
+        port, server_pid = self.ready()
+        self.assertEqual(process.pid, server_pid)
         duplicate = self.launch(port)
         self.assertEqual(duplicate.wait(timeout=5), 1)
         self.assertEqual(self.events_for(duplicate.pid)[-1]["event"], "server_start_failed")

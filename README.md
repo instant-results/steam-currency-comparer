@@ -135,7 +135,8 @@ are not a guarantee that you can buy at another storefront's price.
 
 ### Requirements
 
-- **Python 3.10 or newer**, with pip and support for virtual environments.
+- **Python 3.15 or newer** on the machine running the backend, with pip and
+  support for virtual environments. Browser clients need no Python installation.
 - A web browser and internet access to Steam and NBP.
 - Your **public Steam wishlist**, or use the built-in example to try the app.
 
@@ -164,21 +165,26 @@ Use the commands for your operating system. A virtual environment keeps the
 project's dependencies separate from other Python applications. These commands
 use its Python directly, so activation is not required.
 
+If an existing `.venv` uses an older Python, create a fresh environment with
+Python 3.15 or newer and reinstall the dependencies. Use a different directory
+name throughout the commands below if you want to keep the old environment.
+For a newer Python release, substitute its version in the first command.
+
 **Windows — PowerShell**
 
 ```powershell
-py -3 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe serve_web.py
 ```
 
-If `py` is unavailable but Python is installed, use `python -m venv .venv`
-for the first command. Ensure that interpreter is Python 3.10 or newer.
+If `py` is unavailable, check that `python --version` reports 3.15 or newer
+before using `python -m venv .venv` for the first command.
 
 **macOS / Linux — terminal**
 
 ```sh
-python3 -m venv .venv
+python3.15 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python serve_web.py
 ```
@@ -241,7 +247,7 @@ for the exact interpretation of results.
 
 | Problem | What to check |
 | --- | --- |
-| Python is not found | Install Python 3.10+ and reopen the terminal. On Windows, try `python` if `py` is unavailable. |
+| Python is missing or too old | Install Python 3.15+ and reopen the terminal. Check the version inside the virtual environment and recreate it if needed. |
 | Missing Python module | Run the dependency-install command above, then start the server using that same virtual environment. |
 | No public wishlist found | Check your wishlist's visibility and use your actual numeric SteamID64. |
 | Custom profile URL cannot be resolved | Use a numeric `/profiles/` URL or configure your own optional Steam Web API key. |

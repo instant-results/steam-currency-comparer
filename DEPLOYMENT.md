@@ -5,6 +5,12 @@ The app itself is still local; no public service has been deployed. The Python s
 together on a host that supports a persistent Python process. There is no
 separate frontend build and no browser-side API key.
 
+Use Python 3.15 or newer for the server, including any container image.
+The commands below assume an activated virtual environment. Check
+`python --version` before installing dependencies. When upgrading an older
+runtime, [create a fresh environment](README.md#2-install-and-start) or
+rebuild the image, then install the requirements for the chosen server.
+
 ## Run locally
 
 ```powershell

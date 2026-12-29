@@ -1,6 +1,8 @@
 # Usage and technical reference
 
 For installation and your first comparison, start with the [README](../README.md).
+The local server and command-line tool require Python 3.15 or newer.
+Examples using `python` assume the project's virtual environment is active.
 
 ## Local operation and loading order
 
@@ -629,7 +631,7 @@ restores Recheck prices. Name-search failures continue to use Search Steam.
 The sample SteamID64 `76561198000000000`, `/id/example` URL, and `your-key`
 are placeholders; replace them with your own values. They are not a working demo.
 
-Python 3.10 or newer is required. Numeric SteamID64 values and `/profiles/...`
+Numeric SteamID64 values and `/profiles/...`
 URLs work without an API key:
 
 ```powershell
@@ -811,6 +813,9 @@ python -m unittest tests.test_server_lifecycle -v
 These launch temporary servers on available loopback ports, verify health,
 duplicate-instance rejection, shutdown and restart, and loss of the launching
 process. They use temporary data directories and make no external requests.
+On Windows the tests launch the interpreter directly with the virtual
+environment's packages so the process IDs match the server logs. They cover
+the local preview server. Waitress and container shutdown need separate checks.
 
 ## Profile attribution and sale prices
 

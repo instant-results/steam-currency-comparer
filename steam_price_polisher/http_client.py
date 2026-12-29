@@ -115,14 +115,14 @@ class UrllibJsonHttpClient:
         except UnicodeDecodeError as exc:
             raise HttpClientError("Upstream returned unreadable text.", invalid_response=True) from exc
         except urllib.error.HTTPError as exc:
-            retry_after = _parse_retry_after(exc.headers.get("Retry-After"))
-            transient = exc.code == 429 or 500 <= exc.code <= 599
-            raise HttpClientError(
-                f"HTTP {exc.code} for {url}",
-                status_code=exc.code,
-                retry_after=retry_after,
-                transient=transient,
-            ) from exc
+            # HTTPError owns the response stream when open() raises.
+            with exc:
+                raise HttpClientError(
+                    f"HTTP {exc.code} for {url}",
+                    status_code=exc.code,
+                    retry_after=_parse_retry_after(exc.headers.get("Retry-After")),
+                    transient=exc.code == 429 or 500 <= exc.code <= 599,
+                ) from exc
         except OSError as exc:
             if is_network_access_denied(exc, include_os_errors=True):
                 raise HttpClientError(
