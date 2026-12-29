@@ -811,6 +811,9 @@ python -m unittest tests.test_server_lifecycle -v
 These launch temporary servers on available loopback ports, verify health,
 duplicate-instance rejection, shutdown and restart, and loss of the launching
 process. They use temporary data directories and make no external requests.
+On Windows the tests launch the interpreter directly with the virtual
+environment's packages so the process IDs match the server logs. They cover
+the local preview server. Waitress and container shutdown need separate checks.
 
 ## Profile attribution and sale prices
 

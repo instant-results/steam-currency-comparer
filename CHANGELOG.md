@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix preview server lifecycle tests in Windows virtual environments.
 - Download only progress while updating wishlist currencies or adding games.
   The current table stays visible until the replacement results are ready.
 - Keep wishlist removals in the browser tab so checking prices can continue
