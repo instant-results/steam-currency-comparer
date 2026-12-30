@@ -61,6 +61,33 @@ private result tokens, and a persistent price cache. Deploy it as one Python
 process behind HTTPS. The source is published on GitHub; the app has not been
 deployed as a public service.
 
+## Anonymous browser sessions
+
+The first live submission sets a first-party session cookie. Tabs in the same
+browser profile share one queued or running comparison across wishlists, game
+additions, catalogs and currency updates. Reloading or changing networks keeps
+this limit. Separate browsers on the same network can each queue a job.
+If another tab has work in progress, wait or cancel it in the tab that started
+it. Closing a tab does not cancel the job.
+
+The browser manages the cookie for the session and may restore it when
+restoring tabs. Clearing it or restarting the server starts a new session
+on the next submission. The example and searches work with cookies blocked.
+Job access still requires the separate bearer token saved in the original tab.
+
+The app uses Web Locks to coordinate simultaneous submissions across tabs.
+On browsers without Web Locks, start the first comparison in one tab before
+using another. Otherwise both tabs could establish separate sessions.
+
+For API clients, retain cookies between requests. A valid submission to
+`/api/jobs`, `/api/creator-jobs`, enabled `/api/library-jobs` or
+`/api/jobs/{id}/currencies` without a valid session receives HTTP 428 with
+`error_code: "session_required"` and `Set-Cookie`. No job was queued.
+Repeat the same POST once with the cookie and any original authorization header.
+If the response repeats, check cookie settings. HTTP 429 indicates a busy
+session, comparison or queue. Avoid automatically repeating a submission
+after a network interruption because the server may have accepted it.
+
 ## Automatic example on a fresh visit
 
 On a fresh visit, the wishlist tab loads one shared example for seven games.
@@ -554,7 +581,7 @@ recheck loaded prices after success. Interrupted operations expose the contextua
 retry described above, preserving their original currencies and page/selection.
 Both actions reuse fresh cached prices, so they do not force new requests for
 every product.
-Only one comparison can run per connection; creator examples wait for an active
+Only one comparison can run per browser session. Creator examples wait for an active
 wishlist comparison, and both use the same paced background worker.
 
 Wishlist and creator results remain separate. The active tab, creator results,
@@ -613,7 +640,7 @@ cache. It retrieves identity and credit metadata, not regional prices or best of
 Only supported Steam addresses are fetched; redirects are validated and bounded,
 and homepage HTML is size-limited and parsed without execution. Added catalogs
 retain existing sorting, filtering, pagination, currency updates, removal/Undo,
-CSV and reload behavior. No sign-in, cookie or API key is required.
+CSV and reload behavior. URL resolution requires no sign-in, cookie or API key.
 
 ### Retry catalog comparisons
 
@@ -1129,7 +1156,7 @@ and remains available until its normal expiry. Clients should keep it displayed
 while the new job runs, then adopt the new result and currencies together. A failed
 or cancelled attempt can be retried by submitting against the original completed
 job. Concurrent currency changes for the same chain of comparisons are rejected,
-even from another connection; existing owner and capacity limits apply. Sequential comparisons have no
+even from another session. Session and capacity limits apply. Sequential comparisons have no
 per-minute start limit; Steam requests still share the 1.5-second pacing gate.
 
 The operation preserves the emitted order of the remaining selection. It does

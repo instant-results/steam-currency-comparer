@@ -63,12 +63,13 @@ class StorefrontTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             manager = JobManager(directory, start_worker=False)
             app = WebApplication(manager)
+            cookie = app.sessions.issue().split(";", 1)[0]
             def request(path, body=None):
                 raw = json.dumps(body).encode() if body is not None else b""
                 env = {"HTTP_HOST": "127.0.0.1:8765", "HTTP_ORIGIN": "http://127.0.0.1:8765",
                        "REQUEST_METHOD": "POST" if body is not None else "GET", "PATH_INFO": path,
                        "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
-                       "wsgi.input": io.BytesIO(raw), "REMOTE_ADDR": "test"}
+                       "wsgi.input": io.BytesIO(raw), "HTTP_COOKIE": cookie}
                 statuses = []
                 content = b"".join(app(env, lambda status, headers: statuses.append(int(status[:3]))))
                 return statuses[0], content

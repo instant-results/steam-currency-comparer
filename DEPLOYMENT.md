@@ -51,8 +51,8 @@ when requesting `GET /api/health`.
 If client IPs are forwarded, configure Waitress to trust **only the actual
 proxy IP**, using `--trusted-proxy=PROXY_IP` and
 `--trusted-proxy-headers=x-forwarded-for`. Do not trust arbitrary forwarded
-headers from public clients. Without this setting, all clients behind the proxy
-share the app's per-connection limit.
+headers from public clients. Comparison admission uses a browser session and
+is independent of forwarded IP addresses.
 
 See the [Waitress runner documentation](https://docs.pylonsproject.org/projects/waitress/en/stable/runner.html)
 for the production server and proxy settings.
@@ -69,13 +69,18 @@ for the production server and proxy settings.
   that exceed the remaining budget. Active jobs are exempt. Process memory
   also includes Python objects, discovery data and uncompressed responses.
   Busy clients receive a retryable HTTP 429 response.
-- One unfinished job per client connection/IP and at most 1,000 wishlist games
-  per analysis. There is no application-level per-minute submission limit;
-  retained jobs and the worker queue remain bounded. Large cold wishlists can
+- One unfinished job per anonymous browser session and at most 1,000 wishlist games
+  per analysis. There is no application-level IP or per-minute submission limit.
+  Retained jobs and the worker queue remain bounded. Large cold wishlists can
   take many minutes because Steam calls are paced at 1.5-second intervals.
 - Cancelling a waiting job immediately frees its queue slot and client allowance.
   Running jobs retain their slot until the worker stops. An in-flight request
   may finish first. Completed prices remain cached for the next attempt.
+- Forward `Cookie` and `Set-Cookie` and preserve the [HTTP 428 response](docs/USAGE.md#anonymous-browser-sessions).
+  HTTPS origins use a signed `__Host-` session cookie with `Secure`, `HttpOnly`,
+  `SameSite=Strict` and `Path=/`. Local HTTP previews omit the prefix and
+  `Secure`. Each app instance generates its own signing key in memory.
+  Clearing cookies allows a new session. Keep edge rate limits in place.
 - Results use unguessable job IDs **and** separate bearer tokens. There is no
   public result listing. Tokens stay in tab-scoped session storage, allowing refresh to reconnect.
   Closing the tab loses access. Server restarts lose jobs, but retain the price cache.
@@ -83,10 +88,10 @@ for the production server and proxy settings.
   session storage to restore attribution and retry settings.
 - Public wishlists only. The web service ignores `STEAM_COOKIE` and never reads
   `wishlist.txt`. Optional `STEAM_WEB_API_KEY` is server-side configuration for
-  vanity URLs; the browser cannot submit keys or cookies.
+  vanity URLs. The browser cannot supply Steam credentials.
 - Profile attribution remains in the private result until it expires (one hour). The SQLite
   database stores game prices and exchange rates, not profile-to-wishlist links.
-- Do not log request bodies or Authorization headers at the proxy. The local
+- Do not log request bodies, Authorization, Cookie or Set-Cookie headers at the proxy. The local
   launcher disables access logs, and browser error messages omit raw upstream
   exceptions, request URLs, and local paths.
 
@@ -111,8 +116,7 @@ The current code still needs a focused service-readiness review:
   queue fairness. More replicas require shared job state and Steam pacing.
 - Completed-result retention is separate from active-work admission. Measure real
   process-memory use and tune the snapshot budget on the deployment host.
-- Add anonymous-session workflow ownership plus broader IP/global abuse limits;
-  current ownership still uses REMOTE_ADDR. Add operation-specific search and HTTP
+- Evaluate broader IP and global abuse limits. Add operation-specific search and HTTP
   burst limits, measured work budgets, and fair scheduling before public hosting.
   Removing the old three-starts-per-minute quota is not a complete public abuse policy.
 - Review throttling and retry behavior. Web retries cap delays at 15 seconds,

@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from wsgiref.types import StartResponse, WSGIEnvironment
 
+from .browser_sessions import BrowserSessions
 from .configuration import STOREFRONTS
 from .http_client import HttpClientError, UrllibJsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .job_polling import poll_job
@@ -36,6 +37,7 @@ from .validation import (
 )
 
 JOB_SOURCES = {"/api/jobs": "wishlist", "/api/creator-jobs": "creators", "/api/library-jobs": "library"}
+SESSION_REQUIRED = "Allow cookies for this site to start a live comparison."
 
 # TODO: Enable only after authenticated owned-library live QA is complete.
 OWNED_LIBRARY_ENABLED = False
@@ -62,6 +64,8 @@ class WebApplication:
             raise ValueError("WEB_ORIGIN must be an http(s) origin without a path")
         self.origin = origin.rstrip("/")
         self.host = parsed.netloc
+        secure = parsed.scheme == "https"
+        self.sessions = BrowserSessions(secure=secure, port=parsed.port or (443 if secure else 80))
         self.manager = manager
         self.owned_library_enabled = owned_library_enabled
         self.assets = Path(asset_directory or Path(__file__).resolve().parent.parent / "web")
@@ -77,6 +81,11 @@ class WebApplication:
             body = data if isinstance(data, bytes) else json.dumps(data, allow_nan=False).encode("utf-8")
             start_response(code, headers + [("Content-Type", content_type), ("Content-Length", str(len(body)))])
             return [body]
+
+        def require_session() -> list[bytes]:
+            # Confirm the browser stored the cookie before consuming a queue slot.
+            headers.append(("Set-Cookie", self.sessions.issue()))
+            return respond("428 Precondition Required", {"error_code": "session_required", "error": SESSION_REQUIRED})
 
         if environ.get("HTTP_HOST", "").lower() != self.host.lower():
             return respond("400 Bad Request", {"error": "Unrecognized host."})
@@ -150,7 +159,10 @@ class WebApplication:
             if path in JOB_SOURCES:
                 try:
                     submission = validate_submission(payload, JOB_SOURCES[path])
-                    submitted = self.manager.submit(owner=environ.get("REMOTE_ADDR", "unknown"), **submission)
+                    owner = self.sessions.owner(environ.get("HTTP_COOKIE", ""))
+                    if owner is None:
+                        return require_session()
+                    submitted = self.manager.submit(owner=owner, **submission)
                 except ValueError as exc:
                     return respond("400 Bad Request", {"error": str(exc)})
                 except BusyError as exc:
@@ -186,8 +198,11 @@ class WebApplication:
                     return respond("404 Not Found", {"error": "Owned-library comparisons are not enabled."})
                 try:
                     config, exclusions = validate_currency_change(payload, wishlist=job.is_wishlist)
+                    owner = self.sessions.owner(environ.get("HTTP_COOKIE", ""))
+                    if owner is None:
+                        return require_session()
                     updated = self.manager.change_currencies(
-                        job, config, environ.get("REMOTE_ADDR", "unknown"),
+                        job, config, owner,
                         excluded_app_ids=exclusions,
                     )
                 except ValueError as exc:

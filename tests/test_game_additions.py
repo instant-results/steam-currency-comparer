@@ -53,12 +53,13 @@ class GameAdditionTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.manager = JobManager(directory.name, start_worker=False)
         self.app = WebApplication(self.manager)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
 
     def request(self, path, body, origin="http://127.0.0.1:8765"):
         raw = json.dumps(body).encode()
         env = {"REQUEST_METHOD": "POST", "PATH_INFO": path, "HTTP_HOST": "127.0.0.1:8765",
                "HTTP_ORIGIN": origin, "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
-               "wsgi.input": io.BytesIO(raw), "REMOTE_ADDR": "test"}
+               "wsgi.input": io.BytesIO(raw), "HTTP_COOKIE": self.cookie}
         output = {}
         def respond(status, headers): output["status"] = int(status.split()[0])
         output["data"] = json.loads(b"".join(self.app(env, respond)))

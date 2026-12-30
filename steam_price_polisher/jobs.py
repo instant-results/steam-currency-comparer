@@ -31,6 +31,7 @@ type JobState = Literal["queued", "loading", "running", "cancelling", "cancelled
 
 TERMINAL = {"complete", "partial", "cancelled", "failed"}
 RESULT_TTL_SECONDS = 3600
+SESSION_BUSY = "A comparison is already running in this browser. Wait for it to finish or cancel it in its original tab."
 
 
 class BusyError(RuntimeError):
@@ -526,7 +527,7 @@ class JobManager:
                        for job in self.jobs.values()):
                     raise BusyError("A currency change is already running for this comparison.")
             if any(job.owner == owner and not job.is_terminal for job in self.jobs.values()):
-                raise BusyError("A comparison is already running from this connection. Wait for it or cancel it first.")
+                raise BusyError(SESSION_BUSY)
             if sum(not job.is_terminal for job in self.jobs.values()) >= self.max_jobs or self.queue.full():
                 raise BusyError("The comparison service is busy. Please try again later.")
             if source_job is not None:
