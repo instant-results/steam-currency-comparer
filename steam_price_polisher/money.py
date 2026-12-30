@@ -7,7 +7,7 @@ from fractions import Fraction
 from .configuration import STOREFRONTS
 
 
-_SCALES = {row["currency"]: 10 ** row.get("display_digits", 2) for row in STOREFRONTS.values()}
+_SCALES: dict[str, int] = {row["currency"]: 10 ** row.get("display_digits", 2) for row in STOREFRONTS.values()}
 
 
 def exact(value: float | Fraction) -> Fraction:

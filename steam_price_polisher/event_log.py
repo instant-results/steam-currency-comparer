@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import TextIO
 from urllib.parse import urlsplit
 
 from .http_client import HttpClientError
@@ -189,7 +190,7 @@ class ResilientFileHandler(RotatingFileHandler):
             _warn_unavailable()
 
 
-class ResilientConsoleHandler(logging.StreamHandler):
+class ResilientConsoleHandler(logging.StreamHandler[TextIO]):
     def handleError(self, record: logging.LogRecord) -> None:
         # Don't let logging's default error handler dump a record or exception.
         pass

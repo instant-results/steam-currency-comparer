@@ -366,12 +366,15 @@ does not require mypy.
 .venv/bin/python -m mypy
 ```
 
-[mypy.ini](mypy.ini) selects the backend package, preview server and CLI.
-The check also examines function bodies without annotations. Add
-`--disallow-untyped-defs` to list missing or incomplete signatures as well.
-Both checks should finish without errors. The annotations describe validated
-requests, job states, provider results and response fields. Keep runtime checks
+[mypy.ini](mypy.ini) enables strict checking for the backend package, preview
+server and CLI. Include complete function signatures and keep runtime checks
 for data arriving from browsers and upstream services.
+
+The [GitHub Actions workflow](.github/workflows/backend-types.yml) runs mypy
+for pull requests targeting `main` and pushes to `main`. It checks Linux,
+Windows and macOS code paths on a single Linux runner. To check a different
+target locally, append `--platform linux`, `--platform win32` or
+`--platform darwin` to the mypy command above.
 
 ### Tests
 

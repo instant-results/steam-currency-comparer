@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Add backend type checks for request validation, product discovery, job
-  handling, price and exchange-rate providers, and API responses.
+- Run strict backend type checks for Linux, Windows and macOS code paths
+  on pull requests targeting `main` and pushes to `main`.
 - Raise the minimum Python version to 3.15 for the backend and command-line
   tool. Recreate older virtual environments and reinstall dependencies.
 - Close failed upstream HTTP responses promptly while preserving retry information.

@@ -43,7 +43,7 @@ class StorePrice:
     source: str | None = None
     discount_calculated: bool = False
 
-    def to_fields(self) -> PriceFields:
+    def to_fields(self) -> DefaultPrice:
         return {
             "region": self.region, "currency": self.currency, "amount": self.amount,
             "base_amount": self.base_amount, "discount_percent": self.discount_percent,

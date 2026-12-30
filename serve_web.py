@@ -51,7 +51,7 @@ class PreviewStopped(Exception):
 
 class PreviewServer(ThreadingMixIn, WSGIServer):
     # Windows SO_REUSEADDR permits a second listener to steal requests.
-    allow_reuse_address = os.name != "nt"
+    allow_reuse_address = sys.platform != "win32"
     allow_reuse_port = False
     daemon_threads = True
 
@@ -62,7 +62,7 @@ class PreviewServer(ThreadingMixIn, WSGIServer):
         super().__init__(address, QuietHandler)
 
     def server_bind(self) -> None:
-        if os.name == "nt":
+        if sys.platform == "win32":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
@@ -88,7 +88,7 @@ class PreviewServer(ThreadingMixIn, WSGIServer):
 def watch_parent() -> Iterator[Callable[[], bool]]:
     """A terminal's shell may exit without forwarding Ctrl+C to Python."""
     parent_pid = os.getppid()
-    if os.name != "nt":
+    if sys.platform != "win32":
         yield lambda: os.getppid() == parent_pid
         return
 

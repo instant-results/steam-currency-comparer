@@ -217,7 +217,9 @@ class AnalysisRunner:
                     try:
                         lookup = service.get_regional_price(item.app_id, region.region, region.currency)
                         if lookup.result.price:
-                            defaults[region.region] = {**lookup.result.price.to_fields(), "source": lookup.source}
+                            fields = lookup.result.price.to_fields()
+                            fields["source"] = lookup.source
+                            defaults[region.region] = fields
                     except SteamAccessError:
                         pass  # Existing progress/offer status retains the failure.
                 for region in regions:

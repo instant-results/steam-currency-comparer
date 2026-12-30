@@ -85,7 +85,7 @@ class RetainedRows(Sequence[results.ComparisonRow]):
 type Rows = list[results.ComparisonRow] | RetainedRows
 
 
-class JobUpdate(TypedDict, total=False):
+class JobUpdate(TypedDict, total=False, closed=True):
     state: JobState
     message: str
     error: str | None
@@ -228,15 +228,15 @@ class Job:
                 values["catalogs"] = {key: page for key, page in values["catalogs"].items()
                                       if key not in self.excluded_catalog_ids}
             if values.get("state", self.data["state"]) in TERMINAL:
-                result = self.data.copy()
-                result.update(values)
+                result: JobData = {**self.data, **values}
                 rows = result["items"]
                 if not isinstance(rows, RetainedRows):
                     rows = RetainedRows.pack(rows)
                 self.retained_bytes = rows.size + len(json.dumps({**result, "items": []}, allow_nan=False).encode())
-                self.data = {**result, "items": rows}
+                result["items"] = rows
+                self.data = result
             else:
-                self.data.update(values)
+                self.data.update({**values})
             # Replacing rows (including removal) invalidates all existing offsets.
             # Only append() can extend a prefix without changing its generation.
             if "items" in values:

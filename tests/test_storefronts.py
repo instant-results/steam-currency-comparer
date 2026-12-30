@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 import re
 
-from steam_price_polisher.configuration import ComparisonConfig, REGION_CURRENCIES, STOREFRONTS
+from steam_price_polisher.configuration import ComparisonConfig, REGION_CURRENCIES, STOREFRONTS, Storefront
 from steam_price_polisher.batching import SteamBatchProvider, parse_offer
 from steam_price_polisher.models import ExchangeRate, RegionalPriceResult, StorePrice, WishlistItem, WishlistResult
 from steam_price_polisher.web_app import JobManager, WebApplication
@@ -18,6 +18,17 @@ from tests.batch_fixtures import BatchHttpFixture
 
 
 class StorefrontTests(unittest.TestCase):
+    def test_bundled_storefronts_supply_currency_labels_and_display_precision(self):
+        for country, row in STOREFRONTS.items():
+            with self.subTest(country=country):
+                self.assertLessEqual(Storefront.__required_keys__, row.keys())
+                for key in ("currency", "name", "currency_name"):
+                    self.assertIsInstance(row[key], str)
+                    self.assertTrue(row[key].strip())
+                digits = row.get("display_digits", 2)
+                self.assertIs(type(digits), int)
+                self.assertGreaterEqual(digits, 0)
+
     def test_one_country_per_live_currency_and_all_baselines(self):
         self.assertEqual(len(STOREFRONTS), 37)
         self.assertEqual(len(set(REGION_CURRENCIES.values())), 37)

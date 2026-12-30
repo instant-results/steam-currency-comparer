@@ -1,14 +1,23 @@
 """Validated storefront selections for command-line and future UI clients."""
-from __future__ import annotations
-
 from collections.abc import Iterable
 from dataclasses import dataclass
 import json
 from pathlib import Path
 from types import MappingProxyType
+from typing import NotRequired, TypedDict
+
+
+class Storefront(TypedDict):
+    currency: str
+    name: str
+    currency_name: str
+    display_digits: NotRequired[int]
+
 
 # One representative country per live Steam currency; regional USD groups are excluded.
-STOREFRONTS = MappingProxyType(json.loads(Path(__file__).with_name("storefronts.json").read_text(encoding="utf-8")))
+STOREFRONTS: MappingProxyType[str, Storefront] = MappingProxyType(
+    json.loads(Path(__file__).with_name("storefronts.json").read_text(encoding="utf-8"))
+)
 REGION_CURRENCIES = MappingProxyType({region: value["currency"] for region, value in STOREFRONTS.items()})
 MAX_COMPARISONS = len(REGION_CURRENCIES) - 1
 
