@@ -4,7 +4,9 @@ import os
 import signal
 import socket
 import sys
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from types import FrameType
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, WSGIRequestHandler
 
@@ -17,24 +19,29 @@ class RequestErrorStream:
     """Replace wsgiref's raw exception dump with one metadata-only event."""
     reported = False
 
-    def write(self, text):
+    def write(self, text: str) -> None:
         if text.strip() and not self.reported:
             self.reported = True
-            emit("server_request_failed", **error_metadata(sys.exc_info()[1]))
+            error = sys.exception()
+            emit("server_request_failed", **(error_metadata(error) if error else {}))
 
-    def flush(self):
+    def writelines(self, lines: list[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def flush(self) -> None:
         pass
 
 
 class QuietHandler(WSGIRequestHandler):
-    def get_stderr(self):
+    def get_stderr(self) -> RequestErrorStream:
         return RequestErrorStream()
 
-    def setup(self):
+    def setup(self) -> None:
         self.request.settimeout(10)
         super().setup()
 
-    def log_message(self, format, *args):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
@@ -48,27 +55,29 @@ class PreviewServer(ThreadingMixIn, WSGIServer):
     allow_reuse_port = False
     daemon_threads = True
 
-    def __init__(self, address, parent_alive):
+    def __init__(self, address: tuple[str, int], parent_alive: Callable[[], bool]) -> None:
         self.parent_alive = parent_alive
         self.stop_requested = False
         self.stop_reason = "normal"
         super().__init__(address, QuietHandler)
 
-    def server_bind(self):
+    def server_bind(self) -> None:
         if os.name == "nt":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
-    def service_actions(self):
+    def service_actions(self) -> None:
         if self.stop_requested:
             raise PreviewStopped()
         if not self.parent_alive():
             self.stop_reason = "parent_exited"
             raise PreviewStopped()
 
-    def handle_error(self, request, client_address):
+    def handle_error(self, request: socket.socket | tuple[bytes, socket.socket],
+                     client_address: tuple[str, int]) -> None:
         # socketserver's default would print the client address and raw traceback.
-        error = sys.exc_info()[1]
+        error = sys.exception()
+        assert error is not None
         event = ("client_connection_closed" if isinstance(error, (
             TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError,
         )) else "server_request_failed")
@@ -76,7 +85,7 @@ class PreviewServer(ThreadingMixIn, WSGIServer):
 
 
 @contextmanager
-def watch_parent():
+def watch_parent() -> Iterator[Callable[[], bool]]:
     """A terminal's shell may exit without forwarding Ctrl+C to Python."""
     parent_pid = os.getppid()
     if os.name != "nt":
@@ -104,8 +113,8 @@ def watch_parent():
 
 
 @contextmanager
-def stop_signals(server):
-    def request_stop(signum, frame):
+def stop_signals(server: PreviewServer) -> Iterator[None]:
+    def request_stop(signum: int, frame: FrameType | None) -> None:
         server.stop_requested = True
         server.stop_reason = signal.Signals(signum).name.lower()
 
@@ -121,7 +130,7 @@ def stop_signals(server):
             signal.signal(signum, handler)
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765, help="Loopback port (default: 8765)")
     args = parser.parse_args(argv)

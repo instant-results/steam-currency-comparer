@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from . import results
 from .analysis import AnalysisRunner
@@ -22,6 +23,10 @@ from .request_policy import RequestGate, RetryingJsonHttpClient, RetryPolicy
 from .steam_access import SteamClient
 
 
+if TYPE_CHECKING:
+    from .jobs import Job
+
+
 class Cancelled(Exception):
     pass
 
@@ -32,7 +37,7 @@ def rates_to_baseline(rates: Mapping[str, ExchangeRate], currency: str) -> dict[
     return {key: exact(rate.rate_to_pln) / baseline for key, rate in rates.items()}
 
 
-def _load_rates(job, request: DiscoveryRequest, catalog_warnings: tuple[str, ...],
+def _load_rates(job: Job, request: DiscoveryRequest, catalog_warnings: tuple[str, ...],
                 client: JsonHttpClient, cache: SQLiteCache) -> dict[str, Fraction]:
     provider = CachedExchangeRateProvider(NbpExchangeRateProvider(client), cache)
     currencies = tuple(dict.fromkeys((*job.config.currencies, job.config.home.currency)))
@@ -51,10 +56,10 @@ def _load_rates(job, request: DiscoveryRequest, catalog_warnings: tuple[str, ...
 
 
 class CancellableHttpClient:
-    def __init__(self, upstream, job):
+    def __init__(self, upstream: JsonHttpClient, job: Job) -> None:
         self.upstream, self.job = upstream, job
 
-    def get_json(self, url, headers=None):
+    def get_json(self, url: str, headers: Mapping[str, str] | None = None) -> Any:
         self.job.check_cancelled()
         result = self.upstream.get_json(url, headers)
         self.job.check_cancelled()
@@ -73,14 +78,14 @@ class ComparisonJobRunner:
     catalogs: CreatorCatalogService
     creator_search: CreatorSearchService
 
-    def __call__(self, job) -> None:
+    def __call__(self, job: Job) -> None:
         request = job.discovery_request()
 
-        def sleep(seconds):
+        def sleep(seconds: float) -> None:
             if job.cancel.wait(seconds):
                 raise Cancelled()
 
-        def client(gate=None):
+        def client(gate: RequestGate | None = None) -> RetryingJsonHttpClient:
             return RetryingJsonHttpClient(
                 CancellableHttpClient(UrllibJsonHttpClient(timeout=15), job),
                 gate=gate, policy=RetryPolicy(max_attempts=3, maximum_delay=15), sleep=sleep)

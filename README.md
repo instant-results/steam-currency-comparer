@@ -369,8 +369,9 @@ does not require mypy.
 [mypy.ini](mypy.ini) selects the backend package, preview server and CLI.
 The check also examines function bodies without annotations. Add
 `--disallow-untyped-defs` to list missing or incomplete signatures as well.
-Existing diagnostics give these commands a nonzero exit status while the
-annotation work is in progress.
+Both checks should finish without errors. The annotations describe validated
+requests, job states, provider results and response fields. Keep runtime checks
+for data arriving from browsers and upstream services.
 
 ### Tests
 

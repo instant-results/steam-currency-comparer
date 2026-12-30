@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import random
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,7 +32,7 @@ class RequestGate:
         self._next_allowed = 0.0
         self._lock = threading.Lock()
 
-    def wait(self, *, sleep=None) -> None:
+    def wait(self, *, sleep: Callable[[float], None] | None = None) -> None:
         with self._lock:
             now = self._clock()
             delay = max(0.0, self._next_allowed - now)
@@ -83,10 +83,10 @@ class RetryingJsonHttpClient:
         self._sleep = sleep
         self._uniform = uniform
         self.attempts = 0
-        self._attempt_deadline = None
+        self._attempt_deadline: int | None = None
 
     @contextmanager
-    def limit_attempts(self, maximum):
+    def limit_attempts(self, maximum: int) -> Iterator[None]:
         """Share a physical-attempt ceiling across batch recovery children."""
         previous = self._attempt_deadline
         self._attempt_deadline = min(previous, self.attempts + maximum) if previous is not None else self.attempts + maximum

@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 from .cache import SQLiteCache
 from .http_client import HttpClientError, JsonHttpClient, is_network_access_denied
@@ -19,6 +19,14 @@ class ExchangeRateError(RuntimeError):
 
 class ExchangeRateProvider(Protocol):
     def get_rate_details(self, currencies: Iterable[str]) -> dict[str, ExchangeRate]: ...
+
+
+class TableRateProvider(ExchangeRateProvider, Protocol):
+    def get_rate_table(self, table: str) -> dict[str, ExchangeRate]: ...
+
+
+def _provides_tables(provider: ExchangeRateProvider) -> TypeGuard[TableRateProvider]:
+    return callable(getattr(type(provider), "get_rate_table", None))
 
 
 def requested_currencies(currencies: Iterable[str]) -> tuple[str, ...]:
@@ -128,8 +136,8 @@ class CachedExchangeRateProvider:
                 missing.append(currency)
         # Explicitly declared table providers can cache all observations. Providers
         # implementing only get_rate_details keep the existing per-currency contract.
-        if any(currency != "PLN" for currency in requested) and callable(getattr(type(self._upstream), "get_rate_table", None)):
-            self._refresh_tables(missing, rates, fallback)
+        if any(currency != "PLN" for currency in requested) and _provides_tables(self._upstream):
+            self._refresh_tables(self._upstream, missing, rates, fallback)
         elif missing:
             try:
                 fetched = self._upstream.get_rate_details(missing)
@@ -147,7 +155,8 @@ class CachedExchangeRateProvider:
             emit("cache_access", cache_kind="exchange_rate", source=rates[currency].cache_status)
         return {currency: rates[currency] for currency in requested}
 
-    def _refresh_tables(self, missing, rates, fallback):
+    def _refresh_tables(self, provider: TableRateProvider, missing: list[str], rates: dict[str, ExchangeRate],
+                        fallback: dict[str, ExchangeRate]) -> None:
         errors = {}
         unresolved = set(missing)
         for table in ("A", "B"):
@@ -156,7 +165,7 @@ class CachedExchangeRateProvider:
                 # Tables have independent ages; reuse each fresh snapshot.
                 continue
             try:
-                fetched = self._upstream.get_rate_table(table)
+                fetched = provider.get_rate_table(table)
             except ExchangeRateError as exc:
                 if is_network_access_denied(exc):
                     raise

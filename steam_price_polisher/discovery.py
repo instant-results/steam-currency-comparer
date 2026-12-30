@@ -7,12 +7,12 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 
 from .analysis import STEAM_WISHLIST_ORDERS, deduplicate_wishlist
-from .creators import CREATORS, FEATURED_CREATORS, CreatorCatalogService, CreatorSearchService
+from .creators import CREATORS, FEATURED_CREATORS, CatalogPage, CreatorCatalogService, CreatorSearchService
 from .http_client import JsonHttpClient, NETWORK_ACCESS_MESSAGE
 from .models import WishlistFailure, WishlistItem
 from .owned_library import LibraryAccessError
 from .steam_access import SteamClient
-from .validation import InputError
+from .validation import CreatorRequest, InputError
 
 EXAMPLE_WISHLIST = (
     WishlistItem("413150", "Stardew Valley"),
@@ -29,7 +29,7 @@ EXAMPLE_WISHLIST = (
 class DiscoveryResult:
     items: tuple[WishlistItem, ...]
     memberships: dict[str, list[str]] = field(default_factory=dict)
-    catalogs: dict[str, dict] = field(default_factory=dict)
+    catalogs: dict[str, CatalogPage] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
 
     def orphaned(self, removed_catalogs: set[str]) -> set[str]:
@@ -64,7 +64,7 @@ class DiscoveryRequest:
     previous: DiscoveryResult | None = None
     app_ids: tuple[str, ...] | None = None
     added_app_ids: tuple[str, ...] = ()
-    creator_request: dict | None = None
+    creator_request: CreatorRequest | None = None
     library: bool = False
 
     @property
@@ -79,7 +79,7 @@ class DiscoveryFailure:
     error_code: str | None = None
 
 
-def _catalog(request: dict, home: str, client: Callable[[], JsonHttpClient],
+def _catalog(request: CreatorRequest, home: str, client: Callable[[], JsonHttpClient],
              catalogs: CreatorCatalogService, search: CreatorSearchService) -> DiscoveryResult:
     memberships: dict[str, list[str]] = {}
     if request["mode"] == "products":
@@ -88,7 +88,8 @@ def _catalog(request: dict, home: str, client: Callable[[], JsonHttpClient],
                 memberships.setdefault(app_id, []).append(key)
         return DiscoveryResult(tuple(WishlistItem(key) for key in request["app_ids"]), memberships)
 
-    warnings = ()
+    warnings: tuple[str, ...] = ()
+    pages: dict[str, CatalogPage]
     if request["mode"] == "featured":
         pages = {
             creator.id: {"products": [asdict(item) for item in creator.examples],
@@ -167,6 +168,7 @@ def discover(request: DiscoveryRequest, *, steam: SteamClient, client: Callable[
              catalogs: CreatorCatalogService, creator_search: CreatorSearchService, max_games: int,
              has_api_key: bool, check_cancelled: Callable[[], None]) -> DiscoveryResult | DiscoveryFailure:
     """Resolve one source without changing the job or holding locks during network calls."""
+    result: DiscoveryResult | DiscoveryFailure
     if request.previous is not None:
         result = request.previous
     elif request.app_ids is not None:

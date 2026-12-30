@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
+from typing import TypeGuard
 
+from .batching import CachedBatchPriceService
 from .comparison import compare_game
 from .configuration import ComparisonConfig, RegionConfig
 from .money import displayed_amount
 from .models import (
+    DefaultPrice,
     GameComparison,
+    PurchaseOffer,
     PriceStatus,
     SkipCategory,
     SkippedGame,
@@ -40,9 +44,9 @@ class AnalysisProgress:
     developers: tuple[str, ...] | None = None
     publishers: tuple[str, ...] | None = None
     best_offer_comparison: GameComparison | None = None
-    best_offers: dict | None = None
+    best_offers: dict[str, PurchaseOffer] | None = None
     metadata_source: str | None = None
-    default_prices: dict | None = None
+    default_prices: dict[str, DefaultPrice] | None = None
 
     @property
     def status(self) -> str:
@@ -110,10 +114,17 @@ def order_wishlist_items(
     return tuple(item for _, item in sorted(indexed, key=key))
 
 
+type PriceService = CachedPriceService | CachedBatchPriceService
+
+
+def _supports_batches(service: PriceService) -> TypeGuard[CachedBatchPriceService]:
+    return hasattr(service, "prepare")
+
+
 class AnalysisRunner:
     def __init__(
         self,
-        price_service: CachedPriceService,
+        price_service: PriceService,
         *,
         home: RegionConfig,
         alternatives: Sequence[RegionConfig],
@@ -136,8 +147,10 @@ class AnalysisRunner:
             raise ValueError(f"Unsupported wishlist order: {order!r}")
         if offer_basis not in ("game", "best"):
             raise ValueError("Unsupported offer basis")
-        if hasattr(self._price_service, "prepare"):
-            yield from self._run_batched(wishlist, rates_to_home, order, preserve_order, offer_basis)
+        if _supports_batches(self._price_service):
+            yield from self._run_batched(
+                self._price_service, wishlist, rates_to_home, order, preserve_order, offer_basis,
+            )
             return
         if order in {"price", "discount"} and not preserve_order:
             raise ValueError("Price and discount loading require the batch price service")
@@ -154,8 +167,9 @@ class AnalysisRunner:
                 home_error=home_error,
             )
 
-    def _run_batched(self, wishlist, rates, order, preserve_order=False, offer_basis="game"):
-        service = self._price_service
+    def _run_batched(self, service: CachedBatchPriceService, wishlist: Sequence[WishlistItem],
+                     rates: Mapping[str, float | Fraction], order: str, preserve_order: bool = False,
+                     offer_basis: str = "game") -> Iterator[AnalysisProgress]:
         regions = (self._home, *self._alternatives)
         prefix_requests = 0
         wishlist = deduplicate_wishlist(wishlist)
@@ -170,16 +184,19 @@ class AnalysisRunner:
             started = service.provider.attempts
             service.prepare_baseline([item.app_id for item in wishlist], self._home)
             prefix_requests += service.provider.attempts - started
-            def loading_key(item):
+
+            def loading_key(item: WishlistItem) -> tuple[bool, float]:
                 service.provider.check()
                 try:
                     result = service.get_regional_price(item.app_id, self._home.region, self._home.currency).result
                 except SteamAccessError:
                     result = None
-                default = asdict(result.price) if result and result.price else None
+                default = result.price.to_fields() if result and result.price else None
                 offer = service.best_offers(item.app_id, (self._home,))[self._home.region]
                 price = primary_price(default, offer, offer_basis)
-                value = price.get("amount" if order == "price" else "discount_percent") if price else None
+                value = None
+                if price:
+                    value = price["amount"] if order == "price" else price.get("discount_percent")
                 if value is not None and order == "price":
                     value = displayed_amount(value, self._home.currency)
                 if value is None and order == "price" and result and result.is_free:
@@ -195,12 +212,12 @@ class AnalysisRunner:
                 service.provider.check()
                 progress = self._analyze_game(offset + position + 1, len(ordered), item, rates)
                 offers = service.best_offers(item.app_id, regions)
-                defaults = {}
+                defaults: dict[str, DefaultPrice] = {}
                 for region in regions:
                     try:
                         lookup = service.get_regional_price(item.app_id, region.region, region.currency)
                         if lookup.result.price:
-                            defaults[region.region] = asdict(replace(lookup.result.price, source=lookup.source))
+                            defaults[region.region] = {**lookup.result.price.to_fields(), "source": lookup.source}
                     except SteamAccessError:
                         pass  # Existing progress/offer status retains the failure.
                 for region in regions:
@@ -219,14 +236,14 @@ class AnalysisRunner:
                 if all(offers[r.region].get("status") == "available" for r in regions):
                     prices = [StorePrice(**offers[r.region]["price"]) for r in regions]
                     best = compare_game(item.app_id, progress.name, prices[0], prices[1:], rates)
-                metadata = next((service.metadata.get((item.app_id, r.region)) for r in regions
-                                 if service.metadata.get((item.app_id, r.region), {}).get("name")), {})
+                metadata = next((entry for r in regions
+                                 if (entry := service.metadata.get((item.app_id, r.region))) and entry.get("name")), None)
                 # Attribute shared physical requests once, to the window's first row.
                 yield replace(progress, live_requests=requests if position == 0 else 0,
                     best_offer_comparison=best, best_offers=offers,
                     default_prices=defaults,
-                    metadata_source=metadata.get("source"),
-                    name=metadata.get("name") or progress.name,
+                    metadata_source=metadata.get("source") if metadata else None,
+                    name=(metadata.get("name") if metadata else None) or progress.name,
                     developers=tuple(metadata["developers"]) if metadata else progress.developers,
                     publishers=tuple(metadata["publishers"]) if metadata else progress.publishers)
 
@@ -341,8 +358,10 @@ class AnalysisRunner:
                     False,
                     lookups,
                 )
+            assert lookup.result.price is not None
             alternative_prices.append(replace(lookup.result.price, source=lookup.source))
 
+        assert home_result.price is not None
         comparison = compare_game(
             item.app_id,
             display_name,

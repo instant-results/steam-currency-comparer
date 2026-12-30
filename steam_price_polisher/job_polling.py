@@ -6,7 +6,7 @@ import json
 import re
 from io import BytesIO
 
-from .jobs import Job, RetainedRows
+from .jobs import Job, JobData, JobProgress, RetainedRows
 
 
 def _matches(if_none_match: str, tag: str) -> bool:
@@ -27,11 +27,13 @@ def _cursor_offset(cursor: str, job_id: str, generation: int, checked: int) -> i
     return offset if offset <= checked else None
 
 
-def _encode_retained(snapshot: dict, offset: int) -> bytes:
+def _encode_retained(snapshot: JobData, offset: int) -> bytes:
     """Append only the requested JSON rows to the captured metadata."""
-    rows = snapshot.pop("items")
+    rows = snapshot["items"]
+    assert isinstance(rows, RetainedRows)
+    metadata = {k: v for k, v in snapshot.items() if k != "items"}
     body = BytesIO()
-    body.write(json.dumps(snapshot, allow_nan=False).encode()[:-1])
+    body.write(json.dumps(metadata, allow_nan=False).encode()[:-1])
     body.write(b', "items": [')
     for index, payload in enumerate(rows.json_rows(offset)):
         if index:
@@ -42,7 +44,7 @@ def _encode_retained(snapshot: dict, offset: int) -> bytes:
 
 
 def poll_job(job: Job, if_none_match: str = "", cursor: str = "", *,
-             progress_only: bool = False) -> tuple[str, dict | bytes | None]:
+             progress_only: bool = False) -> tuple[str, JobData | JobProgress | bytes | None]:
     """Capture a tag and matching payload together. None means HTTP 304."""
     with job.lock:
         incremental = bool(cursor) and job.is_wishlist and not job.previous_job_id
