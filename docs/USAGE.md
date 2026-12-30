@@ -61,6 +61,26 @@ private result tokens, and a persistent price cache. Deploy it as one Python
 process behind HTTPS. The source is published on GitHub; the app has not been
 deployed as a public service.
 
+## Comparison turns
+
+When several people compare games, the server takes turns processing their
+lists. A small comparison can finish while a larger one is still running.
+Each list keeps its selected order and any rows already displayed. You can
+cancel a comparison between turns. A comparison runs uninterrupted when
+nobody else is waiting.
+
+The worker checks for waiting jobs before starting another live pricing
+batch. After six Steam request attempts for prices, offers or metadata,
+it moves the current job behind any waiting jobs. This also applies while
+preparing names, prices or discounts for sorting. Cache hits use no request
+allowance. On resuming, the worker checks pending requests against the cache
+again. Several comparisons can therefore show as running on one worker.
+
+Turn length varies. Wishlist and catalog discovery and exchange rate retrieval
+happen before pricing. Retries and recovery for a batch finish together and
+can take a turn past six attempts. Steam request pacing still applies across
+comparisons and searches.
+
 ## Anonymous browser sessions
 
 The first live submission sets a first-party session cookie. Tabs in the same

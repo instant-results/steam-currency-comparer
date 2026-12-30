@@ -233,25 +233,42 @@ def parse_browse(payload: object, ids: Sequence[str], country: str, currency: st
 
 class SteamBatchProvider:
     def __init__(self, http: JsonHttpClient, *, policy: BatchPolicy = BatchPolicy(),
-                 check_cancelled: Callable[[], None] = lambda: None) -> None:
+                 check_cancelled: Callable[[], None] = lambda: None,
+                 should_yield: Callable[[int], bool] = lambda _: False) -> None:
         self.http, self.policy, self.check = http, policy, check_cancelled
         self.logical_calls = 0
+        self.should_yield = should_yield
+        self.turn_start = self.attempts
 
     @property
     def attempts(self) -> int:
         return getattr(self.http, 'attempts', self.logical_calls)
 
     @overload
-    def fetch(self, kind: Literal["prices"], ids: Sequence[str], country: str, currency: str) -> Iterator[PriceBatch]: ...
+    def fetch(self, kind: Literal["prices"], ids: Sequence[str], country: str, currency: str,
+              recheck: Callable[[str], bool] | None = None) -> Iterator[PriceBatch | None]: ...
 
     @overload
-    def fetch(self, kind: Literal["browse"], ids: Sequence[str], country: str, currency: str) -> Iterator[BrowseBatch]: ...
+    def fetch(self, kind: Literal["browse"], ids: Sequence[str], country: str, currency: str,
+              recheck: Callable[[str], bool] | None = None) -> Iterator[BrowseBatch | None]: ...
 
     def fetch(self, kind: Literal["prices", "browse"], ids: Sequence[str], country: str,
-              currency: str) -> Iterator[PriceBatch | BrowseBatch]:
+              currency: str, recheck: Callable[[str], bool] | None = None) -> Iterator[PriceBatch | BrowseBatch | None]:
+        """Yield a checkpoint before more live work. Keep recovery and retries atomic."""
         builder = price_url if kind == 'prices' else browse_url
         size = self.policy.price_size if kind == 'prices' else self.policy.metadata_size
+        resumed = False
         for batch in plan_batches(ids, lambda values: builder(values, country), size, self.policy.url_bytes):
+            if self.should_yield(self.attempts - self.turn_start):
+                yield None
+                self.check()
+                self.turn_start = self.attempts
+                resumed = True
+            # Recheck the remaining batches planned before the first suspension.
+            if resumed and recheck is not None:
+                batch = tuple(value for value in batch if recheck(value))
+                if not batch:
+                    continue
             remaining = [self.policy.recovery_calls]
             context = self.http.limit_attempts(self.policy.attempt_budget) if hasattr(self.http, 'limit_attempts') else nullcontext()
             with context:
@@ -315,9 +332,9 @@ class CachedBatchPriceService:
         self.window_requests = 0
         self.prefetched_lookups: dict[CacheKey, LookupResult] = {}
 
-    def prepare_baseline(self, ids: Sequence[str], region: RegionConfig) -> None:
+    def prepare_baseline(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
         """Freeze the baseline observations used to establish global loading order."""
-        self.prepare(ids, (region,))
+        yield from self.prepare_steps(ids, (region,))
         self.prefetched_lookups = dict(self.lookups)
 
     def _fresh(self, cached: PriceCacheEntry | None) -> TypeGuard[PriceCacheEntry]:
@@ -327,15 +344,13 @@ class CachedBatchPriceService:
         ttl = (900 if price and price.base_amount is not None and price.amount < price.base_amount else 3600) if cached.result.status != PriceStatus.APP_UNAVAILABLE else 21600
         return self.clock() - cached.fetched_at <= ttl and (not price or price.base_amount is not None)
 
-    def prepare_metadata(self, ids: Sequence[str], region: RegionConfig) -> None:
-        self._browse(ids, region)
+    def prepare_metadata(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
+        stale: dict[str, tuple[PurchaseOffer, float]] = {}
 
-    def _browse(self, ids: Sequence[str], region: RegionConfig) -> None:
-        missing, stale = [], {}
-        for app_id in ids:
+        def missing(app_id: str) -> bool:
             key = (app_id, region.region)
             if key in self.prefetched_lookups:
-                continue
+                return False
             meta = self.cache.get_observation('metadata', *key)
             offer = self.cache.get_observation('offer', *key)
             if meta:
@@ -346,9 +361,13 @@ class CachedBatchPriceService:
                 self.offers[key] = {**offer[0], 'source': 'cache'}
             else:
                 self.offers.pop(key, None)
-            if key not in self.offers or not meta or self.clock() - meta[1] > self.metadata_ttl:
-                missing.append(app_id)
-        for batch in self.provider.fetch('browse', missing, region.region, region.currency):
+            return key not in self.offers or not meta or self.clock() - meta[1] > self.metadata_ttl
+
+        pending = [value for value in ids if missing(value)]
+        for batch in self.provider.fetch('browse', pending, region.region, region.currency, missing):
+            if batch is None:
+                yield None
+                continue
             for app_id, value in batch.items():
                 key = (app_id, region.region)
                 if isinstance(value, SteamAccessError):
@@ -372,23 +391,33 @@ class CachedBatchPriceService:
                     self.cache.put_observation('offer', *key, live)
 
     def prepare(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> None:
+        for _ in self.prepare_steps(ids, regions):
+            pass
+
+    def prepare_steps(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> Iterator[None]:
         self.lookups = {}
         started = self.provider.attempts
         for region in regions:
             self.provider.check()
-            missing, stale = [], {}
-            for app_id in ids:
+            stale: dict[str, PriceCacheEntry | None] = {}
+
+            def missing(app_id: str) -> bool:
                 key = (app_id, region.region)
                 if key in self.prefetched_lookups:
                     self.lookups[key] = self.prefetched_lookups[key]
-                    continue
+                    return False
                 cached = self.cache.get_price(app_id, region.region, region.currency)
                 if self._fresh(cached):
-                    self.lookups[(app_id, region.region)] = PriceLookup(cached.result, 'cache')
-                else:
-                    missing.append(app_id)
-                    stale[app_id] = cached
-            for batch in self.provider.fetch('prices', missing, region.region, region.currency):
+                    self.lookups[key] = PriceLookup(cached.result, 'cache')
+                    return False
+                stale[app_id] = cached
+                return True
+
+            pending = [value for value in ids if missing(value)]
+            for batch in self.provider.fetch('prices', pending, region.region, region.currency, missing):
+                if batch is None:
+                    yield None
+                    continue
                 for app_id, value in batch.items():
                     lookup: LookupResult
                     previous = stale[app_id]
@@ -400,7 +429,7 @@ class CachedBatchPriceService:
                         self.cache.put_price(app_id, region.region, region.currency, value)
                         lookup = PriceLookup(value, 'live')
                     self.lookups[(app_id, region.region)] = lookup
-            self._browse(ids, region)
+            yield from self.prepare_metadata(ids, region)
         self.window_requests = self.provider.attempts - started
 
     def get_regional_price(self, app_id: str, region: str, expected_currency: str) -> PriceLookup:
