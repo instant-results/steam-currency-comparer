@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Show a shared seven-game example with illustrative prices and exchange
+  rates across all 37 storefronts. Explore currencies immediately and choose
+  **Check live prices** to start a comparison.
+
 ## 0.13.0 — 2026-12-30
 
 ### Upgrade

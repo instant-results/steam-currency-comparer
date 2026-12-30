@@ -1067,6 +1067,13 @@ td:first-child { min-width: 0; }
   font-weight: 400;
   color: var(--muted);
 }
+.sample-artwork {
+  font-size: 15px;
+  letter-spacing: .08em;
+  font-weight: 700;
+  color: #b6dafe;
+  background: linear-gradient(125deg, #213e5c, #152338);
+}
 .game-artwork img {
   position: absolute;
   inset: 0;

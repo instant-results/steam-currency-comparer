@@ -1,4 +1,5 @@
 from tests.batch_fixtures import mock_batch_prices
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import tempfile
@@ -8,7 +9,8 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-from steam_price_polisher.configuration import ComparisonConfig
+from steam_price_polisher.configuration import ComparisonConfig, REGION_CURRENCIES
+from steam_price_polisher.discovery import EXAMPLE_WISHLIST
 from steam_price_polisher.job_polling import poll_job
 from steam_price_polisher.models import ExchangeRate, WishlistItem, WishlistResult, StorePrice, RegionalPriceResult, PriceStatus
 from steam_price_polisher.web_app import WebApplication, JobManager, validate_request, InputError, BusyError
@@ -79,6 +81,33 @@ class WebAppTests(unittest.TestCase):
         if result["headers"].get("Content-Type", "").startswith("application/json"):
             result["json"] = json.loads(result["body"])
         return result
+
+    def test_ten_visitors_share_static_example_without_jobs_or_upstream_requests(self):
+        barrier = threading.Barrier(10, timeout=10)
+
+        def visit(_):
+            barrier.wait()
+            return self.request("/welcome.json")
+
+        with patch("urllib.request.OpenerDirector.open") as upstream, ThreadPoolExecutor(10) as pool:
+            responses = list(pool.map(visit, range(10)))
+        upstream.assert_not_called()
+        self.assertFalse(self.manager.jobs)
+        for response in responses:
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(response["body"], responses[0]["body"])
+        snapshot = responses[0]["json"]
+        self.assertEqual(set(snapshot), {"version", "kind", "prepared_on", "rates_to_pln", "games"})
+        self.assertEqual(set(snapshot["rates_to_pln"]), set(REGION_CURRENCIES.values()))
+        self.assertEqual([(g["app_id"], g["name"]) for g in snapshot["games"]],
+                         [(g.app_id, g.name) for g in EXAMPLE_WISHLIST])
+        for game in snapshot["games"]:
+            self.assertEqual(set(game["prices"]), set(REGION_CURRENCIES))
+
+    def test_missing_example_is_a_recoverable_asset_error(self):
+        self.app = WebApplication(self.manager, asset_directory=self.directory.name)
+        self.assertEqual(self.request("/welcome.json")["status"], 404)
+        self.submit()
 
     def submit(self):
         response = self.request("/api/jobs", "POST", {"identifier": PROFILE, "regions": ["us", "de"]})

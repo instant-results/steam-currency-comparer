@@ -41,6 +41,8 @@ JOB_SOURCES = {"/api/jobs": "wishlist", "/api/creator-jobs": "creators", "/api/l
 OWNED_LIBRARY_ENABLED = False
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/money.js": ("money.js", "text/javascript; charset=utf-8"),
+          "/welcome.js": ("welcome.js", "text/javascript; charset=utf-8"),
+          "/welcome.json": ("welcome.json", "application/json; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
           "/favicon.svg": ("favicon.svg", "image/svg+xml"),
@@ -80,7 +82,10 @@ class WebApplication:
             return respond("400 Bad Request", {"error": "Unrecognized host."})
         if path in ASSETS and method in {"GET", "HEAD"}:
             filename, content_type = ASSETS[path]
-            content = (self.assets / filename).read_bytes()
+            try:
+                content = (self.assets / filename).read_bytes()
+            except FileNotFoundError:
+                return respond("404 Not Found", {"error": "Asset unavailable."})
             if filename == "index.html":
                 content = content.replace(b"{{APP_VERSION}}", __version__.encode("ascii"))
                 content = content.replace(b"{{STOREFRONTS}}", escape(json.dumps(dict(STOREFRONTS)), quote=True).encode("utf-8"))

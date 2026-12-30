@@ -18,7 +18,7 @@ test("currency setup is labelled by its own heading and comparison steps are unn
 
 test("currency panel reopens without changing selections, displayed prices or starting work", async () => {
   const ctx = creatorSetup();
-  ctx.snapshots.push(wishlistSnapshot()); ctx.ready(); await settle();
+  ctx.ready(); await settle();
   assert.equal(ctx.get("currency-panel-body").hidden, true);
   assert.equal(ctx.get("currency-panel-toggle").attributes["aria-expanded"], "false");
   const calls = ctx.calls.length, prices = ctx.run("JSON.stringify(items)"), selected = ctx.run("JSON.stringify(currencySelection())");
@@ -54,7 +54,7 @@ test("initialization holds leave setup open; each new run collapses once and can
 
 test("collapsed setup summarizes the selection separately from the displayed comparison, including empty/all choices", async () => {
   const ctx = creatorSetup({}, "developer", false, [], false, null, true);
-  ctx.snapshots.push(wishlistSnapshot()); ctx.ready(); await settle();
+  ctx.ready(); await settle();
   ctx.regions.forEach(el => el.checked = false);
   ctx.run('updateSelections({target:{name:"region"}})');
   assert.match(ctx.get("currency-selection-summary").textContent, /Selected: PLN · no comparison currencies/);
@@ -378,7 +378,8 @@ test("many-currency restoration preserves order, hidden conflicts and the full s
 
 test("all-currency wishlist updates preserve the old matrix and restore pending credentials on reload", async () => {
   const ctx = fullSetup(); ctx.get("wishlist-order").value = "priority";
-  ctx.snapshots.push(wishlistSnapshot()); ctx.ready(); await settle();
+  ctx.snapshots.push(wishlistSnapshot());
+  await ctx.run('start({identifier:"example",...currencySelection(),order:"priority"})'); await settle();
   chooseCurrencies(ctx,"jp",allAlternatives("jp"));
   ctx.snapshots.push(wishlistSnapshot("running",{home:"jp",items:[]}));
   ctx.get("update-currencies").listeners.click(); await settle();

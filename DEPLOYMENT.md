@@ -19,8 +19,10 @@ python serve_web.py
 ```
 
 Open http://127.0.0.1:8765. The local launcher listens only on the loopback
-interface. Example mode compares seven selected games using live Steam prices and NBP
-exchange rates; it requires outbound network access.
+interface. Serve `web/welcome.json` and `web/welcome.js` with the other web assets.
+The seven-game example uses a static dataset and needs no outbound server
+requests. Browsers load thumbnails from Steam's image CDN and display game
+initials if unavailable. Live comparisons require server access to Steam and NBP.
 
 ## Serve with a production WSGI server
 

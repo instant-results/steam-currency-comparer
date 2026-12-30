@@ -242,6 +242,7 @@ for (const kind of ['developer','publisher']) test(`${kind} primary prices drive
 test('new loading requests capture the chosen primary basis independently from order', async () => {
   const ctx=creatorSetup({'polisher-best-offers':'true','polisher-primary-offer':'best'});
   ctx.get('wishlist-order').value='discount';ctx.ready();await settle();
+  ctx.get('retry').listeners.click(); await settle();
   const started=ctx.calls.find(call=>call.path==='/api/jobs');
   assert.equal(started.body.order,'discount');
   assert.equal(started.body.offer_basis,'best');

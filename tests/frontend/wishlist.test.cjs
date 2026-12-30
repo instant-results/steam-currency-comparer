@@ -7,30 +7,29 @@ const {
 } = require("./helpers/fixtures.cjs");
 const { pageHtml, setup, settle, creatorSetup, chooseCurrencies, loadedWishlist } = require("./helpers/setup.cjs");
 
-test("a fresh page automatically compares the example once using current selections", async () => {
+test("a fresh page loads one shared example using current selections without starting work", async () => {
   const ctx = creatorSetup();
-  ctx.radios.forEach(el => el.checked = el.value === "gb");
-  ctx.regions.forEach(el => el.checked = el.value === "no");
+  chooseCurrencies(ctx, "gb", ["no"]);
   ctx.get("wishlist-order").value = "name";
-  ctx.snapshots.push(wishlistSnapshot());
-  assert.equal(ctx.calls.length, 0);
   ctx.ready(); ctx.ready(); await settle();
-  const starts = ctx.calls.filter(call => call.path === "/api/jobs");
-  assert.equal(starts.length, 1);
-  assert.deepEqual(starts[0].body, {identifier:"example",home:"gb",regions:["no"],order:"name",offer_basis:"game"});
+  assert.deepEqual(ctx.calls.map(call => call.path), ["/welcome.json"]);
+  assert.equal(ctx.run("lastRequest.home"), "gb");
+  assert.equal(ctx.run("items[0].comparison.alternatives[0].currency"), "NOK");
   assert.equal(ctx.get("identifier").value, "");
   assert.equal(ctx.get("results-title").textContent, "Example price comparison");
-  assert.equal(ctx.get("profile-attribution").textContent, "Curated sample of games");
-  assert.match(ctx.get("row-count").textContent, /^1 of 1 games?$/);
+  assert.match(ctx.get("profile-attribution").textContent, /Illustrative prices and exchange rates.*Prepared .+/);
+  assert.equal(ctx.get("rate-source").hidden, true);
+  assert.equal(ctx.get("row-count").textContent, "7 of 7 games");
   assert.equal(ctx.get("notice").hidden, true);
   assert.equal(ctx.run("comparisonCoordinator.busy"), false);
+  assert.equal(ctx.get("identifier").disabled, false);
+  assert.equal(ctx.get("analyze").disabled, false);
+  assert.equal(ctx.run("job"), null);
   assert.doesNotMatch(pageHtml, /id="demo"|Try an example comparison|or run an example/);
 });
 
-test("the automatic example still displays comparison warnings", async () => {
-  const ctx = creatorSetup();
-  ctx.snapshots.push(wishlistSnapshot("complete", {warnings:["Using cached rates."]}));
-  ctx.ready(); await settle();
+test("explicit live example checks still display comparison warnings", async () => {
+  const ctx = await loadedWishlist(wishlistSnapshot("complete", {warnings:["Using cached rates."]}));
   assert.equal(ctx.get("notice").hidden, false);
   assert.equal(ctx.get("notice").textContent, "Using cached rates.");
 });
@@ -41,7 +40,7 @@ test("restored personal and example jobs take priority over automatic loading", 
       [wishlistSnapshot("complete", {profile:identifier,home:"gb"})]);
     ctx.ready(); await settle();
     assert.equal(ctx.calls.filter(call => call.path.startsWith("/api/jobs/")).length, 1);
-    assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 0);
+    assert.equal(ctx.calls.filter(call => ["/welcome.json", "/api/jobs"].includes(call.path)).length, 0);
     assert.equal(ctx.run("lastRequest.home"), "gb");
     assert.equal(ctx.run("items[0].name"), "Example game");
     assert.equal(ctx.get("identifier").value, identifier === "example" ? "" : identifier);
@@ -52,7 +51,7 @@ test("an expired saved wishlist retains its retry context without starting an ex
   const ctx = creatorSetup({"polisher-job":savedWishlist()}, "developer", false,
     [{httpStatus:404,error:"Comparison expired"}]);
   ctx.ready(); await settle();
-  assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 0);
+  assert.equal(ctx.calls.filter(call => ["/welcome.json", "/api/jobs"].includes(call.path)).length, 0);
   assert.equal(ctx.get("status-badge").textContent, "COMPARISON EXPIRED");
   assert.equal(ctx.run("lastRequest.identifier"), "76561198000000000");
   assert.equal(ctx.run("comparisonCoordinator.busy"), false);
@@ -61,8 +60,8 @@ test("an expired saved wishlist retains its retry context without starting an ex
 test("malformed saved wishlist state does not prevent the fresh example", async () => {
   for (const saved of ["{", JSON.stringify({id:"bad",token:"bad"})]) {
     const ctx = creatorSetup({"polisher-job":saved});
-    ctx.snapshots.push(wishlistSnapshot()); ctx.ready(); await settle();
-    assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 1);
+    ctx.ready(); await settle();
+    assert.equal(ctx.calls.filter(call => call.path === "/welcome.json").length, 1);
   }
 });
 
@@ -100,15 +99,15 @@ test("hidden saved catalog work reconnects before the example and releases it on
     job:{id:"c".repeat(32),token:"d".repeat(43)},catalogs:[],results:[]};
   const ctx = creatorSetup({"polisher-developer-job":JSON.stringify(saved)}, "developer", false, [], false, registryWait);
   ctx.ready(); await settle();
-  assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 0);
+  assert.equal(ctx.calls.filter(call => ["/welcome.json", "/api/jobs"].includes(call.path)).length, 0);
   assert.equal(ctx.get("analyze").disabled, true);
   ctx.snapshots.push({state:"running",message:"Checking catalog",items:[],rates:[],warnings:[]});
   release(); await settle();
   assert.equal(ctx.calls.filter(call => call.path.startsWith("/api/jobs/")).length, 1);
-  assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 0);
-  ctx.snapshots.push({state:"complete",message:"Done",items:[],rates:[],warnings:[]}, wishlistSnapshot());
+  assert.equal(ctx.calls.filter(call => ["/welcome.json", "/api/jobs"].includes(call.path)).length, 0);
+  ctx.snapshots.push({state:"complete",message:"Done",items:[],rates:[],warnings:[]});
   [...ctx.timers.values()][0](); await settle();
-  assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 1);
+  assert.equal(ctx.calls.filter(call => call.path === "/welcome.json").length, 1);
   assert.equal(ctx.run("comparisonCoordinator.busy"), false);
 });
 
@@ -116,10 +115,9 @@ test("a restored active catalog keeps the example pending until the wishlist is 
   const ctx = creatorSetup({"polisher-active-tab":"publisher"});
   ctx.ready(); await settle();
   assert.equal(ctx.calls.filter(call => call.path === "/api/creator-jobs").length, 1);
-  assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 0);
-  ctx.snapshots.push(wishlistSnapshot());
+  assert.equal(ctx.calls.filter(call => ["/welcome.json", "/api/jobs"].includes(call.path)).length, 0);
   ctx.get("wishlist-tab").listeners.click(); await settle();
-  assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 1);
+  assert.equal(ctx.calls.filter(call => call.path === "/welcome.json").length, 1);
 });
 
 test("queued catalog auto-loading is cancelled when leaving the catalog tab", async () => {
@@ -133,8 +131,8 @@ test("queued catalog auto-loading is cancelled when leaving the catalog tab", as
 
 test("completed wishlist status accompanies the checked count and restores progress for other states", async () => {
   const ctx = creatorSetup();
-  ctx.snapshots.push(wishlistSnapshot()); ctx.ready(); await settle();
-  assert.equal(ctx.get("count-total").textContent, 1);
+  ctx.ready(); await settle();
+  assert.equal(ctx.get("count-total").textContent, 7);
   assert.equal(ctx.get("count-completion").hidden, false);
   assert.equal(ctx.get("progress-area").hidden, true);
   for (const state of ["RUNNING", "PARTIAL", "FAILED", "CANCELLED", "COMPARISON EXPIRED", "UPDATING CURRENCIES"]) {
@@ -148,33 +146,30 @@ test("completed wishlist status accompanies the checked count and restores progr
   assert.equal(ctx.get("progress-area").hidden, true);
 });
 
-test("failed example startup releases controls and requires an explicit retry", async () => {
+test("failed example loading keeps the form available and retry only reloads the snapshot", async () => {
   const ctx = creatorSetup();
-  ctx.run('let exampleAttempts = 0; request = async () => { exampleAttempts++; throw new Error("Steam unavailable"); }');
+  ctx.run('const savedFetch = fetch; fetch = async () => { throw new Error("Offline"); }');
   ctx.ready(); await settle();
-  assert.equal(ctx.get("status-badge").textContent, "COULD NOT START");
   assert.equal(ctx.get("retry").hidden, false);
   assert.equal(ctx.get("analyze").disabled, false);
-  ctx.run('comparisonCoordinator.wake()'); await settle();
-  assert.equal(ctx.get("status-badge").textContent, "COULD NOT START");
-  assert.equal(ctx.run("exampleAttempts"), 1);
-  ctx.run('request = async path => path === "/api/jobs" ? {id:"a".repeat(32),token:"b".repeat(43)} : '+JSON.stringify(wishlistSnapshot()));
+  assert.equal(ctx.run("comparisonCoordinator.busy"), false);
+  ctx.run('fetch = savedFetch; comparisonCoordinator.wake()'); await settle();
+  assert.equal(ctx.calls.length, 0);
   ctx.get("retry").listeners.click(); await settle();
+  assert.deepEqual(ctx.calls.map(call => call.path), ["/welcome.json"]);
   assert.equal(ctx.get("status-badge").textContent, "COMPLETE");
 });
 
 test("duplicate starts cannot clear results or replace an active wishlist", async () => {
-  const ctx = creatorSetup();
-  ctx.snapshots.push(wishlistSnapshot("running")); ctx.ready(); await settle();
+  const ctx = await loadedWishlist(wishlistSnapshot("running"));
   await ctx.run('start({identifier:"76561198000000000",home:"pl",regions:["us"]})');
   assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 1);
   assert.equal(ctx.run("lastRequest.identifier"), "example");
   assert.equal(ctx.run("items[0].name"), "Example game");
 });
 
-test("cancelling an automatic example releases the worker without restarting it", async () => {
-  const ctx = creatorSetup();
-  ctx.snapshots.push(wishlistSnapshot("running")); ctx.ready(); await settle();
+test("cancelling a live example releases the worker without restarting it", async () => {
+  const ctx = await loadedWishlist(wishlistSnapshot("running"));
   await ctx.get("cancel").listeners.click();
   ctx.snapshots.push(wishlistSnapshot("cancelled", {items:[]}));
   [...ctx.timers.values()][0](); await settle();
@@ -192,13 +187,13 @@ test("automatic examples wait for an enabled restored library but ignore disable
   const saved = savedLibrary([], {state:"running",job:{id:"a".repeat(32),token:"b".repeat(43)}});
   for (const enabled of [true, false]) {
     const ctx = creatorSetup({"polisher-library-job":JSON.stringify(saved)}, "developer", true,
-      enabled ? [librarySnapshot([], "running")] : [wishlistSnapshot()], enabled);
+      enabled ? [librarySnapshot([], "running")] : [], enabled);
     ctx.ready(); await settle();
-    assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, enabled ? 0 : 1);
+    assert.equal(ctx.calls.filter(call => call.path === "/welcome.json").length, enabled ? 0 : 1);
     if (enabled) {
-      ctx.snapshots.push(librarySnapshot([]), wishlistSnapshot());
+      ctx.snapshots.push(librarySnapshot([]));
       [...ctx.timers.values()][0](); await settle();
-      assert.equal(ctx.calls.filter(call => call.path === "/api/jobs").length, 1);
+      assert.equal(ctx.calls.filter(call => call.path === "/welcome.json").length, 1);
     } else assert.equal(ctx.storage.get("polisher-library-job"), JSON.stringify(saved));
   }
 });
@@ -214,9 +209,9 @@ test("malformed hidden catalog storage does not block restoration of the active 
 test("unavailable session storage still permits automatic loading", async () => {
   const calls = [];
   const ctx = setup({}, {sessionStorage:{getItem(){throw new Error("Unavailable")},setItem(){throw new Error("Unavailable")},removeItem(){throw new Error("Unavailable")}},
-    fetch:async path => { calls.push(path); return {ok:true,json:async () => path === "/api/jobs" ? {id:"a".repeat(32),token:"b".repeat(43)} : wishlistSnapshot()}; }});
+    fetch:async path => { calls.push(path); return {ok:true,json:async () => JSON.parse(fs.readFileSync("web/welcome.json","utf8"))}; }});
   ctx.ready(); await settle();
-  assert.equal(calls.filter(path => path === "/api/jobs").length, 1);
+  assert.deepEqual(calls, ["/welcome.json"]);
   assert.equal(ctx.get("status-badge").textContent, "COMPLETE");
 });
 
