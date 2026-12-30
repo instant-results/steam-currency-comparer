@@ -201,13 +201,14 @@ class CreatorApiTests(unittest.TestCase):
         self.manager = JobManager(self.directory.name, start_worker=False)
         self.manager.gate.wait = Mock()
         self.app = WebApplication(self.manager)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
 
     def request(self, path, method="GET", body=None, token="", **overrides):
         raw = json.dumps(body).encode() if body is not None else b""
         environ = {"REQUEST_METHOD": method, "PATH_INFO": path, "HTTP_HOST": "127.0.0.1:8765",
                    "HTTP_ORIGIN": "http://127.0.0.1:8765", "CONTENT_TYPE": "application/json",
                    "CONTENT_LENGTH": str(len(raw)), "wsgi.input": io.BytesIO(raw),
-                   "HTTP_AUTHORIZATION": "Bearer " + token, "REMOTE_ADDR": "creator-test", **overrides}
+                   "HTTP_AUTHORIZATION": "Bearer " + token, "HTTP_COOKIE": self.cookie, **overrides}
         response = {}
         def start(status, headers):
             response.update(status=int(status.split()[0]), headers=dict(headers))

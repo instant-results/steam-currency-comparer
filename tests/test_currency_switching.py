@@ -25,6 +25,7 @@ class CurrencySwitchingTests(unittest.TestCase):
         self.path = Path(directory.name)
         self.manager = JobManager(self.path, start_worker=False, batch_policy=BatchPolicy(price_size=1))
         self.app = WebApplication(self.manager)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
         self.http = BatchHttpFixture(self.price)
         self.steam = self.enterContext(patch("steam_price_polisher.job_runner.SteamClient")).return_value
         self.steam.get_wishlist.return_value = WishlistResult(
@@ -64,7 +65,7 @@ class CurrencySwitchingTests(unittest.TestCase):
                "HTTP_HOST": "127.0.0.1:8765", "HTTP_ORIGIN": "http://127.0.0.1:8765",
                "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
                "wsgi.input": io.BytesIO(raw), "HTTP_AUTHORIZATION": "Bearer " + (job.token if token is None else token),
-               "REMOTE_ADDR": "switch", **overrides}
+               "HTTP_COOKIE": self.cookie, **overrides}
         result = {}
         def respond(status, headers):
             result["status"] = int(status.split()[0])
@@ -219,6 +220,20 @@ class CurrencySwitchingTests(unittest.TestCase):
         with self.assertRaises(BusyError):
             self.change(source, owner="different-connection")
         self.execute(changed)
+
+    def test_currency_changes_require_a_session_and_share_its_submission_limit(self):
+        source = self.initial()
+        payload = {"regions": ["us"]}
+        self.assertEqual(self.request(source, payload, token="wrong", HTTP_COOKIE="")["status"], 404)
+        self.assertEqual(self.request(source, payload, HTTP_COOKIE="")["status"], 428)
+        self.assertTrue(self.manager.queue.empty())
+        owner = self.app.sessions.owner(self.cookie)
+        other = self.manager.submit("example", ComparisonConfig(), owner)
+        self.assertEqual(self.request(source, payload)["status"], 429)
+        self.manager.cancel_job(other)
+        result = self.request(source, payload)
+        self.assertEqual(result["status"], 202)
+        self.assertEqual(self.manager.jobs[result["body"]["id"]].owner, owner)
 
     def test_local_exclusions_filter_only_the_currency_job_before_price_requests(self):
         source = self.initial(app_ids=("20", "10"), added_app_ids=("10", "20"))
@@ -404,6 +419,7 @@ class CurrencySwitchingTests(unittest.TestCase):
         source = self.initial(library=True)
         self.assertEqual(self.request(source, {"regions": ["us"]})["status"], 404)
         self.app = WebApplication(self.manager, owned_library_enabled=True)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
         response = self.request(source, {"home": "us", "regions": ["pl"]})
         self.assertEqual(response["status"], 202)
         self.execute(self.manager.jobs[response["body"]["id"]])

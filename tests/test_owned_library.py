@@ -88,13 +88,14 @@ class LibraryJobTests(unittest.TestCase):
         self.manager = JobManager(self.directory.name, api_key="test-only-key", start_worker=False)
         self.manager.gate.wait = Mock()
         self.app = WebApplication(self.manager, owned_library_enabled=True)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
 
     def request(self, path, method="GET", body=None, token="", **overrides):
         raw = json.dumps(body).encode() if body is not None else b""
         env = {"REQUEST_METHOD": method, "PATH_INFO": path, "HTTP_HOST": "127.0.0.1:8765",
                "HTTP_ORIGIN": "http://127.0.0.1:8765", "CONTENT_TYPE": "application/json",
                "CONTENT_LENGTH": str(len(raw)), "wsgi.input": io.BytesIO(raw),
-               "HTTP_AUTHORIZATION": "Bearer " + token, "REMOTE_ADDR": "test", **overrides}
+               "HTTP_AUTHORIZATION": "Bearer " + token, "HTTP_COOKIE": self.cookie, **overrides}
         result = {}
         def respond(status, headers):
             result["status"] = int(status.split()[0])

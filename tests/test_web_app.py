@@ -67,13 +67,15 @@ class WebAppTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.manager = JobManager(self.directory.name, start_worker=False)
         self.app = WebApplication(self.manager)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
 
     def request(self, path, method="GET", body=None, token="", **headers):
         raw = json.dumps(body).encode() if body is not None else b""
         env = {"REQUEST_METHOD": method, "PATH_INFO": path, "HTTP_HOST": "127.0.0.1:8765",
                "HTTP_ORIGIN": "http://127.0.0.1:8765", "CONTENT_TYPE": "application/json",
                "CONTENT_LENGTH": str(len(raw)), "wsgi.input": io.BytesIO(raw),
-               "HTTP_AUTHORIZATION": "Bearer " + token, "REMOTE_ADDR": "127.0.0.1", **headers}
+               "HTTP_AUTHORIZATION": "Bearer " + token, "REMOTE_ADDR": "127.0.0.1",
+               "HTTP_COOKIE": self.cookie, **headers}
         result = {}
         def respond(status, response_headers):
             result["status"] = int(status.split()[0]); result["headers"] = dict(response_headers)
@@ -106,6 +108,7 @@ class WebAppTests(unittest.TestCase):
 
     def test_missing_example_is_a_recoverable_asset_error(self):
         self.app = WebApplication(self.manager, asset_directory=self.directory.name)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
         self.assertEqual(self.request("/welcome.json")["status"], 404)
         self.submit()
 
@@ -171,6 +174,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(response["status"],404)
         self.assertEqual(len(self.manager.jobs),0)
         self.app = WebApplication(self.manager, owned_library_enabled=True)
+        self.cookie = self.app.sessions.issue().split(";", 1)[0]
         page = self.request("/")["body"].decode()
         self.assertIn('data-owned-library-enabled="true"',page)
         self.assertNotIn('<button id="library-tab" hidden',page)
@@ -498,25 +502,89 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(self.request("/api/jobs", "POST", body)["status"], 400)
 
     def test_accepts_and_retains_each_wishlist_order(self):
-        for index, order in enumerate(("priority", "date_added", "name")):
+        for order in ("priority", "date_added", "name"):
             response = self.request(
                 "/api/jobs",
                 "POST",
                 {"identifier": PROFILE, "regions": ["de"], "order": order},
-                REMOTE_ADDR=f"order-{index}",
+                HTTP_COOKIE=self.app.sessions.issue().split(";", 1)[0],
             )
             self.assertEqual(response["status"], 202)
             stored = self.manager.jobs[response["json"]["id"]]
             self.assertEqual(stored.order, order)
             self.assertEqual(stored.snapshot()["order"], order)
 
-    def test_duplicate_and_excess_jobs_are_bounded(self):
-        self.submit()
-        with self.assertRaises(BusyError):
-            self.manager.submit(PROFILE, ComparisonConfig(), "127.0.0.1")
-        self.manager.max_jobs = 1
-        with self.assertRaises(BusyError):
-            self.manager.submit(PROFILE, ComparisonConfig(), "other")
+    def test_only_valid_live_submissions_establish_a_session_before_queueing(self):
+        body = {"identifier": PROFILE, "regions": ["us"]}
+        for response in (self.request("/", HTTP_COOKIE=""), self.request("/welcome.json", HTTP_COOKIE=""),
+                         self.request("/api/jobs", "POST", {}, HTTP_COOKIE=""),
+                         self.request("/api/jobs", "POST", body, HTTP_COOKIE="", HTTP_ORIGIN="https://other.test")):
+            self.assertNotIn("Set-Cookie", response["headers"])
+        tampered = self.cookie[:-1] + ("0" if self.cookie[-1] != "0" else "1")
+        for cookie in ("", "other=value", tampered, self.cookie + "; " + self.cookie,
+                       self.app.sessions.name + "=żółć"):
+            result = self.request("/api/jobs", "POST", body, HTTP_COOKIE=cookie)
+            self.assertEqual(result["status"], 428)
+            self.assertEqual(result["json"]["error_code"], "session_required")
+            self.assertEqual(result["headers"]["Cache-Control"], "no-store")
+            issued = result["headers"]["Set-Cookie"]
+            self.assertTrue(issued.endswith("; Path=/; HttpOnly; SameSite=Strict"))
+            self.assertNotIn(issued.split(";", 1)[0], result["body"].decode())
+        self.assertFalse(self.manager.jobs)
+        self.assertTrue(self.manager.queue.empty())
+        self.cookie = "other=1; " + issued.split(";", 1)[0]
+        result = self.request("/api/jobs", "POST", body)
+        self.assertEqual(result["status"], 202)
+        self.assertNotIn("Set-Cookie", result["headers"])
+        self.assertNotIn(self.manager.jobs[result["json"]["id"]].owner, result["body"].decode())
+
+    def test_https_cookie_uses_configured_origin_and_expires_on_restart(self):
+        origin = "https://prices.example"
+        def start(cookie):
+            return self.request("/api/jobs", "POST", {"identifier": PROFILE, "regions": ["us"]},
+                                HTTP_HOST="prices.example", HTTP_ORIGIN=origin, HTTP_COOKIE=cookie)
+        self.app = WebApplication(self.manager, origin=origin)
+        issued = start("")["headers"]["Set-Cookie"]
+        self.assertTrue(issued.startswith("__Host-"))
+        self.assertTrue(issued.endswith("; Path=/; HttpOnly; SameSite=Strict; Secure"))
+        for attribute in ("Domain=", "Expires=", "Max-Age="):
+            self.assertNotIn(attribute, issued)
+        cookie = issued.split(";", 1)[0]
+        self.assertEqual(start(cookie)["status"], 202)
+        self.app = WebApplication(JobManager(self.directory.name, start_worker=False), origin=origin)
+        self.assertEqual(start(cookie)["status"], 428)
+        self.assertFalse(self.app.manager.jobs)
+
+    def test_same_ip_sessions_are_independent_but_tabs_share_one_slot_across_networks(self):
+        body = {"identifier": PROFILE, "regions": ["us"]}
+        first = self.submit()
+        second = self.request("/api/jobs", "POST", body, HTTP_COOKIE=self.app.sessions.issue().split(";", 1)[0])
+        self.assertEqual(second["status"], 202)
+        path = "/api/jobs/" + first["id"]
+        self.assertEqual(self.request(path, token=second["json"]["token"])["status"], 404)
+        self.assertEqual(self.request(path, token=first["token"], HTTP_COOKIE="")["status"], 200)
+        def catalog():
+            return self.request("/api/creator-jobs", "POST", {"mode": "featured", "regions": ["us"]},
+                                REMOTE_ADDR="192.0.2.1", HTTP_X_FORWARDED_FOR="192.0.2.2")
+        self.assertEqual(catalog()["status"], 429)
+        self.assertEqual(self.request(path + "/cancel", "POST", {}, first["token"], HTTP_COOKIE="")["status"], 200)
+        self.assertEqual(catalog()["status"], 202)
+        self.assertEqual(self.manager.queue.qsize(), 2)
+
+    def test_simultaneous_starts_in_one_session_and_global_capacity(self):
+        body = {"identifier": PROFILE, "regions": ["de"]}
+        barrier = threading.Barrier(2, timeout=5)
+        def start(_):
+            barrier.wait()
+            return self.request("/api/jobs", "POST", body)["status"]
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(start, range(2))), [202, 429])
+        for _ in range(19):
+            self.cookie = self.app.sessions.issue().split(";", 1)[0]
+            self.submit()
+        self.assertEqual(self.manager.queue.qsize(), 20)
+        self.assertEqual(self.request("/api/jobs", "POST", body,
+                                      HTTP_COOKIE=self.app.sessions.issue().split(";", 1)[0])["status"], 429)
 
     def test_expired_job_is_inaccessible(self):
         job = self.submit(); stored = self.manager.jobs[job["id"]]
