@@ -269,7 +269,7 @@ class NbpTableCacheTests(unittest.TestCase):
         with patch("steam_price_polisher.job_runner.UrllibJsonHttpClient", return_value=self.http), patch(
             "steam_price_polisher.job_runner.AnalysisRunner"
         ) as runner:
-            runner.return_value.run.side_effect = [iter(()), iter(())]
+            runner.return_value.steps.side_effect = [iter(()), iter(())]
             first = manager.submit("example", ComparisonConfig(), "first")
             manager.execute(first)
             second = manager.submit("example", ComparisonConfig.from_regions(["no"], home="gb"), "second")

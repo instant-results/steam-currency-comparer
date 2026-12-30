@@ -21,7 +21,7 @@ class JobRunnerTests(unittest.TestCase):
         rates.return_value.get_rate_details.return_value = {
             "PLN": ExchangeRate("PLN", 1, "2026-10-19"), "USD": ExchangeRate("USD", 4, "2026-10-19"),
         }
-        self.run_analysis = self.enterContext(patch("steam_price_polisher.job_runner.AnalysisRunner")).return_value.run
+        self.run_analysis = self.enterContext(patch("steam_price_polisher.job_runner.AnalysisRunner")).return_value.steps
         self.config = ComparisonConfig.from_regions(["us"])
 
     def test_discovery_merges_manual_additions_before_applying_exclusions(self):

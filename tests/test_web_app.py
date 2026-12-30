@@ -707,12 +707,12 @@ class WebAppTests(unittest.TestCase):
         with patch("steam_price_polisher.job_runner.SteamClient") as steam, patch("steam_price_polisher.job_runner.CachedExchangeRateProvider") as rates, patch("steam_price_polisher.job_runner.AnalysisRunner") as runner:
             steam.return_value.get_wishlist.return_value = WishlistResult(tuple(WishlistItem(str(i + 1)) for i in range(755)), "mock")
             rates.return_value.get_rate_details.return_value = {"PLN": ExchangeRate("PLN", 1, None), "USD": ExchangeRate("USD", 4, "2026-09-08")}
-            runner.return_value.run.return_value = iter(())
+            runner.return_value.steps.return_value = iter(())
             self.manager.execute(stored)
         self.assertEqual(stored.snapshot()["total"], 755)
         self.assertEqual(stored.snapshot()["state"], "complete")
-        runner.return_value.run.assert_called_once()
-        self.assertEqual(runner.return_value.run.call_args.kwargs["order"], "priority")
+        runner.return_value.steps.assert_called_once()
+        self.assertEqual(runner.return_value.steps.call_args.kwargs["order"], "priority")
 
     def test_non_pln_baseline_converts_both_legs_and_preserves_rate_dates(self):
         _, config = validate_request({"identifier": PROFILE, "home": "gb", "regions": ["no", "pl"]})
