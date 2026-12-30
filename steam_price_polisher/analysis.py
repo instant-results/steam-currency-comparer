@@ -143,6 +143,21 @@ class AnalysisRunner:
         preserve_order: bool = False,
         offer_basis: str = "game",
     ) -> Iterator[AnalysisProgress]:
+        for progress in self.steps(wishlist, rates_to_home, order=order, preserve_order=preserve_order,
+                                   offer_basis=offer_basis):
+            if progress is not None:
+                yield progress
+
+    def steps(
+        self,
+        wishlist: Sequence[WishlistItem],
+        rates_to_home: Mapping[str, float | Fraction],
+        *,
+        order: str = "priority",
+        preserve_order: bool = False,
+        offer_basis: str = "game",
+    ) -> Iterator[AnalysisProgress | None]:
+        """Stream rows and optional scheduling checkpoints for the web worker."""
         if order not in WISHLIST_ORDERS:
             raise ValueError(f"Unsupported wishlist order: {order!r}")
         if offer_basis not in ("game", "best"):
@@ -169,20 +184,20 @@ class AnalysisRunner:
 
     def _run_batched(self, service: CachedBatchPriceService, wishlist: Sequence[WishlistItem],
                      rates: Mapping[str, float | Fraction], order: str, preserve_order: bool = False,
-                     offer_basis: str = "game") -> Iterator[AnalysisProgress]:
+                     offer_basis: str = "game") -> Iterator[AnalysisProgress | None]:
         regions = (self._home, *self._alternatives)
         prefix_requests = 0
         wishlist = deduplicate_wishlist(wishlist)
         if order == "name" and not preserve_order:
             started = service.provider.attempts
-            service.prepare_metadata([item.app_id for item in wishlist], self._home)
+            yield from service.prepare_metadata([item.app_id for item in wishlist], self._home)
             prefix_requests = service.provider.attempts - started
             wishlist = tuple(replace(item, name=service.metadata.get((item.app_id, self._home.region), {}).get("name") or item.name)
                              for item in wishlist)
         ordered = wishlist if preserve_order else order_wishlist_items(wishlist, order)
         if order in {"price", "discount"} and not preserve_order:
             started = service.provider.attempts
-            service.prepare_baseline([item.app_id for item in wishlist], self._home)
+            yield from service.prepare_baseline([item.app_id for item in wishlist], self._home)
             prefix_requests += service.provider.attempts - started
 
             def loading_key(item: WishlistItem) -> tuple[bool, float]:
@@ -205,7 +220,7 @@ class AnalysisRunner:
             ordered = tuple(sorted(wishlist, key=loading_key))
         for offset in range(0, len(ordered), service.window_size):
             window = ordered[offset:offset + service.window_size]
-            service.prepare([item.app_id for item in window], regions)
+            yield from service.prepare_steps([item.app_id for item in window], regions)
             requests = service.window_requests + prefix_requests
             prefix_requests = 0
             for position, item in enumerate(window):

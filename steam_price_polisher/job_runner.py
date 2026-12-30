@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -25,6 +25,9 @@ from .steam_access import SteamClient
 
 if TYPE_CHECKING:
     from .jobs import Job
+
+
+PRICING_REQUESTS_PER_TURN = 6
 
 
 class Cancelled(Exception):
@@ -77,8 +80,9 @@ class ComparisonJobRunner:
     gate: RequestGate
     catalogs: CreatorCatalogService
     creator_search: CreatorSearchService
+    has_waiters: Callable[[], bool]
 
-    def __call__(self, job: Job) -> None:
+    def __call__(self, job: Job) -> Generator[None]:
         request = job.discovery_request()
 
         def sleep(seconds: float) -> None:
@@ -111,24 +115,36 @@ class ComparisonJobRunner:
         cache = SQLiteCache(self.data_directory / "cache.sqlite3")
         rates = _load_rates(job, request, selection.warnings, client(), cache)
 
-        prices = SteamBatchProvider(steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled)
+        prices = SteamBatchProvider(
+            steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled,
+            should_yield=lambda attempts: attempts >= PRICING_REQUESTS_PER_TURN and self.has_waiters(),
+        )
         runner = AnalysisRunner(CachedBatchPriceService(prices, cache), home=job.config.home,
                                 alternatives=job.config.alternatives)
         partial = False
-        with cache.connection_scope():
-            for progress in runner.run(
-                selection.items, rates,
-                order=request.order, preserve_order=request.preserve_order, offer_basis=job.offer_basis,
-            ):
-                job.check_cancelled()
-                job.append(results.comparison_row(
-                    progress, manually_added=progress.app_id in request.added_app_ids,
-                    creator_ids=selection.memberships.get(progress.app_id, []) if request.creator_request else None,
-                ))
-                if progress.skipped:
-                    partial |= progress.skipped.category.is_technical_failure
-                    if progress.skipped.category is SkipCategory.NETWORK_ACCESS_DENIED:
-                        job.update(**results.network_failure())
-                        return
+        steps = iter(runner.steps(
+            selection.items, rates,
+            order=request.order, preserve_order=request.preserve_order, offer_basis=job.offer_basis,
+        ))
+        while True:
+            # Release the thread-local SQLite connection before suspending the job.
+            with cache.connection_scope():
+                for progress in steps:
+                    if progress is None:
+                        break
+                    job.check_cancelled()
+                    job.append(results.comparison_row(
+                        progress, manually_added=progress.app_id in request.added_app_ids,
+                        creator_ids=selection.memberships.get(progress.app_id, []) if request.creator_request else None,
+                    ))
+                    if progress.skipped:
+                        partial |= progress.skipped.category.is_technical_failure
+                        if progress.skipped.category is SkipCategory.NETWORK_ACCESS_DENIED:
+                            job.update(**results.network_failure())
+                            return
+                else:
+                    break
+            yield
+            job.check_cancelled()
         job.check_cancelled()
         job.finish_comparison(partial=partial)

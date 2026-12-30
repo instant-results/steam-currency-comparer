@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 import zlib
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -484,7 +484,7 @@ class JobManager:
     """Own job admission, queue accounting and retention. Acquire manager lock before job lock."""
 
     def __init__(self, data_directory: str | Path, *, api_key: str = "", max_jobs: int = 20,
-                 max_games: int = 1000, runner: Callable[[Job], None] | None = None,
+                 max_games: int = 1000, runner: Callable[[Job], Generator[None] | None] | None = None,
                  start_worker: bool = True, batch_policy: BatchPolicy = BatchPolicy(),
                  max_completed_jobs: int = 100, completed_bytes: int = 64 * 1024 * 1024) -> None:
         self.max_jobs = max_jobs
@@ -493,6 +493,7 @@ class JobManager:
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
         self.queue = JobQueue(maxsize=max_jobs)
+        self._paused: dict[Job, Generator[None]] = {}
         self.gate = RequestGate(1.5)
         self.catalogs = CreatorCatalogService(time.monotonic)
         self.creator_search = CreatorSearchService(time.monotonic)
@@ -500,7 +501,7 @@ class JobManager:
         self.runner = runner if runner is not None else ComparisonJobRunner(
             data_directory=Path(data_directory), api_key=api_key, max_games=max_games,
             batch_policy=batch_policy, gate=self.gate, catalogs=self.catalogs,
-            creator_search=self.creator_search,
+            creator_search=self.creator_search, has_waiters=lambda: not self.queue.empty(),
         )
         self.thread: threading.Thread | None = None
         if start_worker:
@@ -575,11 +576,16 @@ class JobManager:
             state = job.request_cancel()
             if state is None:
                 return
-            if state == "queued":
+            paused = self._paused.pop(job, None)
+            if state == "queued" or paused is not None:
                 self.queue.discard(job)
                 self._prune_completed(time.monotonic())
         emit("job_cancel_requested", job_id=job.id)
-        if state == "queued":
+        if paused is not None:
+            # The worker cannot resume a detached continuation, even if it just dequeued it.
+            with job_context(job.id):
+                paused.close()
+        elif state == "queued":
             emit("job_finished", job_id=job.id, state="cancelled", duration_ms=0,
                  total=job.data["total"], checked=0)
 
@@ -592,34 +598,55 @@ class JobManager:
                     self._prune_completed(time.monotonic())
                 continue
             try:
-                self.execute(job)
+                self._run_turn(job)
             finally:
                 self.queue.task_done()
                 del job
 
+    def _run_turn(self, job: Job) -> None:
+        with self.lock:
+            work = self._paused.pop(job, None)
+        if work is None:
+            work = self._run_job(job)
+        with job_context(job.id):
+            for _ in work:
+                with self.lock:
+                    if not job.cancel.is_set() and not self.queue.empty():
+                        # The active job already counts toward max_jobs, so its slot is free.
+                        self.queue.put_nowait(job)
+                        self._paused[job] = work
+                        return
+
     def execute(self, job: Job) -> None:
+        """Run synchronously to completion for callers outside the queue worker."""
+        with job_context(job.id):
+            for _ in self._run_job(job):
+                pass
+
+    def _run_job(self, job: Job) -> Generator[None]:
         if not job.claim():
             return
-        with job_context(job.id):
-            started = time.monotonic()
-            diagnostic = {}
-            emit("job_started", queue_wait_ms=(started - job.created) * 1000)
-            try:
-                job.check_cancelled()
-                self.runner(job)
-                job.check_cancelled()
-            except Cancelled:
-                job.mark_cancelled()
-            except Exception as exc:
-                diagnostic = error_metadata(exc)
-                job.update(**results.worker_failure(exc))
-            finally:
-                result = job.data
-                if result["state"] == "failed":
-                    diagnostic.setdefault("category", result.get("error_code") or "comparison_failed")
-                emit("job_failed" if result["state"] == "failed" else "job_finished",
-                     state=result["state"], duration_ms=elapsed_ms(started), total=result["total"],
-                     checked=len(result["items"]), **diagnostic)
-                job.identifier = ""  # Attribution remains only in the private, expiring result.
-                with self.lock:
-                    self._prune_completed(time.monotonic())
+        started = time.monotonic()
+        diagnostic = {}
+        emit("job_started", queue_wait_ms=(started - job.created) * 1000)
+        try:
+            job.check_cancelled()
+            work = self.runner(job)
+            if work is not None:
+                yield from work
+            job.check_cancelled()
+        except (Cancelled, GeneratorExit):
+            job.mark_cancelled()
+        except Exception as exc:
+            diagnostic = error_metadata(exc)
+            job.update(**results.worker_failure(exc))
+        finally:
+            result = job.data
+            if result["state"] == "failed":
+                diagnostic.setdefault("category", result.get("error_code") or "comparison_failed")
+            emit("job_failed" if result["state"] == "failed" else "job_finished",
+                 state=result["state"], duration_ms=elapsed_ms(started), total=result["total"],
+                 checked=len(result["items"]), **diagnostic)
+            job.identifier = ""  # Attribution remains only in the private, expiring result.
+            with self.lock:
+                self._prune_completed(time.monotonic())
