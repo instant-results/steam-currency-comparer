@@ -702,18 +702,54 @@ details ul { padding-left: 20px; }
 .rate-card a:hover { color: var(--blue-light); }
 footer {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 10px 24px;
   flex-wrap: wrap;
   border-top: 1px solid var(--line);
-  padding: 24px 5.2%;
+  padding: 12px 5.2%;
   font-size: 11px;
   color: var(--muted);
 }
+.footer-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  flex: 1 1 20rem;
+  text-wrap: pretty;
+}
+footer a, .privacy-notice a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  min-height: 44px;
+  color: var(--blue-light);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+footer a:is(:hover, :focus-visible), .privacy-notice a:is(:hover, :focus-visible) { color: var(--text); }
 .footer-divider {
   color: #334155;
   margin: 0 12px;
 }
+.privacy-notice {
+  max-width: 48rem;
+  padding: clamp(20px, 5vw, 56px) 20px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.privacy-notice h1 {
+  margin: 0 0 12px;
+  font-size: clamp(30px, 5vw, 40px);
+  line-height: 1.15;
+  letter-spacing: -.03em;
+}
+.privacy-notice h2 { font-size: 21px; line-height: 1.35; text-wrap: balance; }
+.privacy-notice p { margin: 10px 0 0; color: #cbd5e1; }
+.privacy-notice strong { color: var(--text); }
+.privacy-notice section { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+.privacy-notice a { margin-top: 20px; }
 :is(#notice, #library-notice) {
   border: 1px solid var(--blue-border);
   background: var(--blue-subtle);
@@ -919,6 +955,12 @@ td:first-child { min-width: 0; }
 :is(#compare-form, .catalog-search-form) .retry-button:hover { background: #203654; border-color: var(--blue); }
 @media (max-width: 800px) {
   :is(#compare-form, .catalog-search-form) { grid-template-columns: minmax(0, 1fr); }
+}
+/* Leave room for the full list of accepted profile and game identifiers. */
+@media (800px < width <= 1240px) {
+  #compare-form { grid-template-columns: minmax(0, 1fr); }
+  #compare-form .profile-field { max-width: none; }
+  #compare-form .profile-actions { padding-bottom: 0; }
 }
 .cancel-button {
   background: #38291f;

@@ -1752,7 +1752,7 @@ function renderComparisonTabs() {
 }
 // Keep the full input labels, with shorter examples where the desktop hints clip.
 if (cardLayout) {
-  const hints = [["identifier", "e.g. Portal 2 or 620"], ["developer-query", "e.g. ConcernedApe"], ["publisher-query", "e.g. Devolver Digital"]]
+  const hints = [["identifier", "SteamID64, App ID or game"], ["developer-query", "e.g. ConcernedApe"], ["publisher-query", "e.g. Devolver Digital"]]
     .map(([id, compact]) => ({field: $(id), compact, original: $(id).placeholder}));
   function updateHints() {
     for (const {field, compact, original} of hints) field.placeholder = cardLayout.matches ? compact : original;

@@ -42,6 +42,7 @@ SESSION_REQUIRED = "Allow cookies for this site to start a live comparison."
 # TODO: Enable only after authenticated owned-library live QA is complete.
 OWNED_LIBRARY_ENABLED = False
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/privacy": ("privacy.html", "text/html; charset=utf-8"),
           "/money.js": ("money.js", "text/javascript; charset=utf-8"),
           "/welcome.js": ("welcome.js", "text/javascript; charset=utf-8"),
           "/welcome.json": ("welcome.json", "application/json; charset=utf-8"),

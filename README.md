@@ -270,6 +270,10 @@ settings that must be supplied as environment variables.
 
 ## Local data and privacy
 
+Open **Privacy & Cookies** in the footer to read the [privacy notice](web/privacy.html)
+in a separate tab. It explains browser storage, server retention, and requests to
+Steam and the National Bank of Poland.
+
 The web app keeps its price cache and diagnostic logs in `.steam-price-polisher/`
 by default. The cache stores regional prices and exchange rates, not
 profile-to-wishlist links. Logs exclude profiles, API keys, cookies, and job tokens.

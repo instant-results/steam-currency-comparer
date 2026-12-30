@@ -127,6 +127,30 @@ class WebAppTests(unittest.TestCase):
             self.assertEqual(self.request(path)["status"], 404)
         self.assertEqual(self.request("/", HTTP_HOST="evil.test")["status"], 400)
 
+    def test_footer_links_to_standalone_privacy_notice_without_starting_a_session(self):
+        page = self.request("/", HTTP_COOKIE="")["body"].decode()
+        footer = page.split("<footer>", 1)[1].split("</footer>", 1)[0]
+        self.assertIn('href="/privacy"', footer)
+        self.assertIn('target="_blank"', footer)
+        self.assertIn('rel="noopener noreferrer"', footer)
+        self.assertIn("Privacy &amp; Cookies", footer)
+        with patch("urllib.request.OpenerDirector.open") as upstream:
+            response = self.request("/privacy", HTTP_COOKIE="")
+            head = self.request("/privacy", method="HEAD", HTTP_COOKIE="")
+        upstream.assert_not_called()
+        self.assertFalse(self.manager.jobs)
+        for result in (response, head):
+            self.assertEqual(result["status"], 200)
+            self.assertEqual(result["headers"]["Content-Type"], "text/html; charset=utf-8")
+            self.assertNotIn("Set-Cookie", result["headers"])
+            self.assertIn("default-src 'self'", result["headers"]["Content-Security-Policy"])
+        self.assertEqual(head["body"], b"")
+        notice = response["body"].decode()
+        self.assertIn("<h1>Privacy &amp; Cookies</h1>", notice)
+        self.assertNotIn("<script", notice)
+        self.assertNotIn("<dialog", notice)
+        self.assertNotIn("https://", notice)
+
     def test_currency_flag_assets_cover_picker_currencies_and_remain_allowlisted(self):
         import re
         import xml.etree.ElementTree as ET
