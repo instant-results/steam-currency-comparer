@@ -9,7 +9,11 @@ const pageHtml = fs.readFileSync("web/index.html", "utf8");
 function setup(selectors = {}, extras = {}, ownedLibraryEnabled = false) {
   const elements = new Map(), documentEvents = new Map();
   const get = id => { if(!elements.has(id)) { const el = new Element("div"); el.id = id; elements.set(id, el); } return elements.get(id); };
-  const context = vm.createContext({Intl, Event, console, queueMicrotask, setTimeout, clearTimeout, document: {addEventListener:(name, callback) => documentEvents.set(name, callback),documentElement:{dataset:{ownedLibraryEnabled:String(ownedLibraryEnabled),storefronts:fs.readFileSync("steam_price_polisher/storefronts.json","utf8")}},getElementById: get, createElement: tag => new Element(tag), querySelectorAll: query => selectors[query] || []}, sessionStorage: {getItem: () => null}, window: {}, ...extras});
+  function addEventListener(name, callback) {
+    const previous = documentEvents.get(name);
+    documentEvents.set(name, previous ? event => { previous(event); callback(event); } : callback);
+  }
+  const context = vm.createContext({Intl, Event, console, queueMicrotask, setTimeout, clearTimeout, document: {addEventListener,documentElement:{dataset:{ownedLibraryEnabled:String(ownedLibraryEnabled),storefronts:fs.readFileSync("steam_price_polisher/storefronts.json","utf8")}},getElementById: get, createElement: tag => new Element(tag), querySelectorAll: query => selectors[query] || []}, sessionStorage: {getItem: () => null}, window: {}, ...extras});
   context.document.createElementNS = (namespace, tag) => { const element = new Element(tag); element.namespaceURI = namespace; return element; };
   if (context.window.matchMedia) {
     for (const prefix of ["wishlist", "library"]) {
@@ -17,6 +21,7 @@ function setup(selectors = {}, extras = {}, ownedLibraryEnabled = false) {
     }
   }
   vm.runInContext(fs.readFileSync("web/money.js", "utf8"), context);
+  vm.runInContext(fs.readFileSync("web/welcome.js", "utf8"), context);
   vm.runInContext(fs.readFileSync("web/app.js", "utf8"), context);
   return {get, dispatchDocument: (name, event) => documentEvents.get(name)?.(event), ready: () => { const callback = documentEvents.get("DOMContentLoaded"); documentEvents.delete("DOMContentLoaded"); callback?.(); }, run: source => vm.runInContext(source, context)};
 }
@@ -40,7 +45,8 @@ function creatorSetup(savedValues = {}, kind = "developer", loadLibrary = false,
     fetch:async (path, options = {}) => {
       calls.push({path,body:options.body ? JSON.parse(options.body) : null, authorization:options.headers?.Authorization});
       let data;
-      if (path === "/api/creators") {
+      if (path === "/welcome.json") data = JSON.parse(fs.readFileSync("web/welcome.json", "utf8"));
+      else if (path === "/api/creators") {
         if (registryWait) await registryWait;
         data = {developers:registry.map(c => ({...c,selector:{kind:"developer",name:c.name}})),
           publishers:registry.map(c => ({...c,selector:{kind:"publisher",name:c.name}}))};
@@ -97,7 +103,9 @@ function chooseCurrencies(ctx, home, regions) {
 }
 async function loadedWishlist(snapshot = wishlistSnapshot()) {
   const ctx = creatorSetup(); ctx.get("wishlist-order").value = "priority";
-  ctx.snapshots.push(snapshot); ctx.ready(); await settle(); return ctx;
+  ctx.snapshots.push(snapshot);
+  await ctx.run('start({identifier:"example",...currencySelection(),order:"priority"})');
+  await settle(); return ctx;
 }
 
 const fullSetup = (storage = {}, kind = "developer", snapshots = []) => creatorSetup(storage,kind,false,snapshots,false,null,true);
