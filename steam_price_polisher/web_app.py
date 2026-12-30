@@ -5,12 +5,14 @@ job state is in memory and expires after one hour. Regional price cache persists
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from html import escape
 import json
 import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
+from wsgiref.types import StartResponse, WSGIEnvironment
 
 from .configuration import STOREFRONTS
 from .http_client import HttpClientError, UrllibJsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
@@ -50,8 +52,9 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
 
 
 class WebApplication:
-    def __init__(self, manager, origin="http://127.0.0.1:8765", asset_directory=None,
-                 *, owned_library_enabled=OWNED_LIBRARY_ENABLED):
+    def __init__(self, manager: JobManager, origin: str = "http://127.0.0.1:8765",
+                 asset_directory: str | Path | None = None, *,
+                 owned_library_enabled: bool = OWNED_LIBRARY_ENABLED) -> None:
         parsed = urlsplit(origin)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path not in {"", "/"} or parsed.query or parsed.fragment or parsed.username:
             raise ValueError("WEB_ORIGIN must be an http(s) origin without a path")
@@ -61,15 +64,18 @@ class WebApplication:
         self.owned_library_enabled = owned_library_enabled
         self.assets = Path(asset_directory or Path(__file__).resolve().parent.parent / "web")
 
-    def __call__(self, environ, start_response):
+    def __call__(self, environ: WSGIEnvironment, start_response: StartResponse) -> list[bytes]:
         method, path = environ.get("REQUEST_METHOD", "GET"), environ.get("PATH_INFO", "/")
         headers = [("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
                    ("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://shared.akamai.steamstatic.com https://avatars.fastly.steamstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
                    ("Cache-Control", "no-store")]
-        def respond(code, data, content_type="application/json; charset=utf-8"):
+
+        def respond(code: str, data: Mapping[str, object] | bytes | None,
+                    content_type: str = "application/json; charset=utf-8") -> list[bytes]:
             body = data if isinstance(data, bytes) else json.dumps(data, allow_nan=False).encode("utf-8")
             start_response(code, headers + [("Content-Type", content_type), ("Content-Length", str(len(body)))])
             return [body]
+
         if environ.get("HTTP_HOST", "").lower() != self.host.lower():
             return respond("400 Bad Request", {"error": "Unrecognized host."})
         if path in ASSETS and method in {"GET", "HEAD"}:
@@ -124,27 +130,27 @@ class WebApplication:
                     term, home, role = validate_creator_search(payload)
                 except ValueError as exc:
                     return respond("400 Bad Request", {"error": str(exc)})
-                service = self.manager.creator_search
-                if not service.lock.acquire(blocking=False):
+                creator_search = self.manager.creator_search
+                if not creator_search.lock.acquire(blocking=False):
                     return respond("429 Too Many Requests", {"error": "A catalog search is in progress. Try again shortly."})
                 try:
                     client = RetryingJsonHttpClient(OrganizationHttpClient(timeout=15), gate=self.manager.gate,
                                                      policy=RetryPolicy(max_attempts=2, maximum_delay=5))
-                    return respond("200 OK", service.search(client, term, home, role))
+                    return respond("200 OK", creator_search.search(client, term, home, role))
                 except HttpClientError as exc:
                     return respond("503 Service Unavailable", {"error": NETWORK_ACCESS_MESSAGE if is_network_access_denied(exc)
                                    else "Steam developer/publisher search is unavailable. Please try again shortly."})
                 finally:
-                    service.lock.release()
+                    creator_search.lock.release()
             if path in JOB_SOURCES:
                 try:
                     submission = validate_submission(payload, JOB_SOURCES[path])
-                    job = self.manager.submit(owner=environ.get("REMOTE_ADDR", "unknown"), **submission)
+                    submitted = self.manager.submit(owner=environ.get("REMOTE_ADDR", "unknown"), **submission)
                 except ValueError as exc:
                     return respond("400 Bad Request", {"error": str(exc)})
                 except BusyError as exc:
                     return respond("429 Too Many Requests", {"error": str(exc)})
-                return respond("202 Accepted", {"id": job.id, "token": job.token})
+                return respond("202 Accepted", {"id": submitted.id, "token": submitted.token})
         match = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{32})(/cancel|/currencies|/remove|/remove-catalogs)?", path)
         if match and ((method == "GET" and not match[2]) or (method == "POST" and match[2])):
             authorization = environ.get("HTTP_AUTHORIZATION", "")
@@ -204,7 +210,7 @@ class WebApplication:
         return respond("404 Not Found", {"error": "Not found."})
 
 
-def create_app(*, origin=None):
+def create_app(*, origin: str | None = None) -> WebApplication:
     data = runtime_data_directory()
     configure_event_logging(data)
     return WebApplication(JobManager(data, api_key=os.environ.get("STEAM_WEB_API_KEY", "")),

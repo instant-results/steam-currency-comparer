@@ -94,7 +94,8 @@ class UrllibJsonHttpClient:
                 f"Invalid JSON response from {url}", invalid_response=True,
             ) from exc
 
-    def _read_payload(self, url, headers=None, *, maximum_bytes=None):
+    def _read_payload(self, url: str, headers: Mapping[str, str] | None = None, *,
+                      maximum_bytes: int | None = None) -> str:
         request_headers = dict(headers or {})
         request_headers.setdefault(
             "User-Agent",
@@ -108,7 +109,7 @@ class UrllibJsonHttpClient:
         request = urllib.request.Request(url, headers=request_headers)
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
-                raw = response.read() if maximum_bytes is None else response.read(maximum_bytes + 1)
+                raw: bytes = response.read() if maximum_bytes is None else response.read(maximum_bytes + 1)
                 if maximum_bytes is not None and len(raw) > maximum_bytes:
                     raise HttpClientError("Upstream response is too large.", invalid_response=True)
                 return raw.decode("utf-8")

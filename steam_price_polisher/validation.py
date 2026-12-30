@@ -1,10 +1,8 @@
 """Validate decoded API payloads before dispatch to comparison and search services."""
 
-from __future__ import annotations
-
 import re
 from copy import deepcopy
-from typing import TypeGuard, TypedDict
+from typing import Any, Literal, NotRequired, TypeGuard, TypedDict
 from urllib.parse import urlsplit
 
 from .analysis import WISHLIST_ORDERS
@@ -16,11 +14,31 @@ class InputError(ValueError):
     """Invalid comparison input that can be described to the caller."""
 
 
+class FeaturedRequest(TypedDict):
+    mode: Literal["featured"]
+
+
+class CatalogRequest(TypedDict):
+    mode: Literal["catalog"]
+    creator_id: str
+    start: int
+    selector: NotRequired[dict[str, str]]
+
+
+class ProductsRequest(TypedDict):
+    mode: Literal["products"]
+    app_ids: list[str]
+    catalog_memberships: NotRequired[dict[str, list[str]]]
+
+
+type CreatorRequest = FeaturedRequest | CatalogRequest | ProductsRequest
+
+
 class JobSubmission(TypedDict):
     identifier: str
     config: ComparisonConfig
     order: str
-    creator_request: dict | None
+    creator_request: CreatorRequest | None
     library: bool
     excluded_app_ids: tuple[str, ...]
     app_ids: tuple[str, ...] | None
@@ -28,7 +46,7 @@ class JobSubmission(TypedDict):
     offer_basis: str
 
 
-def _storefronts(payload: dict, *, catalog: bool = False) -> ComparisonConfig:
+def _storefronts(payload: dict[str, Any], *, catalog: bool = False) -> ComparisonConfig:
     regions = payload["regions"]
     # Catalog requests use ComparisonConfig's existing count and error messages.
     if not isinstance(regions, list) or (not catalog and not 1 <= len(regions) <= MAX_COMPARISONS):
@@ -119,7 +137,7 @@ def validate_library_request(payload: object) -> tuple[str, ComparisonConfig]:
     return identifier, config
 
 
-def validate_creator_request(payload: object) -> tuple[ComparisonConfig, dict]:
+def validate_creator_request(payload: object) -> tuple[ComparisonConfig, CreatorRequest]:
     required = {"regions", "mode"}
     allowed = {*required, "home", "creator_id", "start", "app_ids", "selector", "excluded_app_ids", "catalog_memberships"}
     if not isinstance(payload, dict) or not required <= payload.keys() <= allowed:
@@ -128,12 +146,12 @@ def validate_creator_request(payload: object) -> tuple[ComparisonConfig, dict]:
         raise InputError("Choose featured games or a catalog.")
     config = _storefronts(payload, catalog=True)
     validate_exclusions(payload.get("excluded_app_ids", []))
-    source = {"mode": payload["mode"]}
+    source: CreatorRequest
     if payload["mode"] == "products":
         app_ids = payload.get("app_ids")
         if not _product_ids(app_ids, 1000) or not app_ids or "creator_id" in payload or "start" in payload:
             raise InputError("Supply up to 1,000 unique product IDs.")
-        source["app_ids"] = list(app_ids)
+        source = {"mode": "products", "app_ids": list(app_ids)}
         if "catalog_memberships" in payload:
             memberships = payload["catalog_memberships"]
             selected = set(app_ids)
@@ -143,19 +161,23 @@ def validate_creator_request(payload: object) -> tuple[ComparisonConfig, dict]:
                 raise InputError("Supply up to 20 catalog memberships from the selected products.")
             source["catalog_memberships"] = deepcopy(memberships)
     elif payload["mode"] == "catalog":
+        selector = None
         creator_id, start = payload.get("creator_id"), payload.get("start", 0)
         if "selector" in payload:
             selector = validate_selector(payload["selector"])
-            if creator_id != selector_id(selector):
+            if not isinstance(creator_id, str) or creator_id != selector_id(selector):
                 raise InputError("Creator selection does not match its ID.")
-            source["selector"] = selector
         elif not isinstance(creator_id, str) or creator_id not in CREATORS:
             raise InputError("Choose a developer or publisher from search.")
         if isinstance(start, bool) or not isinstance(start, int) or not 0 <= start <= 100_000:
             raise InputError("Invalid catalog page.")
-        source.update(creator_id=creator_id, start=start)
-    elif "creator_id" in payload or "start" in payload:
-        raise InputError("Featured comparisons do not take a catalog page.")
+        source = {"mode": "catalog", "creator_id": creator_id, "start": start}
+        if selector is not None:
+            source["selector"] = selector
+    else:
+        if "creator_id" in payload or "start" in payload:
+            raise InputError("Featured comparisons do not take a catalog page.")
+        source = {"mode": "featured"}
     if payload["mode"] != "products" and "app_ids" in payload:
         raise InputError("This comparison does not take product IDs.")
     if payload["mode"] != "catalog" and "selector" in payload:
@@ -165,7 +187,7 @@ def validate_creator_request(payload: object) -> tuple[ComparisonConfig, dict]:
     return config, source
 
 
-def validate_submission(payload: dict, source: str) -> JobSubmission:
+def validate_submission(payload: dict[str, Any], source: str) -> JobSubmission:
     """Keep source-specific defaults out of the route and forward only validated fields."""
     creator_request = None
     order = "priority"

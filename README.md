@@ -348,6 +348,36 @@ After authorization, `job_polling.py` handles ETags and wishlist cursors.
 It captures each response and its revision under the job lock, then releases
 the lock before decoding retained rows. See the [polling protocol](docs/USAGE.md#polling-a-comparison).
 
+### Backend type checks
+
+From the repository root, install the development dependencies and run mypy.
+The development requirements include the web dependencies. Running the app
+does not require mypy.
+
+```powershell
+# Windows
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m mypy
+```
+
+```sh
+# macOS / Linux
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m mypy
+```
+
+[mypy.ini](mypy.ini) enables strict checking for the backend package, preview
+server and CLI. Include complete function signatures and keep runtime checks
+for data arriving from browsers and upstream services.
+
+The [GitHub Actions workflow](.github/workflows/backend-types.yml) runs mypy
+for pull requests targeting `main` and pushes to `main`. It checks Linux,
+Windows and macOS code paths on a single Linux runner. To check a different
+target locally, append `--platform linux`, `--platform win32` or
+`--platform darwin` to the mypy command above.
+
+### Tests
+
 Run the Python suite with your virtual environment's interpreter:
 
 ```powershell

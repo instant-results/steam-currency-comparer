@@ -21,7 +21,7 @@ RESET = "\033[0m"
 def supports_color(stream: TextIO) -> bool:
     if not getattr(stream, "isatty", lambda: False)():
         return False
-    if os.name != "nt":
+    if sys.platform != "win32":
         return True
     try:
         import ctypes

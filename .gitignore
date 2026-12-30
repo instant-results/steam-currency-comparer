@@ -8,6 +8,7 @@ venv/
 env/
 
 # Test and coverage output
+.mypy_cache/
 .pytest_cache/
 .coverage
 htmlcov/

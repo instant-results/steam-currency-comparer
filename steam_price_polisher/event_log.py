@@ -10,11 +10,13 @@ import ssl
 import threading
 import time
 import json
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import TextIO
 from urllib.parse import urlsplit
 
 from .http_client import HttpClientError
@@ -22,9 +24,9 @@ from .http_client import HttpClientError
 LOGGER = logging.getLogger("steam_price_polisher.events")
 LOGGER.addHandler(logging.NullHandler())
 LOGGER.propagate = False
-_job_id = ContextVar("diagnostic_job_id", default=None)
+_job_id: ContextVar[str | None] = ContextVar("diagnostic_job_id", default=None)
 _configuration_lock = threading.Lock()
-_configuration = None
+_configuration: tuple[str, int] | None = None
 
 EVENTS = {
     "server_started": logging.INFO, "server_stopped": logging.INFO,
@@ -50,17 +52,17 @@ NUMBER_FIELDS = {"port", "duration_ms", "attempt", "retry_in_ms", "status_code",
                  "total", "checked", "queue_wait_ms", "line"}
 
 
-def runtime_data_directory():
+def runtime_data_directory() -> Path:
     return Path(os.environ.get("STEAM_PRICE_POLISHER_DATA_DIR",
                                Path(__file__).resolve().parent.parent / ".steam-price-polisher"))
 
 
-def _safe_fields(fields):
-    result = {}
+def _safe_fields(fields: Mapping[str, object]) -> dict[str, str | float | bool]:
+    result: dict[str, str | float | bool] = {}
     for key, value in fields.items():
         if key in ENUM_FIELDS and isinstance(value, str) and value in ENUM_FIELDS[key]:
             result[key] = value
-        elif key in NUMBER_FIELDS and type(value) in {int, float} and math.isfinite(value) and value >= 0:
+        elif key in NUMBER_FIELDS and (type(value) is int or type(value) is float) and math.isfinite(value) and value >= 0:
             result[key] = round(value, 3)
         elif key == "will_retry" and type(value) is bool:
             result[key] = value
@@ -87,9 +89,9 @@ _CODE_FILES = {"serve_web.py", "steam_wishlist_compare.py"} | {
 }
 
 
-def error_metadata(error):
+def error_metadata(error: BaseException) -> dict[str, str | float | bool]:
     """Preserve classification and a code location, never exception messages."""
-    result = {"category": "unexpected_error", "exception_type": type(error).__name__}
+    result: dict[str, str | int | None] = {"category": "unexpected_error", "exception_type": type(error).__name__}
     pending, seen = [error], set()
     while pending:
         current = pending.pop()
@@ -110,6 +112,7 @@ def error_metadata(error):
         ) if isinstance(value, BaseException))
     trace = error.__traceback__
     while trace:
+        filename: str | None
         try:
             filename = Path(trace.tb_frame.f_code.co_filename).resolve().relative_to(_ROOT).as_posix()
         except (OSError, ValueError):
@@ -120,7 +123,7 @@ def error_metadata(error):
     return _safe_fields(result)
 
 
-def request_metadata(url):
+def request_metadata(url: str) -> dict[str, str]:
     try:
         parsed = urlsplit(url)
         if parsed.hostname == "api.nbp.pl":
@@ -139,7 +142,7 @@ def request_metadata(url):
 
 
 @contextmanager
-def job_context(job_id):
+def job_context(job_id: str) -> Iterator[None]:
     token = _job_id.set(job_id)
     try:
         yield
@@ -147,11 +150,11 @@ def job_context(job_id):
         _job_id.reset(token)
 
 
-def elapsed_ms(start):
+def elapsed_ms(start: float) -> float:
     return (time.monotonic() - start) * 1000
 
 
-def emit(event, **fields):
+def emit(event: str, **fields: object) -> None:
     level = EVENTS.get(event)
     if level is None or not LOGGER.isEnabledFor(level):
         return
@@ -160,7 +163,7 @@ def emit(event, **fields):
 
 
 class JsonEventFormatter(logging.Formatter):
-    def format(self, record):
+    def format(self, record: logging.LogRecord) -> str:
         return json.dumps({
             "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"),
             "level": record.levelname, "pid": record.process,
@@ -170,7 +173,7 @@ class JsonEventFormatter(logging.Formatter):
 
 
 class ConsoleEventFormatter(JsonEventFormatter):
-    def format(self, record):
+    def format(self, record: logging.LogRecord) -> str:
         data = json.loads(super().format(record))
         details = " ".join(f"{key}={value}" for key, value in data.items()
                            if key not in {"timestamp", "level", "event"})
@@ -181,26 +184,26 @@ class ResilientFileHandler(RotatingFileHandler):
     """A full disk or a blocked log file must not break a comparison."""
     warned = False
 
-    def handleError(self, record):
+    def handleError(self, record: logging.LogRecord) -> None:
         if not self.warned:
             self.warned = True
             _warn_unavailable()
 
 
-class ResilientConsoleHandler(logging.StreamHandler):
-    def handleError(self, record):
+class ResilientConsoleHandler(logging.StreamHandler[TextIO]):
+    def handleError(self, record: logging.LogRecord) -> None:
         # Don't let logging's default error handler dump a record or exception.
         pass
 
 
-def _warn_unavailable():
+def _warn_unavailable() -> None:
     try:
         sys.stderr.write("WARNING event_log_unavailable: continuing with console diagnostics.\n")
     except (OSError, ValueError):
         pass
 
 
-def configure_event_logging(data_directory=None):
+def configure_event_logging(data_directory: str | Path | None = None) -> Path:
     """One configuration per process; factory calls don't duplicate handlers."""
     global _configuration
     directory = Path(data_directory) if data_directory is not None else runtime_data_directory()
@@ -228,7 +231,7 @@ def configure_event_logging(data_directory=None):
     return path
 
 
-def close_event_logging():
+def close_event_logging() -> None:
     global _configuration
     for handler in LOGGER.handlers[:]:
         LOGGER.removeHandler(handler)

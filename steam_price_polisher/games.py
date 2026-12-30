@@ -1,18 +1,24 @@
 """Anonymous, bounded Steam game discovery; prices use the existing batch worker."""
 import json
 import threading
+from collections.abc import Callable
+from typing import TypedDict
 from urllib.parse import urlencode
 
-from .http_client import HttpClientError
+from .http_client import HttpClientError, JsonHttpClient
+
+
+class GameResults(TypedDict):
+    games: list[dict[str, str]]
 
 
 class GameSearch:
-    def __init__(self, clock):
+    def __init__(self, clock: Callable[[], float]) -> None:
         self.clock = clock
-        self.cache = {}
+        self.cache: dict[tuple[str, str], tuple[float, GameResults]] = {}
         self.lock = threading.Lock()
 
-    def search(self, client, query, country):
+    def search(self, client: JsonHttpClient, query: object, country: str) -> GameResults:
         if (not isinstance(query, str) or not 2 <= len(query.strip()) <= 100
                 or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in query)):
             raise ValueError("Enter a game name between 2 and 100 characters.")
@@ -40,8 +46,8 @@ class GameSearch:
             if type(ident) is not int or not 0 < ident <= 4294967295 or not isinstance(name, str) or not 0 < len(name.strip()) <= 300:
                 continue
             found[str(ident)] = {"app_id": str(ident), "name": name.strip(),
-                "kind": {0: "Game", 4: "DLC", 11: "Soundtrack"}.get(item.get("type"), "Steam app")}
-        result = {"games": list(found.values())[:20]}
+                "kind": {0: "Game", 4: "DLC", 11: "Soundtrack"}.get(item.get("type", -1), "Steam app")}
+        result: GameResults = {"games": list(found.values())[:20]}
         if len(self.cache) >= 128:
             self.cache.pop(next(iter(self.cache)))
         self.cache[key] = (self.clock(), result)

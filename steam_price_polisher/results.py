@@ -1,15 +1,14 @@
 """Build public comparison fields without accessing job state, HTTP or storage."""
 
-from __future__ import annotations
-
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from datetime import datetime, timezone
+from typing import Literal, NotRequired, TypedDict, cast
 
 from .analysis import AnalysisProgress, STEAM_WISHLIST_ORDERS
 from .discovery import DiscoveryFailure, DiscoveryRequest
 from .http_client import NETWORK_ACCESS_MESSAGE, is_network_access_denied
-from .models import ExchangeRate
+from .models import DefaultPrice, ExchangeRate, PriceFields, PurchaseOffer
 
 ORDER_MESSAGES = {
     "priority": "Comparing games in personal priority order…",
@@ -25,12 +24,73 @@ ORDER_MESSAGES = {
 OFFER_FAILURES = {"temporary_failure", "request_failure", "invalid_response", "region_mismatch"}
 
 
-def network_failure() -> dict:
+class FailureFields(TypedDict):
+    state: Literal["failed"]
+    error: str
+    error_code: NotRequired[str]
+    message: NotRequired[str]
+
+
+class CompletionFields(TypedDict):
+    state: Literal["complete", "partial"]
+    message: str
+
+
+class RateRow(TypedDict):
+    currency: str
+    rate_to_pln: float
+    effective_date: str | None
+    source: str
+    cache_status: str
+    checked_at_utc: str
+    retrieved_at_utc: str | None
+
+
+class ComparisonFields(TypedDict):
+    app_id: str
+    name: str
+    home_price: PriceFields
+    alternatives: tuple[dict[str, object], ...]
+    is_fair: bool
+
+
+class SkippedFields(TypedDict):
+    app_id: str
+    name: str
+    reason: str
+    category: str
+    region: str | None
+    retryable: bool
+
+
+class ComparisonRow(TypedDict):
+    index: int
+    total: int
+    app_id: str
+    name: str
+    comparison: ComparisonFields | None
+    skipped: SkippedFields | None
+    cache_hits: int
+    stale_cache_hits: int
+    live_requests: int
+    is_free: bool
+    developers: tuple[str, ...] | None
+    publishers: tuple[str, ...] | None
+    best_offer_comparison: ComparisonFields | None
+    best_offers: dict[str, PurchaseOffer] | None
+    metadata_source: str | None
+    default_prices: dict[str, DefaultPrice] | None
+    manually_added: bool
+    creator_ids: NotRequired[list[str]]
+    source_summary: str
+
+
+def network_failure() -> FailureFields:
     return {"state": "failed", "error": NETWORK_ACCESS_MESSAGE,
             "error_code": "network_access_denied", "message": "Server network access blocked."}
 
 
-def worker_failure(exc: Exception) -> dict:
+def worker_failure(exc: Exception) -> FailureFields:
     """Never include exception strings, URLs, credentials or local paths."""
     if is_network_access_denied(exc):
         return network_failure()
@@ -42,8 +102,8 @@ def worker_failure(exc: Exception) -> dict:
     }
 
 
-def discovery_failure(failure: DiscoveryFailure) -> dict:
-    fields = {"state": "failed", "error": failure.error}
+def discovery_failure(failure: DiscoveryFailure) -> FailureFields:
+    fields: FailureFields = {"state": "failed", "error": failure.error}
     if failure.message is not None:
         fields["message"] = failure.message
     if failure.error_code is not None:
@@ -61,13 +121,14 @@ def analysis_message(request: DiscoveryRequest) -> str:
     return ORDER_MESSAGES[request.order]
 
 
-def rate_rows(rates: Iterable[ExchangeRate], retrieved: Mapping[str, float], checked_at: datetime) -> list[dict]:
+def rate_rows(rates: Iterable[ExchangeRate], retrieved: Mapping[str, float], checked_at: datetime) -> list[RateRow]:
     checked = checked_at.astimezone(timezone.utc).isoformat()
-    rows = []
+    rows: list[RateRow] = []
     for rate in rates:
         timestamp = retrieved.get(rate.currency)
         rows.append({
-            **asdict(rate),
+            "currency": rate.currency, "rate_to_pln": rate.rate_to_pln,
+            "effective_date": rate.effective_date, "source": rate.source, "cache_status": rate.cache_status,
             "checked_at_utc": checked,
             "retrieved_at_utc": (datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
                                  if timestamp is not None else None),
@@ -82,7 +143,7 @@ def rate_warnings(rates: Iterable[ExchangeRate], catalog_warnings: tuple[str, ..
     return warnings
 
 
-def comparison_row(progress: AnalysisProgress, *, manually_added: bool, creator_ids: list[str] | None) -> dict:
+def comparison_row(progress: AnalysisProgress, *, manually_added: bool, creator_ids: list[str] | None) -> ComparisonRow:
     row = asdict(progress)
     row["manually_added"] = manually_added
     if creator_ids is not None:
@@ -91,10 +152,11 @@ def comparison_row(progress: AnalysisProgress, *, manually_added: bool, creator_
     if progress.skipped:
         # Raw provider reasons may contain private request details.
         row["skipped"]["reason"] = progress.skipped.category.label
-    return row
+    # asdict deep-copies nested data but erases field names from its static type.
+    return cast(ComparisonRow, row)
 
 
-def offer_warning(rows: Iterable[dict]) -> str | None:
+def offer_warning(rows: Iterable[ComparisonRow]) -> str | None:
     for row in rows:
         offers = row.get("best_offers") or {}
         if any(offer.get("status") in OFFER_FAILURES for offer in offers.values()):
@@ -102,6 +164,6 @@ def offer_warning(rows: Iterable[dict]) -> str | None:
     return None
 
 
-def completion(checked: int, *, catalog: bool, partial: bool) -> dict:
+def completion(checked: int, *, catalog: bool, partial: bool) -> CompletionFields:
     noun = "products" if catalog else "games"
     return {"state": "partial" if partial else "complete", "message": f"Checked {checked} {noun}."}

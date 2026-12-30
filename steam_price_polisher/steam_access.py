@@ -1,7 +1,5 @@
 """Steam wishlist and regional-price access."""
 
-from __future__ import annotations
-
 import re
 import json
 import math
@@ -10,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import urlencode
 
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
@@ -21,6 +20,12 @@ from .models import (
     WishlistFailure,
     WishlistResult,
 )
+from .owned_library import LibraryAccessError, OwnedLibrary, library_request_error, parse_owned_library
+
+
+class _Credits(TypedDict):
+    developers: tuple[str, ...]
+    publishers: tuple[str, ...]
 
 
 class SteamAccessError(RuntimeError):
@@ -137,17 +142,16 @@ class SteamClient:
         self._sleep = sleep
         self._wishlist_file = wishlist_file
         self._web_api_key = web_api_key.strip()
-        self._last_wishlist_identifier = None
+        self._last_wishlist_identifier: tuple[str, str] | None = None
 
-    def get_owned_library(self, raw_identifier):
+    def get_owned_library(self, raw_identifier: str) -> OwnedLibrary:
         """Get visible owned games in one request; never use cookies/local files."""
-        from .owned_library import LibraryAccessError, parse_owned_library, library_request_error
         if not self._web_api_key:
             raise LibraryAccessError("api_key_missing", "Owned libraries require a Steam Web API key. Set STEAM_WEB_API_KEY in the server's launching terminal and restart it. See the usage guide for setup.")
         identifier = normalize_steam_identifier(raw_identifier)
         if not re.fullmatch(r"[0-9]{17}", identifier):
             resolution = self.resolve_vanity_url(identifier)
-            if not resolution.resolved:
+            if not resolution.resolved or resolution.steam_id is None:
                 code = "network_access_denied" if resolution.status is VanityResolutionStatus.NETWORK_ACCESS_DENIED else "vanity"
                 message = NETWORK_ACCESS_MESSAGE if code == "network_access_denied" else "Could not resolve that custom profile URL. Try your numeric SteamID64 instead."
                 raise LibraryAccessError(code, message)
@@ -292,7 +296,8 @@ class SteamClient:
         return WishlistResult(legacy_items, "legacy Steam store endpoint", tuple(warnings),
                               (failure or legacy_failure) if not legacy_items else legacy_failure)
 
-    def get_wishlist_order(self, raw_identifier, items, sort_order, country):
+    def get_wishlist_order(self, raw_identifier: str, items: tuple[WishlistItem, ...],
+                           sort_order: int, country: str) -> WishlistResult:
         """Reconcile Steam's country-specific rank with complete basic membership."""
         if sort_order not in {5, 6, 7}:
             raise ValueError("Unsupported Steam wishlist ordering")
@@ -301,7 +306,7 @@ class SteamClient:
             identifier = self._last_wishlist_identifier[1]
         if not re.fullmatch(r"[0-9]{17}", identifier):
             resolution = self.resolve_vanity_url(identifier)
-            if not resolution.resolved:
+            if not resolution.resolved or resolution.steam_id is None:
                 failure = (WishlistFailure.NETWORK_ACCESS_DENIED if resolution.status is VanityResolutionStatus.NETWORK_ACCESS_DENIED
                            else WishlistFailure.VANITY)
                 return WishlistResult((), "Steam sorted wishlist", failure=failure)
@@ -321,7 +326,7 @@ class SteamClient:
             basic = {item.app_id: item for item in items}
             for value in values:
                 app_id = value.get("appid") if isinstance(value, dict) else None
-                if (isinstance(app_id, bool) or not re.fullmatch(r"[1-9][0-9]{0,9}", str(app_id))
+                if (app_id is None or isinstance(app_id, bool) or not re.fullmatch(r"[1-9][0-9]{0,9}", str(app_id))
                         or int(app_id) > 4294967295 or str(app_id) in seen):
                     raise ValueError("Invalid sorted wishlist ID")
                 app_id = str(app_id)
@@ -456,7 +461,8 @@ class SteamClient:
         return self.parse_regional_price(response, app_id, region, expected_currency)
 
     @staticmethod
-    def parse_regional_price(response, app_id, region, expected_currency, *, price_only=False):
+    def parse_regional_price(response: object, app_id: str, region: str, expected_currency: str,
+                             *, price_only: bool = False) -> RegionalPriceResult:
         if not isinstance(response, dict):
             raise SteamProtocolError(
                 f"Steam returned a non-object response for app {app_id} ({region}).",
@@ -504,11 +510,11 @@ class SteamClient:
                 app_id=app_id,
                 region=region,
             )
-        def credits(key):
+        def credits(key: str) -> tuple[str, ...]:
             values = data.get(key)
             return tuple(dict.fromkeys(value.strip() for value in values
                          if isinstance(value, str) and value.strip())) if isinstance(values, list) else ()
-        metadata = {"developers": credits("developers"), "publishers": credits("publishers")}
+        metadata: _Credits = {"developers": credits("developers"), "publishers": credits("publishers")}
         if data.get("is_free") is True:
             return replace(RegionalPriceResult.no_regional_price(game_name, "Free product", is_free=True), **metadata)
         price_overview = data.get("price_overview")

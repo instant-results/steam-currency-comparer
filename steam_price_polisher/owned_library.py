@@ -8,7 +8,7 @@ from .http_client import HttpClientError, NETWORK_ACCESS_MESSAGE
 class LibraryAccessError(ValueError):
     """A controlled, credential-free message safe to show in a private job."""
 
-    def __init__(self, code, message):
+    def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
 
@@ -18,7 +18,7 @@ class OwnedLibrary:
     items: tuple[WishlistItem, ...]
 
 
-def parse_owned_library(payload):
+def parse_owned_library(payload: object) -> OwnedLibrary:
     if not isinstance(payload, dict) or not isinstance(payload.get("response"), dict):
         raise LibraryAccessError("invalid_response", "Steam returned an unreadable owned-library response. Please try again shortly.")
     response = payload["response"]
@@ -39,7 +39,7 @@ def parse_owned_library(payload):
     return OwnedLibrary(tuple(items))
 
 
-def library_request_error(error: HttpClientError):
+def library_request_error(error: HttpClientError) -> LibraryAccessError:
     if error.network_access_denied:
         return LibraryAccessError("network_access_denied", NETWORK_ACCESS_MESSAGE)
     if error.status_code in {401, 403}:

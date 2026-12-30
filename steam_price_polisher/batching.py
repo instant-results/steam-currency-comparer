@@ -3,20 +3,22 @@
 StoreBrowse has one country context, not a list of currencies. All calls use the
 same paced/retrying client as other Steam traffic. No size-specific fast path.
 """
-from __future__ import annotations
-
 import json
 import math
 import re
 import time
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import nullcontext
+from typing import Literal, TypedDict, overload, TypeGuard
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, ROUND_FLOOR
 from urllib.parse import urlencode
 
+from .cache import PriceCacheEntry, SQLiteCache
+from .configuration import RegionConfig
 from .event_log import emit
-from .http_client import HttpClientError, NETWORK_ACCESS_MESSAGE
-from .models import PriceStatus, RegionalPriceResult, SkipCategory, StorePrice
+from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE
+from .models import GameMetadata, PurchaseOffer, PriceStatus, RegionalPriceResult, SkipCategory, StorePrice
 from .price_service import PriceLookup
 from .steam_access import (SteamClient, SteamAccessError, SteamProtocolError,
                            SteamTemporaryError, SteamRequestError)
@@ -30,17 +32,17 @@ class BatchPolicy:
     recovery_calls: int = 7
     attempt_budget: int = 21
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if any(type(value) is not int or value < 1 for value in asdict(self).values()):
             raise ValueError("Batch limits must be positive integers")
 
 
-def price_url(ids, country):
+def price_url(ids: Sequence[str], country: str) -> str:
     return 'https://store.steampowered.com/api/appdetails?' + urlencode({
         'appids': ','.join(ids), 'cc': country, 'filters': 'price_overview', 'l': 'english'})
 
 
-def browse_url(ids, country):
+def browse_url(ids: Sequence[str], country: str) -> str:
     return 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?' + urlencode({
         'input_json': json.dumps({'ids': [{'appid': int(value)} for value in ids],
             'context': {'country_code': country.upper(), 'language': 'english'},
@@ -48,9 +50,10 @@ def browse_url(ids, country):
             separators=(',', ':'))})
 
 
-def plan_batches(ids, make_url, maximum, url_bytes):
+def plan_batches(ids: Iterable[str], make_url: Callable[[Sequence[str]], str], maximum: int,
+                 url_bytes: int) -> Iterator[tuple[str, ...]]:
     """Stable deduplication with the actual fully encoded request length."""
-    batch = []
+    batch: list[str] = []
     for app_id in dict.fromkeys(str(value) for value in ids):
         if not re.fullmatch(r'[0-9]{1,12}', app_id):
             raise ValueError('Invalid app ID')
@@ -65,11 +68,11 @@ def plan_batches(ids, make_url, maximum, url_bytes):
         yield tuple(batch)
 
 
-def protocol(app_id, country):
+def protocol(app_id: str, country: str) -> SteamProtocolError:
     return SteamProtocolError('Invalid or incomplete Steam batch response', app_id=app_id, region=country)
 
 
-def request_error(exc, app_id, country):
+def request_error(exc: HttpClientError, app_id: str, country: str) -> SteamAccessError:
     if exc.network_access_denied:
         return SteamAccessError(NETWORK_ACCESS_MESSAGE, app_id=app_id, region=country,
                                 category=SkipCategory.NETWORK_ACCESS_DENIED, retryable=False)
@@ -77,7 +80,7 @@ def request_error(exc, app_id, country):
     return kind('Steam batch request failed', app_id=app_id, region=country)
 
 
-def discount_details(base, current, reported):
+def discount_details(base: float | None, current: float, reported: object) -> tuple[float | None, bool]:
     """Prefer Steam's percentage when consistent with the known regular price.
 
     Accept integer rounding/truncation and one minor unit of price rounding.
@@ -86,8 +89,7 @@ def discount_details(base, current, reported):
     """
     if base is None:
         return None, False
-    valid = type(reported) in {int, float} and math.isfinite(reported) and 0 <= reported <= 100
-    if valid:
+    if (type(reported) is int or type(reported) is float) and math.isfinite(reported) and 0 <= reported <= 100:
         if base == current and reported == 0:
             return reported, False
         if base > 0 and current == 0 and reported == 100:
@@ -103,18 +105,29 @@ def discount_details(base, current, reported):
     return int(percent.to_integral_value(rounding=ROUND_FLOOR)), True
 
 
-def regular_discount(base, current, reported):
+def regular_discount(base: float | None, current: float, reported: object) -> float | None:
     return discount_details(base, current, reported)[0]
 
 
-def normalize_discount(price):
+def normalize_discount(price: StorePrice) -> StorePrice:
     reported = None if price.discount_calculated else price.discount_percent
     discount, calculated = discount_details(price.base_amount, price.amount, reported)
     return replace(price, discount_percent=discount, discount_calculated=calculated)
 
 
-def parse_prices(payload, ids, country, currency):
-    output = {}
+type PriceBatch = dict[str, RegionalPriceResult | SteamAccessError]
+
+
+class BrowseItem(TypedDict):
+    metadata: GameMetadata | None
+    offer: PurchaseOffer
+
+
+type BrowseBatch = dict[str, BrowseItem | SteamAccessError]
+
+
+def parse_prices(payload: object, ids: Sequence[str], country: str, currency: str) -> PriceBatch:
+    output: PriceBatch = {}
     for app_id in ids:
         try:
             result = SteamClient.parse_regional_price(payload, app_id, country, currency, price_only=True)
@@ -126,7 +139,7 @@ def parse_prices(payload, ids, country, currency):
     return output
 
 
-def _cents(value):
+def _cents(value: object) -> int:
     if isinstance(value, str) and re.fullmatch(r'[0-9]{1,14}', value):
         return int(value)
     if type(value) is int and 0 <= value < 10**14:
@@ -134,7 +147,7 @@ def _cents(value):
     raise ValueError('Invalid money')
 
 
-def parse_offer(option, country, currency):
+def parse_offer(option: object, country: str, currency: str) -> PurchaseOffer:
     if option is None:
         return {'status': 'unavailable'}
     if not isinstance(option, dict):
@@ -167,12 +180,12 @@ def parse_offer(option, country, currency):
                 'id': bundle or package, 'name': name,
                 'must_purchase_as_set': bool(option.get('must_purchase_as_set')),
                 'currency_basis': 'requested storefront; currency code not supplied by Steam',
-                'price': asdict(StorePrice(country, currency, amount, base, discount, discount_calculated=calculated))}
+                'price': StorePrice(country, currency, amount, base, discount, discount_calculated=calculated).to_fields()}
     except (ValueError, TypeError):
         return {'status': 'invalid_response'}
 
 
-def parse_browse(payload, ids, country, currency):
+def parse_browse(payload: object, ids: Sequence[str], country: str, currency: str) -> BrowseBatch:
     raw = payload.get('response', {}).get('store_items') if isinstance(payload, dict) and isinstance(payload.get('response'), dict) else None
     if not isinstance(raw, list):
         return {app_id: protocol(app_id, country) for app_id in ids}
@@ -186,7 +199,7 @@ def parse_browse(payload, ids, country, currency):
         if app_id in indexed:
             duplicates.add(app_id)
         indexed[app_id] = item
-    output = {}
+    output: BrowseBatch = {}
     for app_id in ids:
         item = indexed.get(app_id)
         if not item or app_id in duplicates or item.get('item_type', 0) != 0:
@@ -204,7 +217,7 @@ def parse_browse(payload, ids, country, currency):
             output[app_id] = protocol(app_id, country)
             continue
         try:
-            metadata = {'name': name, 'is_free': item.get('is_free', False)}
+            metadata: GameMetadata = {'name': name, 'is_free': item.get('is_free', False)}
             if type(metadata['is_free']) is not bool:
                 raise ValueError('Invalid free status')
             for key in ('developers', 'publishers'):
@@ -219,26 +232,40 @@ def parse_browse(payload, ids, country, currency):
 
 
 class SteamBatchProvider:
-    def __init__(self, http, *, policy=BatchPolicy(), check_cancelled=lambda: None):
+    def __init__(self, http: JsonHttpClient, *, policy: BatchPolicy = BatchPolicy(),
+                 check_cancelled: Callable[[], None] = lambda: None) -> None:
         self.http, self.policy, self.check = http, policy, check_cancelled
         self.logical_calls = 0
 
     @property
-    def attempts(self):
+    def attempts(self) -> int:
         return getattr(self.http, 'attempts', self.logical_calls)
 
-    def fetch(self, kind, ids, country, currency):
+    @overload
+    def fetch(self, kind: Literal["prices"], ids: Sequence[str], country: str, currency: str) -> Iterator[PriceBatch]: ...
+
+    @overload
+    def fetch(self, kind: Literal["browse"], ids: Sequence[str], country: str, currency: str) -> Iterator[BrowseBatch]: ...
+
+    def fetch(self, kind: Literal["prices", "browse"], ids: Sequence[str], country: str,
+              currency: str) -> Iterator[PriceBatch | BrowseBatch]:
         builder = price_url if kind == 'prices' else browse_url
-        parser = parse_prices if kind == 'prices' else parse_browse
         size = self.policy.price_size if kind == 'prices' else self.policy.metadata_size
         for batch in plan_batches(ids, lambda values: builder(values, country), size, self.policy.url_bytes):
             remaining = [self.policy.recovery_calls]
             context = self.http.limit_attempts(self.policy.attempt_budget) if hasattr(self.http, 'limit_attempts') else nullcontext()
             with context:
-                result = self._recover(batch, country, currency, builder, parser, remaining)
+                result: PriceBatch | BrowseBatch
+                if kind == 'prices':
+                    result = self._recover(batch, country, currency, builder, parse_prices, remaining)
+                else:
+                    result = self._recover(batch, country, currency, builder, parse_browse, remaining)
             yield result  # Persist completed siblings before moving to the next batch.
 
-    def _recover(self, ids, country, currency, builder, parser, remaining):
+    def _recover[T](self, ids: tuple[str, ...], country: str, currency: str,
+                    builder: Callable[[Sequence[str], str], str],
+                    parser: Callable[[object, Sequence[str], str, str], dict[str, T | SteamAccessError]],
+                    remaining: list[int]) -> dict[str, T | SteamAccessError]:
         self.check()
         if remaining[0] <= 0:
             return {value: protocol(value, country) for value in ids}
@@ -271,32 +298,39 @@ class SteamBatchProvider:
         return results
 
 
+type CacheKey = tuple[str, str]
+type LookupResult = PriceLookup | SteamAccessError
+
+
 class CachedBatchPriceService:
     """Job-local prepared windows over independently timestamped shared caches."""
-    def __init__(self, provider, cache, *, clock=time.time, metadata_ttl=86400):
+    def __init__(self, provider: SteamBatchProvider, cache: SQLiteCache, *,
+                 clock: Callable[[], float] = time.time, metadata_ttl: float = 86400) -> None:
         self.provider, self.cache, self.clock = provider, cache, clock
         self.metadata_ttl = metadata_ttl
         self.window_size = provider.policy.price_size
-        self.lookups, self.metadata, self.offers = {}, {}, {}
+        self.lookups: dict[CacheKey, LookupResult] = {}
+        self.metadata: dict[CacheKey, GameMetadata] = {}
+        self.offers: dict[CacheKey, PurchaseOffer] = {}
         self.window_requests = 0
-        self.prefetched_lookups = {}
+        self.prefetched_lookups: dict[CacheKey, LookupResult] = {}
 
-    def prepare_baseline(self, ids, region):
+    def prepare_baseline(self, ids: Sequence[str], region: RegionConfig) -> None:
         """Freeze the baseline observations used to establish global loading order."""
         self.prepare(ids, (region,))
         self.prefetched_lookups = dict(self.lookups)
 
-    def _fresh(self, cached):
+    def _fresh(self, cached: PriceCacheEntry | None) -> TypeGuard[PriceCacheEntry]:
         if cached is None:
             return False
         price = cached.result.price
         ttl = (900 if price and price.base_amount is not None and price.amount < price.base_amount else 3600) if cached.result.status != PriceStatus.APP_UNAVAILABLE else 21600
         return self.clock() - cached.fetched_at <= ttl and (not price or price.base_amount is not None)
 
-    def prepare_metadata(self, ids, region):
+    def prepare_metadata(self, ids: Sequence[str], region: RegionConfig) -> None:
         self._browse(ids, region)
 
-    def _browse(self, ids, region):
+    def _browse(self, ids: Sequence[str], region: RegionConfig) -> None:
         missing, stale = [], {}
         for app_id in ids:
             key = (app_id, region.region)
@@ -326,18 +360,18 @@ class CachedBatchPriceService:
                     else:
                         self.offers[key] = {'status': value.category.value}
                     continue
-                meta = value['metadata']
-                if meta is None and not self.metadata.get(key, {}).get('name'):
+                metadata = value['metadata']
+                if metadata is None and not self.metadata.get(key, {}).get('name'):
                     self.cache.put_observation('metadata', *key, {'unavailable': True})
-                if meta is not None:
-                    self.cache.put_observation('metadata', *key, meta)
-                    self.metadata[key] = {**meta, 'source': 'live'}
-                offer = {**value['offer'], 'currency': region.currency}
-                self.offers[key] = {**offer, 'source': 'live'}
-                if offer['status'] != 'invalid_response':
-                    self.cache.put_observation('offer', *key, offer)
+                if metadata is not None:
+                    self.cache.put_observation('metadata', *key, metadata)
+                    self.metadata[key] = {**metadata, 'source': 'live'}
+                live: PurchaseOffer = {**value['offer'], 'currency': region.currency}
+                self.offers[key] = {**live, 'source': 'live'}
+                if live['status'] != 'invalid_response':
+                    self.cache.put_observation('offer', *key, live)
 
-    def prepare(self, ids, regions):
+    def prepare(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> None:
         self.lookups = {}
         started = self.provider.attempts
         for region in regions:
@@ -356,8 +390,10 @@ class CachedBatchPriceService:
                     stale[app_id] = cached
             for batch in self.provider.fetch('prices', missing, region.region, region.currency):
                 for app_id, value in batch.items():
-                    if isinstance(value, SteamTemporaryError) and stale[app_id]:
-                        lookup = PriceLookup(stale[app_id].result, 'stale cache')
+                    lookup: LookupResult
+                    previous = stale[app_id]
+                    if isinstance(value, SteamTemporaryError) and previous:
+                        lookup = PriceLookup(previous.result, 'stale cache')
                     elif isinstance(value, SteamAccessError):
                         lookup = value
                     else:
@@ -367,7 +403,7 @@ class CachedBatchPriceService:
             self._browse(ids, region)
         self.window_requests = self.provider.attempts - started
 
-    def get_regional_price(self, app_id, region, expected_currency):
+    def get_regional_price(self, app_id: str, region: str, expected_currency: str) -> PriceLookup:
         value = self.lookups[(app_id, region)]
         if isinstance(value, SteamAccessError):
             raise value
@@ -380,18 +416,19 @@ class CachedBatchPriceService:
             value = replace(value, result=replace(value.result, price=normalize_discount(value.result.price)))
         return value
 
-    def best_offers(self, app_id, regions):
+    def best_offers(self, app_id: str, regions: Sequence[RegionConfig]) -> dict[str, PurchaseOffer]:
         output = {}
         for region in regions:
-            value = dict(self.offers.get((app_id, region.region), {'status': 'unavailable'}))
+            value: PurchaseOffer = self.offers.get((app_id, region.region), {'status': 'unavailable'}).copy()
             default = self.lookups.get((app_id, region.region))
             if isinstance(default, SteamAccessError) and default.category is SkipCategory.REGION_MISMATCH:
                 value = {'status': 'region_mismatch'}
             if value.get('price'):
-                price = dict(value['price'])
+                price = value['price'].copy()
                 if 'discount_calculated' not in price:
                     percent = price.get('discount_percent')
                     price['discount_calculated'] = percent is not None and not float(percent).is_integer()
-                value['price'] = asdict(normalize_discount(StorePrice(**{**price, 'source': value.get('source')})))
+                price['source'] = value.get('source')
+                value['price'] = normalize_discount(StorePrice(**price)).to_fields()
             output[region.region] = value
         return output

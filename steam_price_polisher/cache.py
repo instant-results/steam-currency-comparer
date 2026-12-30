@@ -10,9 +10,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import local
-from typing import Iterator
+from typing import Iterator, Literal, overload
 
-from .models import ExchangeRate, PriceStatus, RegionalPriceResult, StorePrice
+from .models import ExchangeRate, GameMetadata, PurchaseOffer, PriceStatus, RegionalPriceResult, StorePrice
 
 
 @dataclass(frozen=True)
@@ -285,7 +285,8 @@ class SQLiteCache:
             self._put_exchange_rate(connection, currency, rate, effective_date, source, self._clock())
 
     @staticmethod
-    def _put_exchange_rate(connection, currency, rate, effective_date, source, fetched_at):
+    def _put_exchange_rate(connection: sqlite3.Connection, currency: str, rate: float,
+                           effective_date: str | None, source: str, fetched_at: float) -> None:
         connection.execute("""
             INSERT INTO exchange_rates (currency, rate_to_pln, fetched_at, effective_date, source)
             VALUES (?, ?, ?, ?, ?)
@@ -321,7 +322,13 @@ class SQLiteCache:
                 ON CONFLICT(table_name) DO UPDATE SET fetched_at = excluded.fetched_at
                 """, (table, fetched_at))
 
-    def get_observation(self, kind, app_id, region):
+    @overload
+    def get_observation(self, kind: Literal["metadata"], app_id: str, region: str) -> tuple[GameMetadata, float] | None: ...
+
+    @overload
+    def get_observation(self, kind: Literal["offer"], app_id: str, region: str) -> tuple[PurchaseOffer, float] | None: ...
+
+    def get_observation(self, kind: str, app_id: str, region: str) -> tuple[GameMetadata | PurchaseOffer, float] | None:
         """Metadata (English, regional context) and offers have independent ages."""
         with self._connection() as connection:
             row = connection.execute(
@@ -329,7 +336,13 @@ class SQLiteCache:
                 (kind, str(app_id), region.lower())).fetchone()
         return (json.loads(row["payload"]), row["fetched_at"]) if row else None
 
-    def put_observation(self, kind, app_id, region, payload):
+    @overload
+    def put_observation(self, kind: Literal["metadata"], app_id: str, region: str, payload: GameMetadata) -> None: ...
+
+    @overload
+    def put_observation(self, kind: Literal["offer"], app_id: str, region: str, payload: PurchaseOffer) -> None: ...
+
+    def put_observation(self, kind: str, app_id: str, region: str, payload: GameMetadata | PurchaseOffer) -> None:
         with self._connection() as connection:
             connection.execute("""INSERT INTO batch_observations VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(kind, app_id, region) DO UPDATE SET

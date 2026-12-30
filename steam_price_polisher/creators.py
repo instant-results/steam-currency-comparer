@@ -1,6 +1,6 @@
 """Featured Steam creators and defensive parsing of their public catalog pages."""
-from __future__ import annotations
-
+from collections.abc import Callable
+from typing import Any, NotRequired, TypedDict
 from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
@@ -9,7 +9,7 @@ import threading
 from html.parser import HTMLParser
 from urllib.parse import urlencode
 
-from .http_client import HttpClientError, is_network_access_denied
+from .http_client import HttpClientError, JsonHttpClient, is_network_access_denied
 from .models import WishlistItem
 from .organization_urls import is_organization_url, parse_organization_url, HomepageRedirect
 
@@ -26,9 +26,9 @@ class Creator:
     homepage: str
     icon: str
     examples: tuple[WishlistItem, ...]
-    selector: dict | None = None
+    selector: dict[str, str] | None = None
 
-    def public(self):
+    def public(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -77,55 +77,74 @@ FEATURED_PUBLISHERS = (
 )
 
 
+class CatalogPage(TypedDict):
+    products: list[dict[str, Any]]
+    total: int | None
+    next_start: int
+    has_more: bool
+    source: NotRequired[str]
+    creator: NotRequired[dict[str, Any]]
+
+
+class CreatorResults(TypedDict):
+    creators: list[dict[str, Any]]
+    exact_matches: list[dict[str, Any]]
+    role_warning: NotRequired[dict[str, str]]
+    notice: NotRequired[str]
+
+
+type SearchKey = tuple[str, str, str | None]
+
+
 class CatalogParser(HTMLParser):
     """Extract product IDs and image labels; never forward Steam HTML to clients."""
-    def __init__(self, search=False):
+    def __init__(self, search: bool = False) -> None:
         super().__init__(convert_charrefs=True)
-        self.products = {}
-        self.current = None
+        self.products: dict[str, WishlistItem] = {}
+        self.current: str | None = None
         self.search = search
         self.in_title = False
         self.title = ""
         self.rows = 0
         self.invalid_rows = False
 
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = {key: value or "" for key, value in attrs}
         if tag == "a":
             self.current = None
             self.in_title = False
-            app_id = attrs.get("data-ds-appid", "")
+            app_id = attributes.get("data-ds-appid", "")
             wanted = "search_result_row" if self.search else "store_capsule"
-            if wanted in attrs.get("class", "").split():
+            if wanted in attributes.get("class", "").split():
                 self.rows += 1
-                if self.search and re.match(r"https://store\.steampowered\.com/(?:sub|bundle)/[0-9]+/", attrs.get("href", "")):
+                if self.search and re.match(r"https://store\.steampowered\.com/(?:sub|bundle)/[0-9]+/", attributes.get("href", "")):
                     return
-            if wanted in attrs.get("class", "").split() and app_id.isascii() and app_id.isdigit() and len(app_id) <= 12:
+            if wanted in attributes.get("class", "").split() and app_id.isascii() and app_id.isdigit() and len(app_id) <= 12:
                 self.current = app_id
                 self.products.setdefault(app_id, WishlistItem(app_id))
-            elif wanted in attrs.get("class", "").split():
+            elif wanted in attributes.get("class", "").split():
                 self.invalid_rows |= not (self.search and re.match(
-                    r"https://store\.steampowered\.com/(?:sub|bundle)/[0-9]+/", attrs.get("href", "")))
-        elif tag == "span" and self.search and self.current and "title" in attrs.get("class", "").split():
+                    r"https://store\.steampowered\.com/(?:sub|bundle)/[0-9]+/", attributes.get("href", "")))
+        elif tag == "span" and self.search and self.current and "title" in attributes.get("class", "").split():
             self.in_title = True
             self.title = ""
-        elif tag == "img" and self.current and attrs.get("alt", "").strip():
-            self.products[self.current] = WishlistItem(self.current, attrs["alt"].strip()[:500])
+        elif tag == "img" and self.current and attributes.get("alt", "").strip():
+            self.products[self.current] = WishlistItem(self.current, attributes["alt"].strip()[:500])
 
-    def handle_endtag(self, tag):
-        if tag == "span" and self.in_title:
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "span" and self.in_title and self.current is not None:
             self.products[self.current] = WishlistItem(self.current, self.title.strip()[:500])
             self.in_title = False
         if tag == "a":
             self.current = None
             self.in_title = False
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.in_title:
             self.title += data
 
 
-def _integer(value):
+def _integer(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, str)):
         raise ValueError("Invalid catalog pagination")
     if isinstance(value, str) and (not value.isascii() or not value.isdigit()):
@@ -136,7 +155,7 @@ def _integer(value):
     return result
 
 
-def parse_catalog(payload, start, count=CATALOG_PAGE_SIZE, *, search=False):
+def parse_catalog(payload: object, start: int, count: int = CATALOG_PAGE_SIZE, *, search: bool = False) -> CatalogPage:
     try:
         if not isinstance(payload, dict) or payload.get("success") not in (1, True):
             raise ValueError("Catalog unavailable")
@@ -165,11 +184,11 @@ def parse_catalog(payload, start, count=CATALOG_PAGE_SIZE, *, search=False):
 
 class CreatorCatalogService:
     """Worker-owned, bounded page cache; regional price caching stays separate."""
-    def __init__(self, clock):
+    def __init__(self, clock: Callable[[], float]) -> None:
         self.clock = clock
-        self.pages = {}
+        self.pages: dict[tuple[str, str, int], tuple[float, CatalogPage]] = {}
 
-    def get_page(self, http_client, creator_id, region, start):
+    def get_page(self, http_client: JsonHttpClient, creator_id: str | Creator, region: str, start: int) -> CatalogPage:
         creator = CREATORS[creator_id] if isinstance(creator_id, str) else creator_id
         key = (creator.id, region, start)
         cached = self.pages.get(key)
@@ -177,8 +196,9 @@ class CreatorCatalogService:
             return {**cached[1], "source": "cache"}
         query = urlencode({"start": start, "count": CATALOG_PAGE_SIZE, "cc": region.upper(), "l": "english"})
         url = f"https://store.steampowered.com/curator/{creator.clan_id}/ajaxgetfilteredrecommendations/?{query}"
-        search = bool(creator.selector and creator.selector["kind"] != "homepage")
-        if search:
+        search = False
+        if creator.selector and creator.selector["kind"] != "homepage":
+            search = True
             query = urlencode({creator.selector["kind"]: creator.name, "start": start,
                                "count": CATALOG_PAGE_SIZE, "cc": region.upper(), "l": "english",
                                "json": 1, "ignore_preferences": 1, "infinite": 1})
@@ -195,7 +215,7 @@ class CreatorCatalogService:
         return {**page, "source": "live"}
 
 
-def validate_selector(value):
+def validate_selector(value: object) -> dict[str, str]:
     if not isinstance(value, dict):
         raise ValueError("Choose a developer or publisher search result.")
     kind = value.get("kind")
@@ -208,34 +228,34 @@ def validate_selector(value):
     raise ValueError("Choose a valid developer or publisher.")
 
 
-def validate_search_term(value):
+def validate_search_term(value: object) -> str:
     if (not isinstance(value, str) or not 2 <= len(value.strip()) <= 100
             or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in value)):
         raise ValueError("Enter a developer or publisher name between 2 and 100 characters.")
     return value.strip()
 
 
-def validate_search_query(value):
-    if is_organization_url(value):
+def validate_search_query(value: object) -> str:
+    if isinstance(value, str) and is_organization_url(value):
         parse_organization_url(value)
         return value.strip()
     return validate_search_term(value)
 
 
-def selector_id(selector):
+def selector_id(selector: dict[str, str]) -> str:
     if selector["kind"] == "homepage":
         return "steam-" + selector["clan_id"]
     digest = hashlib.sha256(selector["name"].encode("utf-8")).hexdigest()[:24]
     return selector["kind"] + "-" + digest
 
 
-def credit_creator(selector):
+def credit_creator(selector: dict[str, str]) -> Creator:
     return Creator(selector_id(selector), selector["name"], selector["kind"].title(),
                    "", "https://store.steampowered.com/search/?" + urlencode({selector["kind"]: selector["name"]}),
                    "", (), selector)
 
 
-def featured_by_role(kind):
+def featured_by_role(kind: str) -> list[Creator]:
     """Curated starting games; expansion follows the selected attribution role."""
     featured = {"developer": FEATURED_DEVELOPERS, "publisher": FEATURED_PUBLISHERS}[kind]
     return [replace(credit_creator({"kind": kind, "name": creator.name}),
@@ -243,11 +263,11 @@ def featured_by_role(kind):
             for creator in featured]
 
 
-def _api_url(method, payload):
+def _api_url(method: str, payload: dict[str, object]) -> str:
     return "https://api.steampowered.com/" + method + "/v1/?" + urlencode({"input_json": json.dumps(payload)})
 
 
-def _store_items(payload):
+def _store_items(payload: object) -> list[object]:
     response = payload.get("response") if isinstance(payload, dict) else None
     if not isinstance(response, dict):
         raise HttpClientError("Steam returned an unreadable catalog search.", invalid_response=True)
@@ -257,7 +277,7 @@ def _store_items(payload):
     return items
 
 
-def _homepage(item):
+def _homepage(item: object) -> Creator | None:
     if not isinstance(item, dict) or item.get("item_type") != 5 or item.get("success") != 1:
         return None
     path, name, clan = item.get("store_url_path"), item.get("name"), item.get("id")
@@ -273,13 +293,13 @@ def _homepage(item):
 
 class CreatorSearchService:
     """Bounded search cache; a nonblocking lock caps concurrent discovery requests."""
-    def __init__(self, clock):
+    def __init__(self, clock: Callable[[], float]) -> None:
         self.clock = clock
-        self.cache = {}
+        self.cache: dict[SearchKey, tuple[float, CreatorResults]] = {}
         self.lock = threading.Lock()
         self.role_catalogs = CreatorCatalogService(clock)
 
-    def search(self, client, term, region, role=None):
+    def search(self, client: JsonHttpClient, term: str, region: str, role: str | None = None) -> CreatorResults:
         if role is not None and role not in ("developer", "publisher"):
             raise ValueError("Choose developers or publishers.")
         term = validate_search_query(term)
@@ -317,19 +337,20 @@ class CreatorSearchService:
                 page = self.role_catalogs.get_page(client, creator, region, 0)
                 if page["source"] == "stale cache":
                     raise HttpClientError("Steam could not verify matching catalogs.", transient=True)
-                if page["total"] > 0:
+                if page["total"] is not None and page["total"] > 0:
                     matches.append(creator.public())
         data = {"creators": [] if role else list(creators.values()), "exact_matches": matches}
         self._cache(key, data)
         return data
 
-    def _cache(self, key, data):
+    def _cache(self, key: SearchKey, data: CreatorResults) -> None:
         if len(self.cache) >= 128:
             self.cache.pop(next(iter(self.cache)))
         self.cache[key] = (self.clock(), data)
 
-    def _search_url(self, client, address, region, role):
-        names = {"developer": [], "publisher": []}
+    def _search_url(self, client: JsonHttpClient, address: dict[str, str], region: str,
+                    role: str | None) -> CreatorResults:
+        names: dict[str, list[str]] = {"developer": [], "publisher": []}
         if address["kind"] == "credit":
             # Verify both roles if necessary; a search link's role is explicit,
             # whereas /developer/ and /publisher/ homepage prefixes are aliases.
@@ -381,18 +402,18 @@ class CreatorSearchService:
                                 raise HttpClientError("Steam returned unreadable organization credits.", invalid_response=True) from exc
                             if name not in names[kind] and len(names[kind]) < 12:
                                 names[kind].append(name)
-        def matches(kind):
+        def matches(kind: str) -> list[dict[str, Any]]:
             found = []
             for name in names[kind]:
                 creator = credit_creator({"kind": kind, "name": name})
                 page = self.role_catalogs.get_page(client, creator, region, 0)
                 if page["source"] == "stale cache":
                     raise HttpClientError("Steam could not verify matching catalogs.", transient=True)
-                if page["total"] > 0:
+                if page["total"] is not None and page["total"] > 0:
                     found.append(creator.public())
             return found
         selected = matches(role) if role else matches("developer") + matches("publisher")
-        data = {"creators": [], "exact_matches": selected}
+        data: CreatorResults = {"creators": [], "exact_matches": selected}
         if role and not selected:
             other = "publisher" if role == "developer" else "developer"
             if matches(other):
@@ -403,7 +424,7 @@ class CreatorSearchService:
                 data["notice"] = "No matching catalog could be verified from this URL. Try the exact credit name from a game's store page."
         return data
 
-    def resolve(self, client, selector, region):
+    def resolve(self, client: JsonHttpClient, selector: dict[str, str], region: str) -> Creator:
         if selector["kind"] != "homepage":
             return credit_creator(selector)
         payload = client.get_json(_api_url("IStoreBrowseService/GetItems", {

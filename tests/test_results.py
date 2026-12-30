@@ -1,16 +1,49 @@
 """Public fields produced without network, cache or job dependencies."""
 
 import unittest
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 from steam_price_polisher import results
 from steam_price_polisher.analysis import AnalysisProgress
 from steam_price_polisher.discovery import DiscoveryFailure, DiscoveryRequest
 from steam_price_polisher.http_client import HttpClientError, NETWORK_ACCESS_MESSAGE
-from steam_price_polisher.models import ExchangeRate, SkipCategory, SkippedGame
+from steam_price_polisher.jobs import RetainedRows
+from steam_price_polisher.models import (
+    ConvertedPrice, ExchangeRate, GameComparison, PriceFields, PurchaseOffer,
+    SkipCategory, SkippedGame, StorePrice,
+)
 
 
 class ResultTests(unittest.TestCase):
+    def test_comparison_fields_survive_retention_with_and_without_catalogs(self):
+        home = StorePrice("pl", "PLN", 20, 40, 50, "cache")
+        alternative = ConvertedPrice("us", "USD", 6, 4, 24)
+        comparison = GameComparison("10", "Game", home, (alternative,), True)
+        progress = AnalysisProgress(
+            1, 1, "10", "Game", comparison, None, 1, 0, 0,
+            developers=("Studio",), publishers=(), best_offer_comparison=comparison,
+        )
+        for ids in (None, ["studio"]):
+            with self.subTest(creator_ids=ids):
+                row = results.comparison_row(progress, manually_added=False, creator_ids=ids)
+                expected = results.ComparisonRow.__required_keys__
+                if ids is not None:
+                    expected = expected | {"creator_ids"}
+                self.assertEqual(row.keys(), expected)
+                self.assertEqual(row["comparison"], asdict(comparison))
+                self.assertEqual(row["comparison"].keys(), results.ComparisonFields.__required_keys__)
+                self.assertEqual(RetainedRows.pack([row])[0], row)
+
+    def test_price_fields_match_the_dataclass_and_allow_older_offers(self):
+        price = StorePrice("pl", "PLN", 10, 15, 33, "live", discount_calculated=True)
+        self.assertEqual(price.to_fields(), asdict(price))
+        self.assertEqual(PurchaseOffer.__required_keys__, {"status"})
+        self.assertEqual(PriceFields.__optional_keys__, {"discount_calculated"})
+        legacy = price.to_fields()
+        del legacy["discount_calculated"]
+        self.assertEqual(StorePrice(**legacy).amount, price.amount)
+
     def test_rate_rows_keep_precision_order_and_separate_check_and_retrieval_times(self):
         rates = [ExchangeRate("USD", 3.752, "2026-10-19"), ExchangeRate("PLN", 1, None)]
         checked = datetime(2026, 10, 20, 12, tzinfo=timezone(timedelta(hours=2)))
@@ -40,6 +73,7 @@ class ResultTests(unittest.TestCase):
         row = results.comparison_row(progress, manually_added=False, creator_ids=memberships)
         memberships.clear()
         self.assertEqual(row["creator_ids"], ["studio"])
+        self.assertEqual(row["skipped"].keys(), results.SkippedFields.__required_keys__)
         self.assertEqual(row["skipped"]["reason"], "Invalid Steam responses")
         self.assertEqual(skipped.reason, "private URL")
         self.assertNotIn("creator_ids", results.comparison_row(progress, manually_added=True, creator_ids=None))

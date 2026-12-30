@@ -1,11 +1,10 @@
 """Shared data structures used across the application layers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from datetime import date
 from math import isfinite
+from typing import Literal, NotRequired, Required, TypedDict
 
 from .money import difference
 
@@ -43,6 +42,52 @@ class StorePrice:
     discount_percent: float | None = None
     source: str | None = None
     discount_calculated: bool = False
+
+    def to_fields(self) -> DefaultPrice:
+        return {
+            "region": self.region, "currency": self.currency, "amount": self.amount,
+            "base_amount": self.base_amount, "discount_percent": self.discount_percent,
+            "source": self.source, "discount_calculated": self.discount_calculated,
+        }
+
+
+class PriceFields(TypedDict):
+    """Regional price fields shared by cached offers and comparison rows."""
+
+    region: str
+    currency: str
+    amount: float
+    base_amount: float | None
+    discount_percent: float | None
+    source: str | None
+    discount_calculated: NotRequired[bool]  # Older cached offers omit this field.
+
+
+class DefaultPrice(PriceFields):
+    amount_in_home: NotRequired[float]
+
+
+class GameMetadata(TypedDict, total=False):
+    name: str
+    is_free: bool
+    developers: list[str]
+    publishers: list[str]
+    unavailable: bool
+    source: str
+
+
+class PurchaseOffer(TypedDict, total=False):
+    status: Required[str]
+    kind: Literal["bundle", "package"]
+    id: int
+    name: str
+    must_purchase_as_set: bool
+    currency_basis: str
+    currency: str
+    price: PriceFields
+    source: str
+    rate_to_home: float
+    amount_in_home: float
 
 
 class PriceStatus(str, Enum):

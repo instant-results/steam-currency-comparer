@@ -1,9 +1,10 @@
 """Resolve supported Steam organization addresses without fetching arbitrary URLs."""
-from __future__ import annotations
-
 import json
 import re
 import urllib.request
+from collections.abc import Mapping
+from email.message import Message
+from typing import Any, IO, Never, TypedDict
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -13,12 +14,12 @@ URL_HELP = "Enter a Steam developer/publisher homepage or a Steam search URL wit
 STEAM_HOSTS = {"store.steampowered.com", "www.steampowered.com", "steampowered.com"}
 
 
-def is_organization_url(value):
+def is_organization_url(value: object) -> bool:
     return isinstance(value, str) and bool(re.match(
         r"(?i)^(?:[a-z][a-z0-9+.-]*://|(?:https?|file|javascript|data):|//|(?:store\.|www\.)?steampowered\.com(?:/|$))", value.strip()))
 
 
-def parse_organization_url(value):
+def parse_organization_url(value: object) -> dict[str, str]:
     """Discard tracking/locale parameters and reconstruct a fixed Steam address."""
     if not isinstance(value, str) or len(value) > 1024 or any(ord(c) < 32 for c in value):
         raise ValueError(URL_HELP)
@@ -58,19 +59,23 @@ def parse_organization_url(value):
 
 
 class HomepageParser(HTMLParser):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.app_ids = []
+        self.app_ids: list[str] = []
 
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "a" and len(self.app_ids) < 12:
-            match = re.match(r"https://store\.steampowered\.com/app/([1-9][0-9]{0,9})(?:/|$)", attrs.get("href", ""))
+            match = re.match(r"https://store\.steampowered\.com/app/([1-9][0-9]{0,9})(?:/|$)", dict(attrs).get("href") or "")
             if match and int(match[1]) <= 4294967295 and match[1] not in self.app_ids:
                 self.app_ids.append(match[1])
 
 
-def parse_homepage(payload):
+class Homepage(TypedDict):
+    clan_id: str
+    app_ids: list[str]
+
+
+def parse_homepage(payload: str) -> Homepage:
     # Read only the observed literal; never execute upstream scripts or forward HTML.
     match = re.search(r"\bvar\s+g_pagingData\s*=\s*(\{[^;]{1,4096}\})\s*;", payload)
     if not re.search(r"\bvar\s+g_bIsCreatorHome\s*=\s*true\s*;", payload):
@@ -94,13 +99,14 @@ def parse_homepage(payload):
 
 
 class HomepageRedirect(HttpClientError):
-    def __init__(self, url):
+    def __init__(self, url: str) -> None:
         super().__init__("Steam redirected the organization homepage.")
         self.url = url
 
 
 class HomepageRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str,
+                         headers: Message, newurl: str) -> Never:
         try:
             parsed = parse_organization_url(newurl)
             if parsed["kind"] != "homepage":
@@ -112,11 +118,11 @@ class HomepageRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 class OrganizationHttpClient(UrllibJsonHttpClient):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def __init__(self, *, cookie_string: str = "", timeout: float = 15.0) -> None:
+        super().__init__(cookie_string=cookie_string, timeout=timeout)
         self._opener.add_handler(HomepageRedirectHandler())
 
-    def get_json(self, url, headers=None):
+    def get_json(self, url: str, headers: Mapping[str, str] | None = None) -> Any:
         if urlsplit(url).hostname == "store.steampowered.com" and re.fullmatch(
                 r"/(?:developer|publisher|dev|pub|curator)/[^/]+/?", urlsplit(url).path):
             return parse_homepage(self._read_payload(url, headers, maximum_bytes=2_000_000))
