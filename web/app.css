@@ -956,6 +956,12 @@ td:first-child { min-width: 0; }
 @media (max-width: 800px) {
   :is(#compare-form, .catalog-search-form) { grid-template-columns: minmax(0, 1fr); }
 }
+/* Leave room for the full list of accepted profile and game identifiers. */
+@media (800px < width <= 1240px) {
+  #compare-form { grid-template-columns: minmax(0, 1fr); }
+  #compare-form .profile-field { max-width: none; }
+  #compare-form .profile-actions { padding-bottom: 0; }
+}
 .cancel-button {
   background: #38291f;
   color: #ffd0ad;
