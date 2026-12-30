@@ -83,8 +83,24 @@ the value can be a profile URL or SteamID, and is blank when unchecked.
 
 ## Wishlist completion
 
-Use **Example price comparison** with **Curated sample of games** (Polish
-proposal **Przykładowe porównanie cen** and **Wybrane gry**). Omit the
+Use **Example price comparison** (Polish proposal **Przykładowe porównanie cen**).
+On the shared example, format the preparation date in the visitor's locale.
+Keep the illustrative data label visible after changes to the currency selection.
+The introduction attributes NBP rates to live comparisons only. The sample uses
+initials when Steam artwork is unavailable and retains accessible Steam links.
+
+| English | Proposed Polish |
+|---|---|
+| Illustrative prices and exchange rates · Prepared {date} | Przykładowe ceny i kursy walut · Dane z {date} |
+| Loading the example comparison… | Wczytywanie przykładowego porównania… |
+| Enter your public Steam profile above to compare your own wishlist. | Wpisz powyżej adres swojego publicznego profilu Steam, aby porównać ceny gier z listy życzeń. |
+| The example could not be loaded. | Nie udało się wczytać przykładu. |
+| Retry example ↻ | Wczytaj przykład ponownie ↻ |
+| Check live prices ↻ | Sprawdź aktualne ceny ↻ |
+| Ready to compare games. | Możesz już porównać ceny gier. |
+| Illustrative discount for this example. | Przykładowa zniżka. |
+
+After a live check, use **Curated sample of games** (**Wybrane gry**). Omit the
 success banner. Keep warnings and identify manually added games in the heading.
 The table footer shows counts only, including any hidden unavailable games.
 

@@ -141,7 +141,7 @@ are not a guarantee that you can buy at another storefront's price.
 
 - **Python 3.15 or newer** on the machine running the backend, with pip and
   support for virtual environments. Browser clients need no Python installation.
-- A web browser and internet access to Steam and NBP.
+- A web browser. Live comparisons also require internet access to Steam and NBP.
 - Your **public Steam wishlist**, or use the built-in example to try the app.
 
 Wishlist comparisons need no Steam sign-in, Steam cookies, or API key when using a numeric
@@ -200,16 +200,19 @@ install your distribution's Python virtual-environment package, then retry.
 
 Open **[http://127.0.0.1:8765](http://127.0.0.1:8765)** in your browser.
 
-A fresh visit automatically compares seven selected games without a profile.
-An existing wishlist comparison is restored first.
+A fresh visit shows seven games with illustrative prices and exchange rates
+for all 37 storefronts. Change currencies, sort, filter or export the example
+without requesting prices or exchange rates. The browser loads thumbnails from
+Steam's image CDN. An existing wishlist comparison is restored first.
 
 1. Enter your 17-digit SteamID64 or your numeric Steam profile URL to compare
    your own public wishlist.
 2. Select a baseline and one or more comparison currencies.
 3. Choose the loading order and click **Compare regional prices**.
 
-The example uses live Steam prices and NBP exchange rates, so it also needs
-internet access. A numeric profile URL has the form
+Choose **Check live prices** to run a real comparison of the example games.
+Adding a game also starts a live comparison of the combined list.
+A numeric profile URL has the form
 `https://steamcommunity.com/profiles/YOUR_STEAMID64/`; replace `YOUR_STEAMID64`
 with your actual ID. The numeric ID `76561198000000000` used in documentation
 and tests is a placeholder, not a supplied demo profile.
@@ -401,6 +404,7 @@ all [frontend test modules](tests/frontend/). To run a single module, use
 ```sh
 node --test tests/test_web_render.cjs
 node --check web/money.js
+node --check web/welcome.js
 node --check web/app.js
 node --check web/creators.js
 node --check web/library.js

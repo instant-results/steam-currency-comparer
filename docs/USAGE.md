@@ -63,18 +63,31 @@ deployed as a public service.
 
 ## Automatic example on a fresh visit
 
-On a fresh visit, the wishlist tab automatically compares seven selected games
-using the current baseline and comparison currencies. The example is labeled and
-uses Steam prices and NBP rates through the normal shared cache. No profile
-is needed, and there is no separate example button.
+On a fresh visit, the wishlist tab loads one shared example for seven games.
+The heading shows the preparation date. The prices, discounts and exchange rates
+are illustrative. The example includes all 37 storefronts, with Poland as the
+default baseline and the United States and Germany selected for comparison.
+Change currencies, filter, sort, remove games or export CSV locally. The browser
+remembers the selection and view in the tab and reloads the shared data on refresh.
+
+**Check live prices** starts a comparison using the displayed currencies and
+the usual Steam and NBP cache rules. Adding a game also starts a comparison
+for the combined selection. Subsequent currency updates use the live job.
+
+The public asset `/welcome.json` contains a version, data kind, preparation date,
+PLN quotes by currency and game prices by storefront. Keep the roster aligned
+with `EXAMPLE_WISHLIST` and include every storefront in `storefronts.json`.
+The browser converts each price from its original currency using both PLN quotes
+and rounds once to baseline precision. Serving the asset never starts a job,
+contacts providers or exposes personal comparisons.
 
 An existing saved wishlist comparison reconnects first, including its retry
 context if the server job has expired. An example never replaces that comparison.
 Saved catalog jobs also reconnect before automatic work, even on hidden tabs.
 If another comparison is running, the example waits until work finishes and the
 wishlist tab is visible. Typing a profile dismisses a pending example; submit
-**Compare regional prices** to compare your own wishlist. A failed or cancelled
-example is retried only with **Retry comparison**.
+**Compare regional prices** to compare your own wishlist. If the example cannot
+load, **Retry example** requests the shared data again. The profile form stays usable.
 The information button beside **Recheck prices** explains how long prices can
 be reused. Its link opens the price and exchange-rate section in **Methodology
 & Details**. The same help is available on Developers and Publishers.
@@ -109,14 +122,15 @@ comparison. It updates the current tab. Other tabs keep their own comparisons;
 the displayed-currency captions identify the selection used by their results.
 Currency changes during loading are disabled across all tabs.
 
-The previous comparison remains visible while a separate job prepares the update.
+The shared welcome example updates locally. For live comparisons, the previous
+comparison remains visible while a separate job prepares the update.
 Its rows, headings, exchange rates, statistics and CSV remain together until the
 update reaches complete or partial completion, when the new snapshot replaces them.
 Search, filters, sorting, scroll position, expanded catalogs, credit-column mode
 and the best-offer checkbox are preserved. Search/filter/sort and CSV remain usable
 while an update runs; exported data always describes the displayed comparison.
 
-Wishlist/example updates normally use the retained game list and loading order
+Live wishlist and example updates normally use the retained game list and loading order
 without fetching the wishlist again while the source job remains available.
 Catalog updates deduplicate all loaded product IDs for retrieval, then keep their
 original groups and display order. Both default prices and best offers reuse the
@@ -910,8 +924,9 @@ are separate fields. Timestamps use UTC. A cache check does not imply a new NBP
 request. Older in-memory results without timestamps export blank fields; run a
 new comparison after restarting the server to obtain them. PLN identity conversion
 has no NBP timestamps. Example exports carry an `example_data` flag identifying the
-curated game selection; their prices and exchange rates come from the same live
-and cached sources as normal comparisons.
+curated game selection. The shared example marks prices and rates as illustrative
+and leaves NBP publication and retrieval fields blank. Live example checks use
+the same sources as normal comparisons.
 
 Wishlist comparisons now refresh older price-cache entries missing credits, then
 reuse the enriched cache. Already completed results from an older server may still
@@ -1097,7 +1112,7 @@ resumes. Invalid cursors also trigger a full refresh.
 
 ## Backend currency changes after loading
 
-The browser uses this endpoint for wishlist/example updates. Programmatic clients
+The browser uses this endpoint for live wishlist and example updates. Programmatic clients
 can submit a same-origin JSON POST to `/api/jobs/{id}/currencies` with the source
 job's bearer token and a body such as `{"home":"us","regions":["pl","gb"]}`.
 The 37 supported storefronts and one-to-36 alternatives limit apply; omitted
