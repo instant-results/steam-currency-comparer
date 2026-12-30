@@ -12,22 +12,29 @@ uniformity filters, an interactive price summary and responsive results.
 Catalog searches can now jump directly to an added organization. See the
 [usage guide](USAGE.md#developer-and-publisher-catalogs) for the current behavior.
 
-## Backend progress (unreleased)
+## Completed in 0.14.0
 
-- **Completed**. Live comparisons share one unfinished job per anonymous browser
+- Explore a seven-game example across all 37 storefronts before requesting
+  live prices. The footer links to the Privacy & Cookies notice.
+- Longer comparisons give waiting jobs a turn between pricing batches.
+  Each comparison retains its progress and loading order.
+- Live comparisons share one unfinished job per anonymous browser
   session. Job access continues to require a private bearer token.
-- **Completed**. Unchanged progress checks return an empty response. Active
+
+## Completed in 0.13.0
+
+- Unchanged progress checks return an empty response. Active
   wishlist comparisons send newly checked rows through completion. Removing
   a game locally preserves incremental polling. Currency updates skip finalized
   exclusions and leave the original result intact.
-- **Completed**. Wishlist currency updates and manual additions download
+- Wishlist currency updates and manual additions download
   progress while the previous table stays visible, then fetch the final result.
-- **Completed**. Finished comparisons use compressed rows and a larger
+- Finished comparisons use compressed rows and a larger
   retention budget. Discarded results no longer use capacity needed by other
   comparisons.
-- **Completed**. Cancelling a queued comparison frees its slot immediately
+- Cancelling a queued comparison frees its slot immediately
   so the same user can submit again when capacity permits.
-- **Completed**. Price comparisons reuse a SQLite connection while each cache
+- Price comparisons reuse a SQLite connection while each cache
   update commits independently.
 
 ## Completed in 0.11.0
