@@ -1386,11 +1386,26 @@ function renderRates(rates, target) {
     target.append(node("p", waiting ? "Rates appear when you run a comparison." : "Loading exchange rates…", "rate-placeholder"));
   }
 }
-async function request(path, {onResponse, ...options} = {}) {
+function request(path, options = {}) {
+  const startsJob = options.method === "POST" && (["/api/jobs", "/api/creator-jobs", "/api/library-jobs"].includes(path)
+    || path.endsWith("/currencies"));
+  const send = () => sendRequest(path, options, startsJob);
+  // Serialize just the submission across tabs so simultaneous first starts
+  // cannot each install a different cookie. Polling and cancellation stay free.
+  if (startsJob && window.navigator?.locks) return window.navigator.locks.request("polisher-job-admission", send);
+  return send();
+}
+
+async function sendRequest(path, {onResponse, ...options}, allowSessionRetry) {
   const response = await fetch(path, {cache: "no-store", ...options,
     headers: {"Content-Type": "application/json", ...options.headers}});
   if (response.status === 304 && options.headers?.["If-None-Match"]) return null;
   const data = await response.json();
+  // Only this explicit pre-admission response is safe to repeat. The browser
+  // sends the new HttpOnly cookie automatically, including after a restart.
+  if (allowSessionRetry && response.status === 428 && data.error_code === "session_required") {
+    return sendRequest(path, {onResponse, ...options}, false);
+  }
   if (!response.ok) {
     const error = new Error(data.error || "The request could not be completed.");
     error.status = response.status;
