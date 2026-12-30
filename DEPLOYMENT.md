@@ -41,6 +41,11 @@ use a writable persistent data directory such as `/var/lib/steam-price-polisher`
 The service account must be able to write to that directory. Mount this directory
 on persistent storage if deploying a container.
 
+Serve the static privacy notice at `/privacy` alongside the app. Before hosting,
+review the notice for the actual operator, privacy contact, hosting and proxy logs,
+retention, applicable legal bases and user rights. Check whether any storage
+requires prior consent. The footer link provides information and collects no consent.
+
 Place the service behind an HTTPS reverse proxy. Preserve the public Host
 header, set request/body/time limits, and rate-limit job creation at the proxy.
 `WEB_ORIGIN` must exactly match the public scheme and hostname (including a

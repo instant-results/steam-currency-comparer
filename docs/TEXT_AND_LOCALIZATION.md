@@ -15,6 +15,18 @@ Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
 22 gry. Check diacritics, wrapping, alignment and touch targets in both
 languages on desktop and narrow screens.
 
+## Privacy notice
+
+The footer link **Privacy & Cookies** opens the static notice in a new tab.
+The accessible name includes “(opens in a new tab)”. Use **Prywatność i pliki cookie**
+and “(otwiera się w nowej karcie)” for Polish review. Keep the arrow decorative
+and allow the link to wrap below the project description on narrow screens.
+
+Keep the notice in `web/privacy.html` independent of app scripts. Explain
+the session cookie and tab storage separately. Distinguish direct artwork
+requests from server requests for searches, comparisons and rates. Update
+the notice when the app’s storage, service providers or retention change.
+
 ## Browser session notices
 
 Use the existing accessible status area. Give the next action in the same
@@ -408,7 +420,11 @@ Game-title arrow styling remains a separate typography decision.
 ## Shared profile and game input
 
 The wishlist input label is "Steam profile, game ID, store URL or game name".
-Its help text is "Load a public wishlist, or add individual games to this comparison."
+Its placeholder is “Profile URL, SteamID64, App ID, store URL or game name” (“URL profilu, SteamID64, App ID, URL sklepu lub nazwa gry”).
+On phones, shorten this to “SteamID64, App ID or game” (“SteamID64, App ID lub gra”).
+The hint reads “Enter a profile URL or 17-digit SteamID64 to load a public wishlist.”
+For Polish review, use “Aby wczytać publiczną listę życzeń, wpisz adres profilu lub 17-cyfrowy SteamID64.”
+The ID loads a wishlist directly. Name searches in this field find games.
 When profile results are present, replace it with "Loaded wishlist: {profile}" (Polish
 "Wczytana lista życzeń: {profile}"). Adding games or editing the input preserves this attribution.
 The submit label follows the input: "Compare regional prices", "Search games" or
