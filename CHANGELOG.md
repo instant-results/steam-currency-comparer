@@ -2,12 +2,25 @@
 
 ## Unreleased
 
-- Run strict backend type checks for Linux, Windows and macOS code paths
-  on pull requests targeting `main` and pushes to `main`.
-- Raise the minimum Python version to 3.15 for the backend and command-line
-  tool. Recreate older virtual environments and reinstall dependencies.
+## 0.13.0 — 2026-12-30
+
+### Upgrade
+
+- The backend and command-line tool now require Python 3.15 or newer.
+  Recreate older virtual environments and reinstall dependencies.
+
+### Search and filters
+
+- Combine the interactive price summary with availability and discount uniformity
+  filters across Wishlist, Developers and Publishers.
+- Show the loaded wishlist below the input and group currency actions together.
+- Add catalog search across loaded titles and direct navigation from organization
+  matches. Keep free products optional and exclude them from statistics on price
+  differences and from catalog CSV exports.
+
+### Comparison results and reliability
+
 - Close failed upstream HTTP responses promptly while preserving retry information.
-- Fix preview server lifecycle tests in Windows virtual environments.
 - Download only progress while updating wishlist currencies or adding games.
   The current table stays visible until the replacement results are ready.
 - Keep wishlist removals in the browser tab so checking prices can continue
@@ -29,12 +42,14 @@
   sorting, catalog statistics and CSV exports.
 - Report cancellations during exchange-rate retrieval as cancelled comparisons
   instead of service failures.
-- Combine the interactive price summary with availability and discount uniformity
-  filters across Wishlist, Developers and Publishers.
-- Show the loaded wishlist below the input and group currency actions together.
-- Add catalog search across loaded titles and direct navigation from organization
-  matches. Keep free products optional and exclude them from statistics on price
-  differences and from catalog CSV exports.
+
+### Backend development
+
+- Separate job management, discovery, request validation and result assembly
+  from HTTP handling.
+- Run strict backend type checks for Linux, Windows and macOS code paths
+  on pull requests targeting `main` and pushes to `main`.
+- Fix preview server lifecycle tests in Windows virtual environments.
 
 ## 0.12.0 — 2026-12-20
 
