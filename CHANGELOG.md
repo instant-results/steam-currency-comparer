@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.14.0 — 2026-12-30
+
 - Give waiting comparisons a turn during long price checks so shorter lists
   can finish sooner. Each comparison keeps its progress and selected order.
 - Show a shared seven-game example with illustrative prices and exchange

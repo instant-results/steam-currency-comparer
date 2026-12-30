@@ -1,6 +1,6 @@
 # Steam Currency Comparer
 
-**Version: 0.13.0** · Beta for local use.
+**Version: 0.14.0** · Beta for local use.
 
 Upgrading from 0.12.0 requires Python 3.15 or newer. If your virtual environment
 uses an older Python version, recreate it and reinstall the dependencies.
