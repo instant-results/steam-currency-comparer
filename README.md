@@ -348,6 +348,32 @@ After authorization, `job_polling.py` handles ETags and wishlist cursors.
 It captures each response and its revision under the job lock, then releases
 the lock before decoding retained rows. See the [polling protocol](docs/USAGE.md#polling-a-comparison).
 
+### Backend type checks
+
+From the repository root, install the development dependencies and run mypy.
+The development requirements include the web dependencies. Running the app
+does not require mypy.
+
+```powershell
+# Windows
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m mypy
+```
+
+```sh
+# macOS / Linux
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m mypy
+```
+
+[mypy.ini](mypy.ini) selects the backend package, preview server and CLI.
+The check also examines function bodies without annotations. Add
+`--disallow-untyped-defs` to list missing or incomplete signatures as well.
+Existing diagnostics give these commands a nonzero exit status while the
+annotation work is in progress.
+
+### Tests
+
 Run the Python suite with your virtual environment's interpreter:
 
 ```powershell
