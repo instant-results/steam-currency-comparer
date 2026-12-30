@@ -223,6 +223,9 @@ installation if the project's dependencies change.
 
 ## What to expect
 
+- **One live comparison at a time per browser session.** Tabs share this
+  limit. People using separate browsers on the same Wi-Fi can each submit.
+  If a comparison is active, wait for it to finish or cancel it in its original tab.
 - **Public wishlists only**, with at most 1,000 games per comparison in the web app.
 - **More storefronts take more time.** Steam requests are paced at 1.5-second
   intervals and data is retrieved in batches. A cold 100-game window across all
@@ -270,6 +273,11 @@ settings that must be supplied as environment variables.
 The web app keeps its price cache and diagnostic logs in `.steam-price-polisher/`
 by default. The cache stores regional prices and exchange rates, not
 profile-to-wishlist links. Logs exclude profiles, API keys, cookies, and job tokens.
+Starting a live comparison requires a first-party session cookie. It contains
+a random signed identifier used to limit queued and running comparisons.
+The example works with cookies blocked. Restarting the server invalidates
+the cookie. The browser obtains a new one on the next live comparison.
+
 The browser tab stores the current profile and job-access token in session storage,
 plus separate developer and publisher results and catalog positions. Wishlist
 results and profile attribution are held temporarily in server memory. Previously

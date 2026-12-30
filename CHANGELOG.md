@@ -5,6 +5,8 @@
 - Show a shared seven-game example with illustrative prices and exchange
   rates across all 37 storefronts. Explore currencies immediately and choose
   **Check live prices** to start a comparison.
+- Allow people on the same network to submit comparisons independently.
+  Live comparisons use a session cookie to share one queue slot across browser tabs.
 
 ## 0.13.0 — 2026-12-30
 

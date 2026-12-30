@@ -15,6 +15,16 @@ Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
 22 gry. Check diacritics, wrapping, alignment and touch targets in both
 languages on desktop and narrow screens.
 
+## Browser session notices
+
+Use the existing accessible status area. Give the next action in the same
+message and allow wrapping on narrow screens. Polish text is for review.
+
+| State | English | Polish |
+| --- | --- | --- |
+| Session busy | A comparison is already running in this browser. Wait for it to finish or cancel it in its original tab. | W tej przeglądarce trwa już porównanie. Poczekaj na jego zakończenie lub anuluj je w karcie, w której je rozpoczęto. |
+| Session cookie unavailable | Allow cookies for this site to start a live comparison. | Aby rozpocząć porównanie aktualnych cen, zezwól tej witrynie na używanie plików cookie. |
+
 ## Product credits
 
 Wishlist and owned-library credits appear below the game's artwork/title, in this order:

@@ -14,6 +14,8 @@ Catalog searches can now jump directly to an added organization. See the
 
 ## Backend progress (unreleased)
 
+- **Completed**. Live comparisons share one unfinished job per anonymous browser
+  session. Job access continues to require a private bearer token.
 - **Completed**. Unchanged progress checks return an empty response. Active
   wishlist comparisons send newly checked rows through completion. Removing
   a game locally preserves incremental polling. Currency updates skip finalized
@@ -63,9 +65,8 @@ arrows stay centered in both credit modes. See the usage and design references.
 - Shared profile/game input, anonymous name search, additions and immediate-or-queued
   execution with no batching timer. Persistent selections, manual CSV attribution
   and removal/re-addition support.
-- Active-work capacity separated from completed-result retention. Public session
-  ownership, fair scheduling and measured abuse limits remain deployment work;
-  see DEPLOYMENT.md. No publication or deployment is implied.
+- Active-work capacity separated from completed-result retention. Fair scheduling
+  and measured abuse limits remain deployment work. See DEPLOYMENT.md.
 
 ## Completed in 0.8.0
 
