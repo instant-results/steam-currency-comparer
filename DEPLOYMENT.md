@@ -117,12 +117,13 @@ are not part of the agreed direction. Hosting and advertising are not implemente
 
 The current code still needs a focused service-readiness review:
 
-- Address long jobs blocking the single worker, with measured scan limits and
-  queue fairness. More replicas require shared job state and Steam pacing.
+- Validate [comparison turns](docs/USAGE.md#comparison-turns) under sustained
+  traffic. Include slow discovery, retries and memory held by suspended jobs
+  when choosing scan limits. More replicas require shared job state and Steam pacing.
 - Completed-result retention is separate from active-work admission. Measure real
   process-memory use and tune the snapshot budget on the deployment host.
 - Evaluate broader IP and global abuse limits. Add operation-specific search and HTTP
-  burst limits, measured work budgets, and fair scheduling before public hosting.
+  burst limits and measured work budgets before public hosting.
   Removing the old three-starts-per-minute quota is not a complete public abuse policy.
 - Review throttling and retry behavior. Web retries cap delays at 15 seconds,
   including numeric upstream `Retry-After` values; date-form values are not parsed.

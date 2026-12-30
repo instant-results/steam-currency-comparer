@@ -349,11 +349,13 @@ authorization. `validation.py` validates decoded search, comparison, currency
 change and removal requests. It turns comparison settings into a `JobSubmission`
 with defaults for each source.
 
-In `jobs.py`, `JobManager` manages the queue and result retention, while each
-`Job` coordinates worker pickup, cancellation and completion. Only finished
+In `jobs.py`, `JobManager` rotates waiting comparisons through one worker.
+Each `Job` keeps its progress and session slot between turns. Only finished
 jobs expire. The default runner in `job_runner.py` coordinates discovery,
-exchange rates and price analysis. Search and comparison requests share the
-same Steam request gate.
+exchange rates and price analysis. It releases its SQLite connection before
+yielding to another comparison. Search and comparison requests share the
+same Steam request gate. See [comparison turns](docs/USAGE.md#comparison-turns)
+and the [scheduling tests](tests/test_fair_scheduling.py).
 [Lifecycle tests](tests/test_job_lifecycle.py) inject a runner and disable the
 background worker to exercise the queue without HTTP requests.
 
