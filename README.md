@@ -47,8 +47,9 @@ choices sit above the result filters.
   Selection cards include circular flags; EUR uses the EU flag while Germany
   remains its representative storefront.
   See the [supported storefronts](docs/STOREFRONTS.md).
-- When Steam restricts a selected edition, a verified direct parent can
-  supply its own local price. Hover over, focus or tap the artwork or title
+- When Steam restricts a selected edition, a verified regional edition
+  linked in either direction can supply its own local price.
+  Hover over, focus or tap the artwork or title
   to see which countries share a Steam App ID and which is the baseline.
   Removing the game still acts on the ID you selected.
   See [regional editions](docs/USAGE.md#regional-editions).

@@ -20,7 +20,7 @@ languages on desktop and narrow screens.
 Use the same styled tooltip for every comparison row. For a single ID,
 show the number on the left and **Steam App ID** (**ID aplikacji Steam**)
 on the right. Omit the native browser title. For a separate store destination
-or verified parent, show
+or verified regional edition, show
 **Steam App IDs** (**Identyfikatory aplikacji Steam**) in a floating tooltip
 on hover, keyboard focus or first tap of the title or artwork. Leave row
 height unchanged. Use plain text and keep the original Steam link on the
