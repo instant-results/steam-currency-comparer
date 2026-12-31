@@ -47,6 +47,7 @@ def poll_job(job: Job, if_none_match: str = "", cursor: str = "", *,
              progress_only: bool = False) -> tuple[str, JobData | JobProgress | bytes | None]:
     """Capture a tag and matching payload together. None means HTTP 304."""
     with job.lock:
+        job.advance_deadlines()
         incremental = bool(cursor) and job.is_wishlist and not job.previous_job_id
         progress = progress_only and not cursor and job.is_wishlist and not job.is_terminal
         offset = 0

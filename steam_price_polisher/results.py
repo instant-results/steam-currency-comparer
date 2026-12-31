@@ -8,7 +8,7 @@ from typing import Literal, NotRequired, TypedDict, cast
 from .analysis import AnalysisProgress, STEAM_WISHLIST_ORDERS
 from .discovery import DiscoveryFailure, DiscoveryRequest
 from .http_client import NETWORK_ACCESS_MESSAGE, is_network_access_denied
-from .models import DefaultPrice, ExchangeRate, PriceFields, PurchaseOffer
+from .models import DefaultPrice, ExchangeRate, PriceFields, PurchaseOffer, SkipCategory
 
 ORDER_MESSAGES = {
     "priority": "Comparing games in personal priority order…",
@@ -80,6 +80,9 @@ class ComparisonRow(TypedDict):
     best_offers: dict[str, PurchaseOffer] | None
     metadata_source: str | None
     default_prices: dict[str, DefaultPrice] | None
+    storefront_evidence: dict[str, dict[str, object]] | None
+    claim_deadlines: dict[str, int] | None
+    recheck_regions: NotRequired[list[str]]
     manually_added: bool
     creator_ids: NotRequired[list[str]]
     source_summary: str
@@ -154,6 +157,25 @@ def comparison_row(progress: AnalysisProgress, *, manually_added: bool, creator_
         row["skipped"]["reason"] = progress.skipped.category.label
     # asdict deep-copies nested data but erases field names from its static type.
     return cast(ComparisonRow, row)
+
+
+def expire_claims(row: ComparisonRow, now: float) -> ComparisonRow:
+    """Project a snapshot without mutating retained rows or erasing historical evidence."""
+    expired = [country for country, end in (row.get("claim_deadlines") or {}).items() if now >= end]
+    if not expired:
+        return row
+    defaults = {k: v for k, v in (row.get("default_prices") or {}).items() if k not in expired}
+    offers = dict(row.get("best_offers") or {})
+    for country in expired:
+        offers[country] = {"status": "expired"}
+    reason = SkipCategory.RECHECK_REQUIRED
+    skipped: SkippedFields = {
+        "app_id": row["app_id"], "name": row["name"], "category": reason.value,
+        "reason": reason.label, "region": expired[0], "retryable": True,
+    }
+    return {**row, "comparison": None, "best_offer_comparison": None, "is_free": False,
+            "default_prices": defaults, "best_offers": offers, "skipped": skipped,
+            "recheck_regions": expired}
 
 
 def offer_warning(rows: Iterable[ComparisonRow]) -> str | None:

@@ -48,16 +48,21 @@ cached if later work fails or is cancelled.
 
 ## Cache and progress
 
-Schema 7 introduced independent regional metadata and offer observations; the
-current schema is 9, also retaining calculated-discount provenance and complete
-rate-table fetch times. Existing price/rate tables remain compatible.
+Schema 7 introduced independent regional metadata and offer observations.
+Schema 10 stores the original quote, listing and offer evidence alongside
+the interpreted fields. It preserves calculated-discount provenance and
+complete rate-table fetch times. Existing entries keep their ages and leave
+unrecorded fields unknown.
 Metadata is English and country-contextual,
 with a 24-hour TTL. Offers, including known absence, have a 15-minute TTL.
 Default prices retain one hour normally, 15 minutes on sale, one hour for missing
 prices, and six hours for unavailable apps. Fresh legacy prices can be enriched
 without resetting their fetch time. Missing credits are known empty lists after
 a successful metadata response; unrequested/failed metadata remains unknown.
-Restricted metadata cannot overwrite a known successful record.
+An access denial retains earlier credits with their original age and replaces
+the previous listing flags. A known free-to-keep deadline caps the associated
+observations, including stale fallback. Refreshing only the selected offer
+cannot renew an older default quote.
 
 Default prices and best offers may use labeled stale observations on temporary
 errors. Local denial cannot be hidden by stale fallback. No profile-to-game or

@@ -23,6 +23,7 @@ from .models import (
 )
 from .price_service import CachedPriceService, PriceLookup
 from .steam_access import SteamAccessError
+from .storefront_evidence import StorefrontEvidence
 from .offer_selection import primary_price
 
 STEAM_WISHLIST_ORDERS = {"top_selling": 5, "release_date": 6, "review_score": 7}
@@ -47,6 +48,8 @@ class AnalysisProgress:
     best_offers: dict[str, PurchaseOffer] | None = None
     metadata_source: str | None = None
     default_prices: dict[str, DefaultPrice] | None = None
+    storefront_evidence: dict[str, StorefrontEvidence] | None = None
+    claim_deadlines: dict[str, int] | None = None
 
     @property
     def status(self) -> str:
@@ -226,6 +229,9 @@ class AnalysisRunner:
             for position, item in enumerate(window):
                 service.provider.check()
                 progress = self._analyze_game(offset + position + 1, len(ordered), item, rates)
+                evidence = {r.region: service.storefront_evidence(item.app_id, r.region) for r in regions}
+                deadlines = {country: end for country, facts in evidence.items()
+                             if (end := facts.claim_deadline) is not None}
                 offers = service.best_offers(item.app_id, regions)
                 defaults: dict[str, DefaultPrice] = {}
                 for region in regions:
@@ -245,7 +251,7 @@ class AnalysisRunner:
                         offer["amount_in_home"] = displayed_amount(
                             offer["price"]["amount"], self._home.currency, factor
                         )
-                    if progress.comparison is None and region.region in defaults:
+                    if (progress.comparison is None or deadlines) and region.region in defaults:
                         # Partial rows can still be completed by selecting a package.
                         price = defaults[region.region]
                         price["amount_in_home"] = displayed_amount(price["amount"], self._home.currency, factor)
@@ -258,7 +264,7 @@ class AnalysisRunner:
                 # Attribute shared physical requests once, to the window's first row.
                 yield replace(progress, live_requests=requests if position == 0 else 0,
                     best_offer_comparison=best, best_offers=offers,
-                    default_prices=defaults,
+                    default_prices=defaults, storefront_evidence=evidence, claim_deadlines=deadlines or None,
                     metadata_source=metadata.get("source") if metadata else None,
                     name=(metadata.get("name") if metadata else None) or progress.name,
                     developers=tuple(metadata["developers"]) if metadata else progress.developers,

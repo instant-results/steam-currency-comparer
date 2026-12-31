@@ -363,13 +363,8 @@ class CachedBatchPriceService:
         yield from self.prepare_steps(ids, (region,))
         self.prefetched_lookups = dict(self.lookups)
 
-    def _fresh(self, cached: PriceCacheEntry) -> bool:
-        price = cached.result.price
-        return (self.clock() - cached.fetched_at <= _price_ttl(cached.result)
-                and (not price or price.base_amount is not None))
-
     def prepare_metadata(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
-        stale: dict[str, tuple[PurchaseOffer, float]] = {}
+        stale: dict[str, PurchaseOffer] = {}
 
         def missing(app_id: str) -> bool:
             key = (app_id, region.region)
@@ -382,14 +377,19 @@ class CachedBatchPriceService:
             listing: Observation[ListingEvidence] = Observation()
             selected: Observation[OfferEvidence] = Observation()
             if meta:
-                listing = record.listing.cached(meta[1], self.metadata_ttl, stale=now - meta[1] > self.metadata_ttl)
-                self.metadata[key] = {**meta[0], 'source': listing.origin or 'cache'}
-            if offer and offer[0].get('currency') == region.currency:
-                stale[app_id] = offer
-                selected = record.offer.cached(offer[1], OFFER_TTL, stale=now - offer[1] > OFFER_TTL)
-            self._evidence[key] = replace(record, listing=listing, offer=selected)
+                listing = Observation[ListingEvidence].cached(
+                    meta.evidence, meta.fetched_at, self.metadata_ttl, meta.claim_ends, now)
+                credits_at = meta.payload.get('credits_observed_at', meta.fetched_at)
+                self.metadata[key] = {**meta.payload, 'credits_observed_at': credits_at,
+                                      'source': 'stale cache' if now - credits_at > self.metadata_ttl else 'cache'}
+            if offer and offer.payload.get('currency') == region.currency:
+                selected = Observation[OfferEvidence].cached(
+                    offer.evidence, offer.fetched_at, OFFER_TTL, offer.claim_ends, now)
+                if not selected.expired(now):
+                    stale[app_id] = offer.payload
+            self._evidence[key] = record.with_browse(listing, selected)
             if offer and selected.origin == 'cache':
-                self.offers[key] = {**offer[0], 'source': 'cache'}
+                self.offers[key] = {**offer.payload, 'source': 'cache'}
             else:
                 self.offers.pop(key, None)
             return key not in self.offers or listing.origin != 'cache'
@@ -411,34 +411,33 @@ class CachedBatchPriceService:
                     previous = stale.get(app_id)
                     if not isinstance(value, SteamTemporaryError) and self.metadata.get(key, {}).get('source') == 'stale cache':
                         self.metadata.pop(key, None)
-                    if isinstance(value, SteamTemporaryError) and previous and previous[0].get('currency') == region.currency:
-                        self.offers[key] = {**previous[0], 'source': 'stale cache'}
+                    if isinstance(value, SteamTemporaryError) and previous and not record.offer.expired(now):
+                        self.offers[key] = {**previous, 'source': 'stale cache'}
                     else:
                         self.offers[key] = {'status': value.category.value}
                     continue
                 metadata = value['metadata']
-                listed_at = self.clock()
-                if metadata is None and not self.metadata.get(key, {}).get('name'):
-                    listed_at = self.cache.put_observation('metadata', *key, {'unavailable': True})
-                if metadata is not None:
-                    listed_at = self.cache.put_observation('metadata', *key, metadata)
-                    self.metadata[key] = {**metadata, 'source': 'live'}
+                terms = value['offer_evidence']
+                end = terms.claim_deadline
+                # Denial supersedes listing flags but cannot renew or erase earlier credits.
+                saved: GameMetadata = metadata if metadata is not None else {'unavailable': True}
+                credits = self.metadata.get(key)
+                if metadata is None and credits and credits.get('name'):
+                    saved = {**credits, 'unavailable': True}
+                    saved.pop('is_free', None)
+                    saved.pop('source', None)
+                listed_at = self.cache.put_observation('metadata', *key, saved, value['listing'], end)
+                source = credits.get('source', 'cache') if metadata is None and credits else 'live'
+                self.metadata[key] = {**saved, 'source': source}
+                listing = Observation(value['listing'], 'live', listed_at, listed_at + self.metadata_ttl).capped(end)
                 live: PurchaseOffer = {**value['offer'], 'currency': region.currency}
                 self.offers[key] = {**live, 'source': 'live'}
-                terms = value['offer_evidence']
                 if live['status'] == 'invalid_response':
                     selected = Observation(terms, 'live', listed_at).failed(SkipCategory.INVALID_RESPONSE, False, listed_at)
                 else:
-                    offered_at = self.cache.put_observation('offer', *key, live)
-                    deadline = offered_at + OFFER_TTL
-                    if terms.is_free_to_keep and terms.free_to_keep_ends is not None:
-                        deadline = min(deadline, terms.free_to_keep_ends)
-                    selected = Observation(terms, 'live', offered_at, deadline)
-                listing = Observation(value['listing'], 'live', listed_at, listed_at + self.metadata_ttl)
-                if listing.value and listing.value.result_code == 15:
-                    listing = listing.failed('access_denied', False, listed_at)
-                    selected = selected.failed('access_denied', False, listed_at)
-                self._evidence[key] = replace(record, listing=listing, offer=selected)
+                    offered_at = self.cache.put_observation('offer', *key, live, terms, end)
+                    selected = Observation(terms, 'live', offered_at, offered_at + OFFER_TTL).capped(end)
+                self._evidence[key] = record.with_browse(listing, selected)
 
     def prepare(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> None:
         for _ in self.prepare_steps(ids, regions):
@@ -459,10 +458,10 @@ class CachedBatchPriceService:
                 cached = self.cache.get_price(app_id, region.region, region.currency)
                 record = self._record(app_id, region)
                 if cached is not None:
-                    fresh = self._fresh(cached)
-                    quote = record.quote.cached(cached.fetched_at, _price_ttl(cached.result), stale=not fresh)
-                    self._evidence[key] = replace(record, quote=quote)
-                    if fresh:
+                    quote = Observation[QuoteEvidence].cached(
+                        cached.result.quote, cached.fetched_at, _price_ttl(cached.result), cached.claim_ends, self.clock())
+                    self._evidence[key] = replace(record, quote=quote, previous_quote=None)
+                    if quote.origin == 'cache' and (not cached.result.price or cached.result.price.base_amount is not None):
                         self.lookups[key] = PriceLookup(cached.result, 'cache')
                         return False
                 stale[app_id] = cached
@@ -479,20 +478,25 @@ class CachedBatchPriceService:
                     record = self._evidence[key]
                     quote: Observation[QuoteEvidence]
                     previous = stale[app_id]
-                    if isinstance(value, SteamTemporaryError) and previous:
+                    previous_quote = None
+                    if isinstance(value, SteamTemporaryError) and previous and not record.quote.expired(self.clock()):
                         lookup = PriceLookup(previous.result, 'stale cache')
                         quote = record.quote.failed(value.category, value.retryable, self.clock())
                     elif isinstance(value, SteamAccessError):
                         lookup = value
                         now = self.clock()
-                        quote = Observation(value.quote, 'live', now if value.quote else None)
+                        if previous and value.quote is not None:
+                            # A rejected currency has its own amounts and timestamp.
+                            previous_quote = record.quote
+                        quote = (record.quote if previous and value.quote is None
+                                 else Observation(value.quote, 'live', now if value.quote else None))
                         quote = quote.failed(value.category, value.retryable, now)
                     else:
                         fetched_at = self.cache.put_price(app_id, region.region, region.currency, value)
                         quote = Observation(value.quote, 'live', fetched_at, fetched_at + _price_ttl(value))
                         lookup = PriceLookup(value, 'live')
                     self.lookups[key] = lookup
-                    self._evidence[key] = replace(record, quote=quote)
+                    self._evidence[key] = replace(record, quote=quote, previous_quote=previous_quote)
             yield from self.prepare_metadata(ids, region)
         self.window_requests = self.provider.attempts - started
 
@@ -500,21 +504,28 @@ class CachedBatchPriceService:
         value = self.lookups[(app_id, region)]
         if isinstance(value, SteamAccessError):
             raise value
+        evidence = self.storefront_evidence(app_id, region)
+        if evidence.quote.expired(self.clock()):
+            raise SteamAccessError(SkipCategory.RECHECK_REQUIRED.label, app_id=app_id, region=region,
+                                   category=SkipCategory.RECHECK_REQUIRED, retryable=True)
         meta = self.metadata.get((app_id, region))
         # The legacy catalog flag describes a free product. A priced listing can
         # independently report free access, including a trial or a timed claim.
         if meta and meta.get('name'):
             value = replace(value, result=replace(value.result, game_name=meta['name'],
-                is_free=meta.get('is_free') if not value.result.price else False,
+                is_free=meta.get('is_free') if not value.result.price and not evidence.listing.expired(self.clock()) else False,
                 developers=tuple(meta['developers']), publishers=tuple(meta['publishers'])))
         if value.result.price and value.result.price.base_amount is not None:
             value = replace(value, result=replace(value.result, price=normalize_discount(value.result.price)))
-        return replace(value, evidence=self.storefront_evidence(app_id, region))
+        return replace(value, evidence=evidence)
 
     def best_offers(self, app_id: str, regions: Sequence[RegionConfig]) -> dict[str, PurchaseOffer]:
         output = {}
         for region in regions:
             value: PurchaseOffer = self.offers.get((app_id, region.region), {'status': 'unavailable'}).copy()
+            evidence = self.storefront_evidence(app_id, region.region)
+            if evidence.offer.expired(self.clock()):
+                value = {'status': 'expired'}
             default = self.lookups.get((app_id, region.region))
             if isinstance(default, SteamAccessError) and default.category is SkipCategory.REGION_MISMATCH:
                 value = {'status': 'region_mismatch'}

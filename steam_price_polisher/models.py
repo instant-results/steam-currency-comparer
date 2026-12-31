@@ -73,6 +73,7 @@ class GameMetadata(TypedDict, total=False):
     developers: list[str]
     publishers: list[str]
     unavailable: bool
+    credits_observed_at: float
     source: str
 
 
@@ -209,6 +210,7 @@ class SkipCategory(str, Enum):
     INVALID_RESPONSE = "invalid_response"
     REGION_MISMATCH = "region_mismatch"
     REQUEST_FAILURE = "request_failure"
+    RECHECK_REQUIRED = "recheck_required"
 
     @property
     def label(self) -> str:
@@ -220,6 +222,7 @@ class SkipCategory(str, Enum):
             SkipCategory.INVALID_RESPONSE: "Invalid Steam responses",
             SkipCategory.REGION_MISMATCH: "Region/currency mismatches",
             SkipCategory.REQUEST_FAILURE: "Permanent request failures",
+            SkipCategory.RECHECK_REQUIRED: "Offer ended. Recheck prices.",
         }[self]
 
     @property
@@ -227,6 +230,7 @@ class SkipCategory(str, Enum):
         return self not in {
             SkipCategory.NO_REGIONAL_PRICE,
             SkipCategory.APP_UNAVAILABLE,
+            SkipCategory.RECHECK_REQUIRED,
         }
 
 

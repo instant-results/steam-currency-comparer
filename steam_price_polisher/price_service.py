@@ -64,6 +64,8 @@ class CachedPriceService:
         expected_currency: str,
     ) -> PriceLookup:
         cached = self._cache.get_price(app_id, region, expected_currency)
+        if cached is not None and cached.claim_ends is not None and self._clock() >= cached.claim_ends:
+            cached = None
         if cached is not None:
             ttl = {
                 PriceStatus.AVAILABLE: self._price_ttl,
@@ -95,7 +97,8 @@ class CachedPriceService:
                 expected_currency,
             )
         except SteamTemporaryError:
-            if cached is not None and self._use_stale_on_error:
+            if (cached is not None and self._use_stale_on_error
+                    and (cached.claim_ends is None or self._clock() < cached.claim_ends)):
                 emit("cache_access", cache_kind="price", source="stale cache")
                 return PriceLookup(cached.result, "stale cache")
             raise

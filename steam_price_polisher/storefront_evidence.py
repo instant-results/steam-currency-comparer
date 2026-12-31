@@ -48,6 +48,13 @@ class OfferEvidence:
     free_to_keep_base_package: int | None = None
     free_with_master_sub_appid: int | None = None
 
+    @property
+    def claim_deadline(self) -> int | None:
+        if (self.status == "available" and self.kind == "package" and self.is_free_to_keep
+                and self.final_price_in_cents is not None and int(self.final_price_in_cents) == 0):
+            return self.free_to_keep_ends
+        return None
+
 
 @dataclass(frozen=True, slots=True)
 class Observation[T]:
@@ -60,16 +67,22 @@ class Observation[T]:
     failure: SkipCategory | Literal["access_denied"] | None = None
     retryable: bool | None = None
     failed_at: float | None = None
+    claim_ends: int | None = None
 
-    def cached(self, fetched_at: float, ttl: float, *, stale: bool = False) -> Observation[T]:
-        # A name prefetch may have seen this exact observation earlier in the job.
-        # Legacy cache fields cannot recover omitted flags or overwritten discounts.
-        origin: Literal["cache", "stale cache"] = "stale cache" if stale else "cache"
-        if self.observed_at != fetched_at or self.valid_until is None:
-            return Observation(None, origin, fetched_at, fetched_at + ttl)
-        if self.failure == "access_denied":
-            return replace(self, origin=origin)
-        return Observation(self.value, origin, fetched_at, self.valid_until)
+    def expired(self, now: float) -> bool:
+        return self.claim_ends is not None and now >= self.claim_ends
+
+    def capped(self, end: int | None) -> Observation[T]:
+        if end is None or self.claim_ends is not None and self.claim_ends <= end:
+            return self
+        return replace(self, claim_ends=end, valid_until=min(self.valid_until, end)
+                       if self.valid_until is not None else None)
+
+    @classmethod
+    def cached(cls, value: T | None, fetched_at: float, ttl: float, end: int | None,
+               now: float) -> Observation[T]:
+        stale = now - fetched_at > ttl or end is not None and now >= end
+        return cls(value, "stale cache" if stale else "cache", fetched_at, fetched_at + ttl).capped(end)
 
     def failed(self, category: SkipCategory | Literal["access_denied"], retryable: bool, now: float) -> Observation[T]:
         return replace(self, origin=self.origin or "live", failure=category, retryable=retryable, failed_at=now)
@@ -84,6 +97,34 @@ class StorefrontEvidence:
     quote: Observation[QuoteEvidence] = Observation()
     listing: Observation[ListingEvidence] = Observation()
     offer: Observation[OfferEvidence] = Observation()
+    previous_quote: Observation[QuoteEvidence] | None = None
+
+    def with_browse(self, listing: Observation[ListingEvidence],
+                    offer: Observation[OfferEvidence]) -> StorefrontEvidence:
+        if listing.value and listing.value.result_code == 15:
+            assert listing.observed_at is not None
+            listing = listing.failed("access_denied", False, listing.observed_at)
+        if offer.value and offer.value.status == "access_denied":
+            assert offer.observed_at is not None
+            offer = offer.failed("access_denied", False, offer.observed_at)
+        quote = self.quote
+        if (offer.claim_ends is not None and quote.observed_at is not None
+                and quote.observed_at < offer.claim_ends):
+            quote = quote.capped(offer.claim_ends)
+        return replace(self, quote=quote, listing=listing, offer=offer)
+
+    @property
+    def claim_deadline(self) -> int | None:
+        """A new paid quote checked after expiry can stand on its own."""
+        if self.quote.claim_ends is not None:
+            return self.quote.claim_ends
+        if self.previous_quote is not None and self.quote.failure is not None:
+            return self.previous_quote.claim_ends or self.offer.claim_ends
+        end = self.offer.claim_ends
+        if (end is not None and self.quote.observed_at is not None and self.quote.observed_at >= end
+                and self.quote.failure is None and self.quote.value and self.quote.value.final is not None):
+            return None
+        return end
 
 
 def _flag(value: object) -> bool | None:
