@@ -526,7 +526,7 @@
           const product = sortedProducts[index];
           const item = displayed.get(product.app_id);
           const showCredits = $("creator-show-credits").checked;
-          const signature = creatorHome + creatorRegions.join(",") + showCredits + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
+          const signature = creatorHome + creatorRegions.join(",") + showCredits + showBestOffers + primaryOfferMode + cardLayout?.matches + document.documentElement.lang + JSON.stringify(item);
           let cached = group.rowCache.get(product.app_id);
           if (!cached || cached.signature !== signature) {
             const row = comparisonRow(item, creatorHome, false, creatorRegions, removeTitle);
