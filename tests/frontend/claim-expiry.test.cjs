@@ -137,3 +137,25 @@ for (const matched of [true, false]) test(`sale expiry preserves independent gam
   assert.equal(ctx.get("count-skipped").textContent, matched ? 1 : 0);
   assert.equal(ctx.calls.length, requests);
 });
+
+test("a trial and optional package can end without erasing a free listing or a paid quote", () => {
+  const ctx = setup();
+  const row = claim();
+  delete row.claim_deadlines;
+  delete row.default_prices.pl;
+  row.comparison = null;
+  row.offer_deadlines = {pl:deadline};
+  row.play_deadlines = {us:deadline};
+  row.storefront_status = {
+    pl:{game:{pricing:"free_listing"},offer:{pricing:"priced",promotion:"sale"}},
+    us:{game:{pricing:"priced"},play_access:"temporary_play"}
+  };
+  ctx.run("items = [" + JSON.stringify(row) + "]");
+  const current = ctx.run("currentPrices(items[0], " + deadline * 1000 + ")");
+  assert.equal(current.recheck_regions, undefined);
+  assert.equal(current.storefront_status.us.play_access, "unknown");
+  assert.equal(current.default_prices.us.amount, 5);
+  assert.equal(current.storefront_status.pl.game.pricing, "free_listing");
+  assert.equal(current.storefront_status.pl.offer.reason, "expired");
+  assert.equal(ctx.run("items[0].storefront_status.pl.offer.promotion"), "sale");
+});
