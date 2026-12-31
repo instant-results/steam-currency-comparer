@@ -4,22 +4,24 @@ StoreBrowse has one country context, not a list of currencies. All calls use the
 same paced/retrying client as other Steam traffic. No size-specific fast path.
 """
 import json
-import math
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import nullcontext
-from typing import Literal, TypedDict, overload, TypeGuard
+from typing import Literal, TypedDict, overload
 from dataclasses import asdict, dataclass, replace
-from decimal import Decimal, ROUND_FLOOR
 from urllib.parse import urlencode
 
 from .cache import PriceCacheEntry, SQLiteCache
 from .configuration import RegionConfig
 from .event_log import emit
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE
-from .models import GameMetadata, PurchaseOffer, PriceStatus, RegionalPriceResult, SkipCategory, StorePrice
+from .models import GameMetadata, PurchaseOffer, PriceStatus, QuoteEvidence, RegionalPriceResult, SkipCategory, StorePrice
 from .price_service import PriceLookup
+from .storefront_evidence import (
+    ListingEvidence, Observation, OfferEvidence, StorefrontEvidence,
+    discount_details, listing_evidence, offer_evidence,
+)
 from .steam_access import (SteamClient, SteamAccessError, SteamProtocolError,
                            SteamTemporaryError, SteamRequestError)
 
@@ -80,31 +82,6 @@ def request_error(exc: HttpClientError, app_id: str, country: str) -> SteamAcces
     return kind('Steam batch request failed', app_id=app_id, region=country)
 
 
-def discount_details(base: float | None, current: float, reported: object) -> tuple[float | None, bool]:
-    """Prefer Steam's percentage when consistent with the known regular price.
-
-    Accept integer rounding/truncation and one minor unit of price rounding.
-    Check implied price bounds first; calculate a replacement only on mismatch
-    or missing data. Callers must establish that base is a regular-price reference.
-    """
-    if base is None:
-        return None, False
-    if (type(reported) is int or type(reported) is float) and math.isfinite(reported) and 0 <= reported <= 100:
-        if base == current and reported == 0:
-            return reported, False
-        if base > 0 and current == 0 and reported == 100:
-            return reported, False
-        if base > current > 0 and 0 < reported < 100:
-            integer = float(reported).is_integer()
-            lower = max(0, reported - (0.5 if integer else 0.005))
-            upper = min(100, reported + (1 if integer else 0.005))
-            if base * (1 - upper / 100) - 0.01 < current <= base * (1 - lower / 100) + 0.01:
-                return reported, False
-    # Decimal avoids turning an exact 70% into 69% through binary rounding.
-    percent = (Decimal(str(base)) - Decimal(str(current))) * 100 / Decimal(str(base)) if base else Decimal(0)
-    return int(percent.to_integral_value(rounding=ROUND_FLOOR)), True
-
-
 def regular_discount(base: float | None, current: float, reported: object) -> float | None:
     return discount_details(base, current, reported)[0]
 
@@ -121,6 +98,8 @@ type PriceBatch = dict[str, RegionalPriceResult | SteamAccessError]
 class BrowseItem(TypedDict):
     metadata: GameMetadata | None
     offer: PurchaseOffer
+    listing: ListingEvidence
+    offer_evidence: OfferEvidence
 
 
 type BrowseBatch = dict[str, BrowseItem | SteamAccessError]
@@ -139,19 +118,23 @@ def parse_prices(payload: object, ids: Sequence[str], country: str, currency: st
     return output
 
 
-def _cents(value: object) -> int:
+def _cents(value: object) -> str | int | None:
     if isinstance(value, str) and re.fullmatch(r'[0-9]{1,14}', value):
-        return int(value)
+        return value
     if type(value) is int and 0 <= value < 10**14:
         return value
-    raise ValueError('Invalid money')
+    return None
 
 
 def parse_offer(option: object, country: str, currency: str) -> PurchaseOffer:
+    return _parse_offer(option, country, currency)[0]
+
+
+def _parse_offer(option: object, country: str, currency: str) -> tuple[PurchaseOffer, OfferEvidence]:
     if option is None:
-        return {'status': 'unavailable'}
+        return {'status': 'unavailable'}, OfferEvidence('missing')
     if not isinstance(option, dict):
-        return {'status': 'invalid_response'}
+        return {'status': 'invalid_response'}, OfferEvidence('invalid_response')
     try:
         package, bundle = option.get('packageid', 0), option.get('bundleid', 0)
         if (type(package) is not int or type(bundle) is not int or
@@ -160,29 +143,36 @@ def parse_offer(option: object, country: str, currency: str) -> PurchaseOffer:
         name = option.get('purchase_option_name')
         if not isinstance(name, str) or not name.strip():
             raise ValueError('Missing offer name')
+        kind: Literal['bundle', 'package'] = 'bundle' if bundle else 'package'
+        original = _cents(option.get('original_price_in_cents'))
+        final = _cents(option.get('final_price_in_cents'))
+        evidence = offer_evidence(option, kind, bundle or package, name, original, final)
         if option.get('recurrence_info'):
-            return {'status': 'subscription_unsupported'}
-        amount = _cents(option.get('final_price_in_cents')) / 100
+            return {'status': 'subscription_unsupported'}, evidence
+        if final is None:
+            raise ValueError('Invalid money')
+        amount = int(final) / 100
         base = discount = None
         calculated = False
         # Bundles' reference can mean component savings, not a regular bundle price.
         # Compliance/display reference prices are never our regular-price baseline.
         if not bundle and not option.get('hide_discount_pct_for_compliance') and not option.get('price_cannot_be_displayed_as_discount'):
-            original = option.get('original_price_in_cents')
-            if original is not None:
-                base = _cents(original) / 100
+            if option.get('original_price_in_cents') is not None:
+                if original is None:
+                    raise ValueError('Invalid money')
+                base = int(original) / 100
                 if base < amount:
                     raise ValueError('Invalid regular price')
                 discount, calculated = discount_details(base, amount, option.get('discount_pct'))
             elif not option.get('discount_pct') and not option.get('active_discounts'):
                 base, discount = amount, 0
-        return {'status': 'available', 'kind': 'bundle' if bundle else 'package',
+        return {'status': 'available', 'kind': kind,
                 'id': bundle or package, 'name': name,
                 'must_purchase_as_set': bool(option.get('must_purchase_as_set')),
                 'currency_basis': 'requested storefront; currency code not supplied by Steam',
-                'price': StorePrice(country, currency, amount, base, discount, discount_calculated=calculated).to_fields()}
+                'price': StorePrice(country, currency, amount, base, discount, discount_calculated=calculated).to_fields()}, evidence
     except (ValueError, TypeError):
-        return {'status': 'invalid_response'}
+        return {'status': 'invalid_response'}, OfferEvidence('invalid_response')
 
 
 def parse_browse(payload: object, ids: Sequence[str], country: str, currency: str) -> BrowseBatch:
@@ -202,30 +192,45 @@ def parse_browse(payload: object, ids: Sequence[str], country: str, currency: st
     output: BrowseBatch = {}
     for app_id in ids:
         item = indexed.get(app_id)
-        if not item or app_id in duplicates or item.get('item_type', 0) != 0:
+        if not item or app_id in duplicates:
+            output[app_id] = protocol(app_id, country)
+            continue
+        item_type = item.get('item_type', 0)
+        if type(item_type) is not int or item_type != 0:
             output[app_id] = protocol(app_id, country)
             continue
         success = item.get('success')
         if type(success) is not int or success not in {1, 15}:
             output[app_id] = protocol(app_id, country)
             continue
+        # A denied item can omit appid. Never attach a conflicting product's flags.
+        if success == 1 or 'appid' in item:
+            if type(item.get('appid')) is not int or item['appid'] != int(app_id):
+                output[app_id] = protocol(app_id, country)
+                continue
+        listing = listing_evidence(item, success)
         if success != 1:
-            output[app_id] = {'metadata': None, 'offer': {'status': 'unavailable'}}
+            output[app_id] = {'metadata': None, 'offer': {'status': 'unavailable'},
+                              'listing': listing, 'offer_evidence': OfferEvidence('access_denied')}
             continue
         basic, name = item.get('basic_info', {}), item.get('name')
-        if not isinstance(basic, dict) or not isinstance(name, str) or not name or item.get('appid') != int(app_id):
+        if not isinstance(basic, dict) or not isinstance(name, str) or not name:
             output[app_id] = protocol(app_id, country)
             continue
         try:
-            metadata: GameMetadata = {'name': name, 'is_free': item.get('is_free', False)}
-            if type(metadata['is_free']) is not bool:
+            metadata: GameMetadata = {'name': name}
+            if listing.is_free is not None:
+                metadata['is_free'] = listing.is_free
+            elif 'is_free' in item:
                 raise ValueError('Invalid free status')
             for key in ('developers', 'publishers'):
                 values = basic.get(key, [])
                 if not isinstance(values, list) or any(not isinstance(v, dict) or not isinstance(v.get('name'), str) for v in values):
                     raise ValueError('Invalid credits')
                 metadata[key] = list(dict.fromkeys(v['name'].strip() for v in values if v['name'].strip()))
-            output[app_id] = {'metadata': metadata, 'offer': parse_offer(item.get('best_purchase_option'), country, currency)}
+            offer, evidence = _parse_offer(item.get('best_purchase_option'), country, currency)
+            output[app_id] = {'metadata': metadata, 'offer': offer,
+                              'listing': listing, 'offer_evidence': evidence}
         except ValueError:
             output[app_id] = protocol(app_id, country)
     return output
@@ -317,6 +322,16 @@ class SteamBatchProvider:
 
 type CacheKey = tuple[str, str]
 type LookupResult = PriceLookup | SteamAccessError
+OFFER_TTL = 900
+
+
+def _price_ttl(result: RegionalPriceResult) -> int:
+    if result.status == PriceStatus.APP_UNAVAILABLE:
+        return 21600
+    price = result.price
+    if price and price.base_amount is not None and price.amount < price.base_amount:
+        return 900
+    return 3600
 
 
 class CachedBatchPriceService:
@@ -331,18 +346,27 @@ class CachedBatchPriceService:
         self.offers: dict[CacheKey, PurchaseOffer] = {}
         self.window_requests = 0
         self.prefetched_lookups: dict[CacheKey, LookupResult] = {}
+        self._evidence: dict[CacheKey, StorefrontEvidence] = {}
+
+    def storefront_evidence(self, app_id: str, country: str) -> StorefrontEvidence:
+        """Return the prepared observations even when a price lookup would raise."""
+        return self._evidence[app_id, country]
+
+    def _record(self, app_id: str, region: RegionConfig) -> StorefrontEvidence:
+        key = (app_id, region.region)
+        if key not in self._evidence or self._evidence[key].expected_currency != region.currency:
+            self._evidence[key] = StorefrontEvidence(*key, region.currency)
+        return self._evidence[key]
 
     def prepare_baseline(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
         """Freeze the baseline observations used to establish global loading order."""
         yield from self.prepare_steps(ids, (region,))
         self.prefetched_lookups = dict(self.lookups)
 
-    def _fresh(self, cached: PriceCacheEntry | None) -> TypeGuard[PriceCacheEntry]:
-        if cached is None:
-            return False
+    def _fresh(self, cached: PriceCacheEntry) -> bool:
         price = cached.result.price
-        ttl = (900 if price and price.base_amount is not None and price.amount < price.base_amount else 3600) if cached.result.status != PriceStatus.APP_UNAVAILABLE else 21600
-        return self.clock() - cached.fetched_at <= ttl and (not price or price.base_amount is not None)
+        return (self.clock() - cached.fetched_at <= _price_ttl(cached.result)
+                and (not price or price.base_amount is not None))
 
     def prepare_metadata(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
         stale: dict[str, tuple[PurchaseOffer, float]] = {}
@@ -353,15 +377,22 @@ class CachedBatchPriceService:
                 return False
             meta = self.cache.get_observation('metadata', *key)
             offer = self.cache.get_observation('offer', *key)
+            record = self._record(app_id, region)
+            now = self.clock()
+            listing: Observation[ListingEvidence] = Observation()
+            selected: Observation[OfferEvidence] = Observation()
             if meta:
-                self.metadata[key] = {**meta[0], 'source': 'cache' if self.clock() - meta[1] <= self.metadata_ttl else 'stale cache'}
-            if offer:
+                listing = record.listing.cached(meta[1], self.metadata_ttl, stale=now - meta[1] > self.metadata_ttl)
+                self.metadata[key] = {**meta[0], 'source': listing.origin or 'cache'}
+            if offer and offer[0].get('currency') == region.currency:
                 stale[app_id] = offer
-            if offer and offer[0].get('currency') == region.currency and self.clock() - offer[1] <= 900:
+                selected = record.offer.cached(offer[1], OFFER_TTL, stale=now - offer[1] > OFFER_TTL)
+            self._evidence[key] = replace(record, listing=listing, offer=selected)
+            if offer and selected.origin == 'cache':
                 self.offers[key] = {**offer[0], 'source': 'cache'}
             else:
                 self.offers.pop(key, None)
-            return key not in self.offers or not meta or self.clock() - meta[1] > self.metadata_ttl
+            return key not in self.offers or listing.origin != 'cache'
 
         pending = [value for value in ids if missing(value)]
         for batch in self.provider.fetch('browse', pending, region.region, region.currency, missing):
@@ -370,7 +401,13 @@ class CachedBatchPriceService:
                 continue
             for app_id, value in batch.items():
                 key = (app_id, region.region)
+                record = self._evidence[key]
                 if isinstance(value, SteamAccessError):
+                    now = self.clock()
+                    self._evidence[key] = replace(
+                        record, listing=record.listing.failed(value.category, value.retryable, now),
+                        offer=record.offer.failed(value.category, value.retryable, now),
+                    )
                     previous = stale.get(app_id)
                     if not isinstance(value, SteamTemporaryError) and self.metadata.get(key, {}).get('source') == 'stale cache':
                         self.metadata.pop(key, None)
@@ -380,15 +417,28 @@ class CachedBatchPriceService:
                         self.offers[key] = {'status': value.category.value}
                     continue
                 metadata = value['metadata']
+                listed_at = self.clock()
                 if metadata is None and not self.metadata.get(key, {}).get('name'):
-                    self.cache.put_observation('metadata', *key, {'unavailable': True})
+                    listed_at = self.cache.put_observation('metadata', *key, {'unavailable': True})
                 if metadata is not None:
-                    self.cache.put_observation('metadata', *key, metadata)
+                    listed_at = self.cache.put_observation('metadata', *key, metadata)
                     self.metadata[key] = {**metadata, 'source': 'live'}
                 live: PurchaseOffer = {**value['offer'], 'currency': region.currency}
                 self.offers[key] = {**live, 'source': 'live'}
-                if live['status'] != 'invalid_response':
-                    self.cache.put_observation('offer', *key, live)
+                terms = value['offer_evidence']
+                if live['status'] == 'invalid_response':
+                    selected = Observation(terms, 'live', listed_at).failed(SkipCategory.INVALID_RESPONSE, False, listed_at)
+                else:
+                    offered_at = self.cache.put_observation('offer', *key, live)
+                    deadline = offered_at + OFFER_TTL
+                    if terms.is_free_to_keep and terms.free_to_keep_ends is not None:
+                        deadline = min(deadline, terms.free_to_keep_ends)
+                    selected = Observation(terms, 'live', offered_at, deadline)
+                listing = Observation(value['listing'], 'live', listed_at, listed_at + self.metadata_ttl)
+                if listing.value and listing.value.result_code == 15:
+                    listing = listing.failed('access_denied', False, listed_at)
+                    selected = selected.failed('access_denied', False, listed_at)
+                self._evidence[key] = replace(record, listing=listing, offer=selected)
 
     def prepare(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> None:
         for _ in self.prepare_steps(ids, regions):
@@ -407,9 +457,14 @@ class CachedBatchPriceService:
                     self.lookups[key] = self.prefetched_lookups[key]
                     return False
                 cached = self.cache.get_price(app_id, region.region, region.currency)
-                if self._fresh(cached):
-                    self.lookups[key] = PriceLookup(cached.result, 'cache')
-                    return False
+                record = self._record(app_id, region)
+                if cached is not None:
+                    fresh = self._fresh(cached)
+                    quote = record.quote.cached(cached.fetched_at, _price_ttl(cached.result), stale=not fresh)
+                    self._evidence[key] = replace(record, quote=quote)
+                    if fresh:
+                        self.lookups[key] = PriceLookup(cached.result, 'cache')
+                        return False
                 stale[app_id] = cached
                 return True
 
@@ -420,15 +475,24 @@ class CachedBatchPriceService:
                     continue
                 for app_id, value in batch.items():
                     lookup: LookupResult
+                    key = (app_id, region.region)
+                    record = self._evidence[key]
+                    quote: Observation[QuoteEvidence]
                     previous = stale[app_id]
                     if isinstance(value, SteamTemporaryError) and previous:
                         lookup = PriceLookup(previous.result, 'stale cache')
+                        quote = record.quote.failed(value.category, value.retryable, self.clock())
                     elif isinstance(value, SteamAccessError):
                         lookup = value
+                        now = self.clock()
+                        quote = Observation(value.quote, 'live', now if value.quote else None)
+                        quote = quote.failed(value.category, value.retryable, now)
                     else:
-                        self.cache.put_price(app_id, region.region, region.currency, value)
+                        fetched_at = self.cache.put_price(app_id, region.region, region.currency, value)
+                        quote = Observation(value.quote, 'live', fetched_at, fetched_at + _price_ttl(value))
                         lookup = PriceLookup(value, 'live')
-                    self.lookups[(app_id, region.region)] = lookup
+                    self.lookups[key] = lookup
+                    self._evidence[key] = replace(record, quote=quote)
             yield from self.prepare_metadata(ids, region)
         self.window_requests = self.provider.attempts - started
 
@@ -437,13 +501,15 @@ class CachedBatchPriceService:
         if isinstance(value, SteamAccessError):
             raise value
         meta = self.metadata.get((app_id, region))
+        # The legacy catalog flag describes a free product. A priced listing can
+        # independently report free access, including a trial or a timed claim.
         if meta and meta.get('name'):
             value = replace(value, result=replace(value.result, game_name=meta['name'],
-                is_free=meta['is_free'] if not value.result.price else False,
+                is_free=meta.get('is_free') if not value.result.price else False,
                 developers=tuple(meta['developers']), publishers=tuple(meta['publishers'])))
         if value.result.price and value.result.price.base_amount is not None:
             value = replace(value, result=replace(value.result, price=normalize_discount(value.result.price)))
-        return value
+        return replace(value, evidence=self.storefront_evidence(app_id, region))
 
     def best_offers(self, app_id: str, regions: Sequence[RegionConfig]) -> dict[str, PurchaseOffer]:
         output = {}

@@ -1254,6 +1254,19 @@ selected purchase option. Each request has one country context. The existing
 selection limit is now one to 36 alternatives, using one representative country
 for each of the 37 supported live currencies.
 
+During a live batch, the backend keeps the default quote, listing and selected
+offer separately for each App ID and country. The internal
+`CachedBatchPriceService.storefront_evidence(app_id, country)` lookup preserves
+reported amounts and discounts alongside calculated percentages, listing flags,
+promotion terms and observation times. An access denial alone does not establish
+a country restriction. Missing flags remain unknown. A failed price lookup
+can still have a successful listing response, and conversely.
+
+These details are local to the job. The existing cache cannot reconstruct
+fields that were never saved. Display prices, comparison rules and CSV fields
+are unchanged. A time-limited giveaway can still show the regular game price
+when the numeric quote and the selected package disagree.
+
 On phones, open **Display options** to find the checkbox. On wider screens,
 the checkbox sits directly above the comparison table in each tab. Wishlist and
 both catalog tabs place the primary offer choices to its right when space permits.

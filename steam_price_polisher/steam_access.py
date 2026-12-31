@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .models import (
+    QuoteEvidence,
     RegionalPriceResult,
     SkipCategory,
     StorePrice,
@@ -20,6 +21,7 @@ from .models import (
     WishlistFailure,
     WishlistResult,
 )
+from .storefront_evidence import discount_evidence
 from .owned_library import LibraryAccessError, OwnedLibrary, library_request_error, parse_owned_library
 
 
@@ -45,6 +47,7 @@ class SteamAccessError(RuntimeError):
         self.app_id = str(app_id)
         self.region = region
         self.retryable = retryable
+        self.quote: QuoteEvidence | None = None
 
 
 class SteamTemporaryError(SteamAccessError):
@@ -484,9 +487,10 @@ class SteamClient:
                 region=region,
             )
         if app_data["success"] is False:
-            return RegionalPriceResult.app_unavailable(
+            unavailable = RegionalPriceResult.app_unavailable(
                 f"Steam marked app {app_id} unavailable in region {region}."
             )
+            return replace(unavailable, quote=QuoteEvidence(False)) if price_only else unavailable
         if app_data["success"] is not True:
             raise SteamProtocolError(
                 f"Steam returned an invalid success flag for app {app_id} ({region}).",
@@ -496,7 +500,7 @@ class SteamClient:
 
         data = app_data.get("data")
         if price_only and data == []:
-            return RegionalPriceResult.no_regional_price(None)
+            return replace(RegionalPriceResult.no_regional_price(None), quote=QuoteEvidence(True))
         if not isinstance(data, dict):
             raise SteamProtocolError(
                 f"Steam returned invalid data for app {app_id} ({region}).",
@@ -515,7 +519,7 @@ class SteamClient:
             return tuple(dict.fromkeys(value.strip() for value in values
                          if isinstance(value, str) and value.strip())) if isinstance(values, list) else ()
         metadata: _Credits = {"developers": credits("developers"), "publishers": credits("publishers")}
-        if data.get("is_free") is True:
+        if not price_only and data.get("is_free") is True:
             return replace(RegionalPriceResult.no_regional_price(game_name, "Free product", is_free=True), **metadata)
         price_overview = data.get("price_overview")
         if price_overview is None:
@@ -523,7 +527,7 @@ class SteamClient:
                 game_name,
                 f"Steam supplied no regional price for {region}.",
                 is_free=False,
-            ), **metadata)
+            ), quote=QuoteEvidence(True) if price_only else None, **metadata)
         if not isinstance(price_overview, dict):
             raise SteamProtocolError(
                 f"Steam returned invalid price data for app {app_id} ({region}).",
@@ -552,15 +556,6 @@ class SteamClient:
                 region=region,
             )
         expected = expected_currency.upper()
-        if returned_currency.upper() != expected:
-            raise SteamRegionMismatchError(
-                f"Steam returned {returned_currency.upper()} instead of {expected} "
-                f"for app {app_id} ({region}).",
-                app_id=app_id,
-                region=region,
-            )
-
-        amount = float(final_cents) / 100.0
         initial = price_overview.get("initial")
         discount = price_overview.get("discount_percent")
         # Missing metadata stays unknown rather than being treated as no sale.
@@ -573,6 +568,24 @@ class SteamClient:
             isinstance(discount, bool) or not isinstance(discount, int) or not 0 <= discount <= 100
         ):
             raise SteamProtocolError("Steam returned an invalid discount percentage.", app_id=app_id, region=region)
-        price = StorePrice(region, expected, amount,
+        quote = None
+        if price_only:
+            formatted = price_overview.get("final_formatted")
+            quote = QuoteEvidence(
+                True, returned_currency, initial, final_cents,
+                discount_evidence(initial, final_cents, discount),
+                formatted if isinstance(formatted, str) else None,
+            )
+        if returned_currency.upper() != expected:
+            error = SteamRegionMismatchError(
+                f"Steam returned {returned_currency.upper()} instead of {expected} "
+                f"for app {app_id} ({region}).",
+                app_id=app_id,
+                region=region,
+            )
+            error.quote = quote
+            raise error
+
+        price = StorePrice(region, expected, float(final_cents) / 100.0,
                            float(initial) / 100 if initial is not None else None, discount)
-        return replace(RegionalPriceResult.available(price, game_name), **metadata)
+        return replace(RegionalPriceResult.available(price, game_name), quote=quote, **metadata)

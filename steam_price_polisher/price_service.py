@@ -10,6 +10,7 @@ from typing import Protocol
 from .cache import SQLiteCache
 from .models import PriceStatus, RegionalPriceResult
 from .steam_access import SteamTemporaryError
+from .storefront_evidence import StorefrontEvidence
 from .event_log import emit
 
 
@@ -27,6 +28,7 @@ class LiveRegionalPriceProvider(Protocol):
 class PriceLookup:
     result: RegionalPriceResult
     source: str
+    evidence: StorefrontEvidence | None = None
 
 
 class CachedPriceService:

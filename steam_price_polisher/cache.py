@@ -216,12 +216,14 @@ class SQLiteCache:
         region: str,
         expected_currency: str,
         result: RegionalPriceResult,
-    ) -> None:
+    ) -> float:
+        """Return the exact timestamp stored with this observation."""
         currency = (
             result.price.currency if result.price is not None else expected_currency.upper()
         )
         amount = result.price.amount if result.price is not None else None
         with self._connection() as connection:
+            fetched_at = self._clock()
             connection.execute(
                 """
                 INSERT INTO regional_prices (
@@ -249,7 +251,7 @@ class SQLiteCache:
                     result.game_name,
                     result.status.value,
                     result.detail,
-                    self._clock(),
+                    fetched_at,
                     result.price.base_amount if result.price else None,
                     result.price.discount_percent if result.price else None,
                     result.is_free,
@@ -258,6 +260,7 @@ class SQLiteCache:
                     result.price.discount_calculated if result.price else None,
                 ),
             )
+        return fetched_at
 
     def get_exchange_rate(self, currency: str) -> ExchangeRateCacheEntry | None:
         with self._connection() as connection:
@@ -337,14 +340,16 @@ class SQLiteCache:
         return (json.loads(row["payload"]), row["fetched_at"]) if row else None
 
     @overload
-    def put_observation(self, kind: Literal["metadata"], app_id: str, region: str, payload: GameMetadata) -> None: ...
+    def put_observation(self, kind: Literal["metadata"], app_id: str, region: str, payload: GameMetadata) -> float: ...
 
     @overload
-    def put_observation(self, kind: Literal["offer"], app_id: str, region: str, payload: PurchaseOffer) -> None: ...
+    def put_observation(self, kind: Literal["offer"], app_id: str, region: str, payload: PurchaseOffer) -> float: ...
 
-    def put_observation(self, kind: str, app_id: str, region: str, payload: GameMetadata | PurchaseOffer) -> None:
+    def put_observation(self, kind: str, app_id: str, region: str, payload: GameMetadata | PurchaseOffer) -> float:
         with self._connection() as connection:
+            fetched_at = self._clock()
             connection.execute("""INSERT INTO batch_observations VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(kind, app_id, region) DO UPDATE SET
                 payload=excluded.payload, fetched_at=excluded.fetched_at""",
-                (kind, str(app_id), region.lower(), json.dumps(payload, allow_nan=False), self._clock()))
+                (kind, str(app_id), region.lower(), json.dumps(payload, allow_nan=False), fetched_at))
+        return fetched_at

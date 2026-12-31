@@ -1,0 +1,186 @@
+"""Selected fields from anonymous regional lookups, independent of display policy."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from decimal import Decimal, ROUND_FLOOR
+from typing import Literal
+
+from .models import DiscountEvidence, QuoteEvidence, SkipCategory
+
+
+@dataclass(frozen=True, slots=True)
+class FreeWeekend:
+    start_time: int | None
+    end_time: int | None
+    app_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ListingEvidence:
+    result_code: int
+    name: str | None
+    visible: bool | None
+    country_restricted: bool | None
+    is_free: bool | None
+    is_free_temporarily: bool | None
+    free_weekend: FreeWeekend | None
+    is_coming_soon: bool | None
+    unlisted: bool | None
+    parent_app_id: int | None
+    dlc_parent_app_ids: tuple[int, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class OfferEvidence:
+    status: Literal["missing", "access_denied", "invalid_response", "subscription_unsupported", "available"]
+    kind: Literal["package", "bundle"] | None = None
+    id: int | None = None
+    name: str | None = None
+    original_price_in_cents: str | int | None = None
+    final_price_in_cents: str | int | None = None
+    discount: DiscountEvidence | None = None
+    reference: Literal["regular", "bundle", "compliance"] | None = None
+    currency_basis: Literal["requested_storefront"] = "requested_storefront"
+    must_purchase_as_set: bool | None = None
+    recurring: bool | None = None
+    is_free_to_keep: bool | None = None
+    free_to_keep_ends: int | None = None
+    free_to_keep_base_package: int | None = None
+    free_with_master_sub_appid: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Observation[T]:
+    """A failed refresh can accompany an older observation without dating it anew."""
+
+    value: T | None = None
+    origin: Literal["live", "cache", "stale cache"] | None = None
+    observed_at: float | None = None
+    valid_until: float | None = None
+    failure: SkipCategory | Literal["access_denied"] | None = None
+    retryable: bool | None = None
+    failed_at: float | None = None
+
+    def cached(self, fetched_at: float, ttl: float, *, stale: bool = False) -> Observation[T]:
+        # A name prefetch may have seen this exact observation earlier in the job.
+        # Legacy cache fields cannot recover omitted flags or overwritten discounts.
+        origin: Literal["cache", "stale cache"] = "stale cache" if stale else "cache"
+        if self.observed_at != fetched_at or self.valid_until is None:
+            return Observation(None, origin, fetched_at, fetched_at + ttl)
+        if self.failure == "access_denied":
+            return replace(self, origin=origin)
+        return Observation(self.value, origin, fetched_at, self.valid_until)
+
+    def failed(self, category: SkipCategory | Literal["access_denied"], retryable: bool, now: float) -> Observation[T]:
+        return replace(self, origin=self.origin or "live", failure=category, retryable=retryable, failed_at=now)
+
+
+@dataclass(frozen=True, slots=True)
+class StorefrontEvidence:
+    app_id: str
+    country: str
+    expected_currency: str
+    pricing_region: str | None = None
+    quote: Observation[QuoteEvidence] = Observation()
+    listing: Observation[ListingEvidence] = Observation()
+    offer: Observation[OfferEvidence] = Observation()
+
+
+def _flag(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _uint(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value < 2**32 else None
+
+
+def listing_evidence(item: Mapping[str, object], code: int) -> ListingEvidence:
+    name = item.get("name")
+    weekend = item.get("free_weekend")
+    related = item.get("related_items")
+    if not isinstance(related, dict):
+        related = {}
+    parents = related.get("dlc_parent_appids")
+    return ListingEvidence(
+        result_code=code,
+        name=name if isinstance(name, str) else None,
+        visible=_flag(item.get("visible")),
+        # This spelling is part of the StoreBrowse protocol.
+        country_restricted=_flag(item.get("unvailable_for_country_restriction")),
+        is_free=_flag(item.get("is_free")),
+        is_free_temporarily=_flag(item.get("is_free_temporarily")),
+        free_weekend=FreeWeekend(_uint(weekend.get("start_time")), _uint(weekend.get("end_time")),
+                                 _uint(weekend.get("appid"))) if isinstance(weekend, dict) else None,
+        is_coming_soon=_flag(item.get("is_coming_soon")),
+        unlisted=_flag(item.get("unlisted")),
+        parent_app_id=_uint(related.get("parent_appid")),
+        dlc_parent_app_ids=(tuple(parents) if isinstance(parents, list)
+                            and all(_uint(parent) for parent in parents) else None),
+    )
+
+
+def _consistent(base: float, current: float, reported: float) -> bool:
+    """Accept integer rounding/truncation and one minor unit of price rounding."""
+    if base == current:
+        return reported == 0
+    if base > 0 and current == 0:
+        return reported == 100
+    if not (base > current > 0 and 0 < reported < 100):
+        return False
+    integer = float(reported).is_integer()
+    lower = max(0, reported - (0.5 if integer else 0.005))
+    upper = min(100, reported + (1 if integer else 0.005))
+    return base * (1 - upper / 100) - 0.01 < current <= base * (1 - lower / 100) + 0.01
+
+
+def _calculated(base: float, current: float) -> int:
+    # Decimal avoids turning an exact 70% into 69% through binary rounding.
+    percent = (Decimal(str(base)) - Decimal(str(current))) * 100 / Decimal(str(base)) if base else Decimal(0)
+    return int(percent.to_integral_value(rounding=ROUND_FLOOR))
+
+
+def discount_details(base: float | None, current: float, reported: object) -> tuple[float | None, bool]:
+    """Prefer Steam's percentage when consistent with the known regular price."""
+    if base is None:
+        return None, False
+    if ((type(reported) is int or type(reported) is float) and 0 <= reported <= 100
+            and _consistent(base, current, reported)):
+        return reported, False
+    return _calculated(base, current), True
+
+
+def discount_evidence(initial: float | None, final: float, reported: object) -> DiscountEvidence:
+    """Keep the supplied percentage even when price arithmetic disagrees."""
+    percent = reported if type(reported) is int and 0 <= reported <= 100 else None
+    if not initial:
+        return DiscountEvidence(percent, None, "missing_reference")
+    calculated = _calculated(initial, final)
+    if percent is None:
+        return DiscountEvidence(None, calculated, "missing_percentage")
+    matches = _consistent(initial / 100, final / 100, percent)
+    return DiscountEvidence(percent, calculated, None if matches else "inconsistent_percentage")
+
+
+def offer_evidence(
+    option: Mapping[str, object], kind: Literal["bundle", "package"], offer_id: int, name: str,
+    original: str | int | None, final: str | int | None,
+) -> OfferEvidence:
+    recurring = option.get("recurrence_info")
+    suppressed = option.get("hide_discount_pct_for_compliance") or option.get("price_cannot_be_displayed_as_discount")
+    reference: Literal["regular", "bundle", "compliance"] | None = None
+    if original is not None:
+        reference = "compliance" if suppressed else "bundle" if kind == "bundle" else "regular"
+    base = int(original) if original is not None and reference == "regular" else None
+    return OfferEvidence(
+        status="subscription_unsupported" if recurring else "available",
+        kind=kind, id=offer_id, name=name,
+        original_price_in_cents=original, final_price_in_cents=final,
+        reference=reference,
+        discount=discount_evidence(base, int(final), option.get("discount_pct")) if final is not None else None,
+        must_purchase_as_set=_flag(option.get("must_purchase_as_set")),
+        recurring=bool(recurring) if isinstance(recurring, dict) else None,
+        is_free_to_keep=_flag(option.get("is_free_to_keep")),
+        free_to_keep_ends=_uint(option.get("free_to_keep_ends")),
+        free_to_keep_base_package=_uint(option.get("free_to_keep_base_package")),
+        free_with_master_sub_appid=_uint(option.get("free_with_master_sub_appid")),
+    )
