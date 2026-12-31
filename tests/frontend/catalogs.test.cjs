@@ -245,13 +245,68 @@ test("expanded catalogs retain soundtracks, avoid duplicate examples, and refres
   assert.equal(restored.group().children[1].children[1].children[0].textContent, "4 products shown");
 });
 
+test("restored legacy free flag cannot hide a recorded paid storefront", async () => {
+  const saved = savedCatalogPair("developer");
+  saved.availability = "hide";
+  saved.results[0] = {...skipped("1", "no_regional_price"), is_free:true,
+    storefront_evidence:{pl:{listing:{value:{is_free:true}}},us:{quote:{value:{final:500}}}},
+    default_prices:{us:{amount:5,currency:"USD",amount_in_home:20}}};
+  const ctx = creatorSetup({"polisher-developer-job":JSON.stringify(saved)});
+  ctx.get("creators-tab").listeners.click(); await settle();
+  assert.match(contentText(ctx.body()), /20\.00/);
+  ctx.run('downloadCsv = contents => {window.exportContents = contents;}');
+  ctx.get("creators-export").listeners.click();
+  const {rows} = parseCsv(ctx.run("window.exportContents"));
+  assert.equal(rows.find(row => row.game_id === "1" && row.storefront === "us").final_price, "5");
+});
+
+for (const kind of ["developer", "publisher"]) test(kind + " keeps mixed storefronts and zero quotes in saved results and CSV", async () => {
+  const saved = savedCatalogPair(kind);
+  saved.availability = "hide";
+  const free = {game:{availability:"available", pricing:"free_listing"}};
+  const priced = {game:{availability:"available", pricing:"priced"}};
+  const restricted = {game:{availability:"restricted", pricing:"missing"}};
+  const unknown = {game:{availability:"unknown", pricing:"missing"}};
+  const extra = {status:"available", kind:"package", name:"Paid extra", id:8,
+    price:{amount:4, currency:"PLN"}, amount_in_home:4};
+  const zero = game("3", "Numeric zero");
+  zero.comparison.home_price.amount = 0;
+  saved.results = [
+    {...skipped("1", "no_regional_price"), storefront_status:{pl:free,us:priced},
+      default_prices:{us:{amount:5,currency:"USD",amount_in_home:20}},
+      best_offers:{pl:extra,us:{status:"unavailable",rate_to_home:4}}},
+    {...skipped("2", "app_unavailable"), storefront_status:{pl:restricted,us:free},
+      default_prices:{},best_offers:{pl:{status:"unavailable"},us:{status:"unavailable"}}},
+    zero
+  ];
+  saved.catalogs[0].products.push({app_id:"4", name:"Unknown"});
+  saved.results.push({...skipped("4","no_regional_price"),storefront_status:{pl:free,us:unknown},
+    default_prices:{},best_offers:{pl:{status:"unavailable"},us:{status:"unavailable"}}});
+  const ctx = creatorSetup({["polisher-" + kind + "-job"]:JSON.stringify(saved)},kind);
+  ctx.get("creators-tab").listeners.click(); await settle();
+  const body = () => contentText(ctx.body());
+  assert.match(body(), /Free listing/);
+  assert.match(body(), /Region restricted/);
+  assert.match(body(), /Price unavailable/);
+  assert.match(body(), /20\.00/);
+  assert.doesNotMatch(body(), /Paid extra/);
+  ctx.run('downloadCsv = contents => {window.exportContents = contents;}');
+  ctx.get("creators-export").listeners.click();
+  const {rows} = parseCsv(ctx.run("window.exportContents"));
+  assert.deepEqual([...new Set(rows.map(row => row.game_id))].sort(), ["1","2","3","4"]);
+  assert.equal(rows.find(row => row.game_id === "1" && row.storefront === "us").final_price, "5");
+  assert.equal(rows.find(row => row.game_id === "1" && row.storefront === "pl").primary_final_price, "");
+  assert.equal(rows.find(row => row.game_id === "3" && row.storefront === "pl").final_price, "0");
+  assert.ok(ctx.calls.every(call => !call.path.includes("jobs")));
+});
+
 for (const kind of ["developer", "publisher"]) test(`${kind} shows free products on demand without changing catalog statistics`, async () => {
   const ctx = creatorSetup({}, kind); ctx.get("creators-tab").listeners.click(); await settle();
-  const zero = game("5", "Free game"); zero.comparison.home_price.amount = 0;
+  const free = {...skipped("5", "no_regional_price"), is_free:true};
   ctx.snapshots.push({state:"complete",message:"Done",catalogs:{studio:{products:[
     {app_id:"4",name:"Demo"},{app_id:"5",name:"Free game"},{app_id:"6",name:"Paid soundtrack"},{app_id:"7",name:"Coming soon"}
   ],next_start:12,has_more:true,total:30}},items:[
-    {...skipped("4","no_regional_price"),is_free:true},zero,game("6","Paid soundtrack"),skipped("7","no_regional_price")
+    {...skipped("4","no_regional_price"),is_free:true},free,game("6","Paid soundtrack"),skipped("7","no_regional_price")
   ],rates:[],warnings:[]});
   ctx.group().children[1].children[1].children[1].listeners.click(); await settle();
   assert.deepEqual(ctx.body().children.map(row => row.dataset.appId), ["1","2","3","6"]);

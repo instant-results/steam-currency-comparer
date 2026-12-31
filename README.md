@@ -1,6 +1,6 @@
 # Steam Currency Comparer
 
-**Version: 0.14.0** · Beta for local use.
+**Version: 0.15.0** · Beta for local use.
 
 Upgrading from 0.12.0 requires Python 3.15 or newer. If your virtual environment
 uses an older Python version, recreate it and reinstall the dependencies.
@@ -106,8 +106,13 @@ choices sit above the result filters.
   Techland. Publishers starts with Devolver Digital (US), THQ Nordic (Austria),
   and 11 bit studios (Poland). **Load more** expands the products
   credited to each name in that role, including paid DLC and soundtracks.
-  Enable **Show free products** to display free titles. They stay out of
-  averages, medians and catalog CSV exports.
+  **Show free products** reveals titles confirmed free in every selected
+  storefront. Those titles stay out of averages, medians and catalog CSV.
+  A title that is free in some stores and priced, restricted or unresolved
+  elsewhere stays visible by default and is included in catalog CSV.
+- Confirmed **Free to keep** giveaways count as zero in both web price modes.
+  Known deadlines expire locally. Catalog exports include giveaways, while
+  averages and medians exclude the affected price pairs.
 - Each catalog's summary shows average and median percentage differences for
   each comparison currency, sample sizes, and coverage of loaded products.
   Statistics cover loaded, compared products, including filtered rows.
@@ -240,9 +245,10 @@ installation if the project's dependencies change.
 - **Results are temporary.** Refresh reconnects in the same tab; closing the tab
   or restarting the server loses job access. Server results expire after an hour;
   completed catalog results saved in the tab remain visible until refreshed or closed.
-- **Prices are snapshots.** Regular prices normally refresh after an hour, sale
-  prices after 15 minutes, and exchange rates after 24 hours. Stale fallback is
-  labeled when available.
+- **Prices are snapshots.** The web app and CLI normally reuse regular prices
+  for one hour and sale prices for 15 minutes. Known promotion deadlines can
+  shorten reuse. Recheck prices manually after an offer ends. Exchange rates
+  normally refresh after 24 hours. Stale fallback is labeled when available.
 
 The comparison uses final prices, including sales, and NBP currency conversion.
 Prices that match at the displayed precision of the baseline currency count as

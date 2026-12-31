@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import TypedDict
 from urllib.parse import urlencode
 
+from .cache_policy import SEARCH_TTL
 from .http_client import HttpClientError, JsonHttpClient
 
 
@@ -25,7 +26,7 @@ class GameSearch:
         query = query.strip()
         key = (query.casefold(), country)
         cached = self.cache.get(key)
-        if cached and self.clock() - cached[0] < 600:
+        if cached and 0 <= self.clock() - cached[0] < SEARCH_TTL:
             return cached[1]
         payload = {"search_term": query, "max_results": 20, "search_creators": False,
                    "context": {"language": "english", "country_code": country.upper()},

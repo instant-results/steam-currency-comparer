@@ -2203,3 +2203,28 @@ td:first-child { min-width: 0; }
   .comparison-filter-line > span { font-size: 13px; }
   [data-filter-prefix] .offer-priority { flex-basis: 100%; }
 }
+
+.comparison-matrix tbody tr .listing-status,
+.comparison-matrix tbody tr .claim-ended {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.comparison-matrix tbody tr .claim-ended { color: var(--orange); }
+
+.comparison-matrix .claim-active {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.comparison-matrix .claim-active strong { color: var(--text); }
+.comparison-matrix .claim-active .sale-badge { justify-self: start; font-size: 12px; }
+.comparison-matrix .claim-active small { font-size: 12px; color: var(--muted); }

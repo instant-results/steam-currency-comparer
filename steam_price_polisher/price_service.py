@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from .cache import SQLiteCache
+from .cache_policy import AMBIGUOUS, REGULAR, SALE
 from .models import PriceStatus, RegionalPriceResult
 from .steam_access import SteamTemporaryError
+from .storefront_evidence import StorefrontEvidence
 from .event_log import emit
 
 
@@ -27,6 +29,7 @@ class LiveRegionalPriceProvider(Protocol):
 class PriceLookup:
     result: RegionalPriceResult
     source: str
+    evidence: StorefrontEvidence | None = None
 
 
 class CachedPriceService:
@@ -35,13 +38,13 @@ class CachedPriceService:
         live_provider: LiveRegionalPriceProvider,
         cache: SQLiteCache,
         *,
-        price_ttl: float = 12 * 60 * 60,
-        missing_ttl: float = 60 * 60,
-        unavailable_ttl: float = 6 * 60 * 60,
+        price_ttl: float = REGULAR.fresh,
+        missing_ttl: float = AMBIGUOUS.fresh,
+        unavailable_ttl: float = AMBIGUOUS.fresh,
         clock: Callable[[], float] = time.time,
         use_stale_on_error: bool = True,
         require_sale_metadata: bool = False,
-        sale_ttl: float = 15 * 60,
+        sale_ttl: float = SALE.fresh,
         require_credits: bool = False,
     ) -> None:
         self._live_provider = live_provider
@@ -62,6 +65,8 @@ class CachedPriceService:
         expected_currency: str,
     ) -> PriceLookup:
         cached = self._cache.get_price(app_id, region, expected_currency)
+        if cached is not None and cached.expired(self._clock()):
+            cached = None
         if cached is not None:
             ttl = {
                 PriceStatus.AVAILABLE: self._price_ttl,
@@ -79,10 +84,12 @@ class CachedPriceService:
             metadata_missing |= self._require_credits and cached.result.status is not PriceStatus.APP_UNAVAILABLE and (
                 cached.result.developers is None or cached.result.publishers is None
             )
-            if price is not None and ((price.discount_percent or 0) > 0 or
-                                      price.base_amount is not None and price.amount < price.base_amount):
+            policy = cached.lifetime
+            if policy == SALE:
                 ttl = min(ttl, self._sale_ttl)
-            if not metadata_missing and self._clock() - cached.fetched_at <= ttl:
+            elif policy not in (REGULAR, AMBIGUOUS):
+                ttl = min(ttl, policy.fresh)
+            if not metadata_missing and 0 <= self._clock() - cached.fetched_at < min(ttl, policy.max_age):
                 emit("cache_access", cache_kind="price", source="cache")
                 return PriceLookup(cached.result, "cache")
 
@@ -93,7 +100,9 @@ class CachedPriceService:
                 expected_currency,
             )
         except SteamTemporaryError:
-            if cached is not None and self._use_stale_on_error:
+            now = self._clock()
+            if (cached is not None and self._use_stale_on_error and not cached.expired(now)
+                    and cached.lifetime.reusable(cached.fetched_at, now, fallback=True)):
                 emit("cache_access", cache_kind="price", source="stale cache")
                 return PriceLookup(cached.result, "stale cache")
             raise

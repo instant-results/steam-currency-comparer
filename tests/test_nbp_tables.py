@@ -214,7 +214,7 @@ class NbpTableCacheTests(unittest.TestCase):
         self.assertEqual(self.make_provider().get_rate_details(["USD"])["USD"].cache_status, "live")
         self.assertEqual(len(self.http.urls), 2)
         with closing(sqlite3.connect(legacy)) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 9)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 11)
 
     def test_cancellation_during_required_rate_fetch_stops_the_job(self):
         for table, region in (("A", "us"), ("B", "ae")):

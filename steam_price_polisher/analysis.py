@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TypeGuard
 
+from .availability import StorefrontStatus, classify, free_listing
 from .batching import CachedBatchPriceService
 from .comparison import compare_game
 from .configuration import ComparisonConfig, RegionConfig
@@ -23,6 +24,7 @@ from .models import (
 )
 from .price_service import CachedPriceService, PriceLookup
 from .steam_access import SteamAccessError
+from .storefront_evidence import StorefrontEvidence
 from .offer_selection import primary_price
 
 STEAM_WISHLIST_ORDERS = {"top_selling": 5, "release_date": 6, "review_score": 7}
@@ -47,6 +49,12 @@ class AnalysisProgress:
     best_offers: dict[str, PurchaseOffer] | None = None
     metadata_source: str | None = None
     default_prices: dict[str, DefaultPrice] | None = None
+    storefront_evidence: dict[str, StorefrontEvidence] | None = None
+    storefront_status: dict[str, StorefrontStatus] | None = None
+    claim_deadlines: dict[str, int] | None = None
+    price_deadlines: dict[str, int] | None = None
+    offer_deadlines: dict[str, int] | None = None
+    play_deadlines: dict[str, int] | None = None
 
     @property
     def status(self) -> str:
@@ -208,13 +216,15 @@ class AnalysisRunner:
                     result = None
                 default = result.price.to_fields() if result and result.price else None
                 offer = service.best_offers(item.app_id, (self._home,))[self._home.region]
-                price = primary_price(default, offer, offer_basis)
+                facts = service.storefront_evidence(item.app_id, self._home.region)
+                free_game = default is None and free_listing(facts, service.clock())
+                price = None if free_game else primary_price(default, offer, offer_basis)
                 value = None
                 if price:
                     value = price["amount"] if order == "price" else price.get("discount_percent")
                 if value is not None and order == "price":
                     value = displayed_amount(value, self._home.currency)
-                if value is None and order == "price" and result and result.is_free:
+                if value is None and order == "price" and free_game:
                     value = 0
                 return (value is None, (-value if order == "discount" else value) if value is not None else 0)
             ordered = tuple(sorted(wishlist, key=loading_key))
@@ -226,6 +236,13 @@ class AnalysisRunner:
             for position, item in enumerate(window):
                 service.provider.check()
                 progress = self._analyze_game(offset + position + 1, len(ordered), item, rates)
+                evidence = {r.region: service.storefront_evidence(item.app_id, r.region) for r in regions}
+                deadlines = {country: end for country, facts in evidence.items()
+                             if (end := facts.claim_deadline) is not None}
+                price_deadlines = {country: end for country, facts in evidence.items()
+                                   if (end := facts.quote.event_at) is not None}
+                offer_deadlines = {country: end for country, facts in evidence.items()
+                                   if (end := facts.offer.event_at) is not None}
                 offers = service.best_offers(item.app_id, regions)
                 defaults: dict[str, DefaultPrice] = {}
                 for region in regions:
@@ -245,20 +262,30 @@ class AnalysisRunner:
                         offer["amount_in_home"] = displayed_amount(
                             offer["price"]["amount"], self._home.currency, factor
                         )
-                    if progress.comparison is None and region.region in defaults:
+                    if (progress.comparison is None or deadlines or price_deadlines) and region.region in defaults:
                         # Partial rows can still be completed by selecting a package.
                         price = defaults[region.region]
                         price["amount_in_home"] = displayed_amount(price["amount"], self._home.currency, factor)
+                checked_at = service.clock()
+                statuses = {country: classify(facts, defaults.get(country), offers[country], checked_at)
+                            for country, facts in evidence.items()}
+                play_deadlines = {country: end for country, facts in evidence.items()
+                                  if statuses[country]["play_access"] == "temporary_play"
+                                  and (end := facts.listing.event_at) is not None}
+                free = {country for country, status in statuses.items()
+                        if status["game"]["pricing"] == "free_listing"}
                 best = None
-                if all(offers[r.region].get("status") == "available" for r in regions):
+                if not free and all(offers[r.region].get("status") == "available" for r in regions):
                     prices = [StorePrice(**offers[r.region]["price"]) for r in regions]
                     best = compare_game(item.app_id, progress.name, prices[0], prices[1:], rates)
                 metadata = next((entry for r in regions
                                  if (entry := service.metadata.get((item.app_id, r.region))) and entry.get("name")), None)
                 # Attribute shared physical requests once, to the window's first row.
                 yield replace(progress, live_requests=requests if position == 0 else 0,
+                    storefront_status=statuses, is_free=len(free) == len(regions), play_deadlines=play_deadlines or None,
                     best_offer_comparison=best, best_offers=offers,
-                    default_prices=defaults,
+                    default_prices=defaults, storefront_evidence=evidence, claim_deadlines=deadlines or None,
+                    price_deadlines=price_deadlines or None, offer_deadlines=offer_deadlines or None,
                     metadata_source=metadata.get("source") if metadata else None,
                     name=(metadata.get("name") if metadata else None) or progress.name,
                     developers=tuple(metadata["developers"]) if metadata else progress.developers,

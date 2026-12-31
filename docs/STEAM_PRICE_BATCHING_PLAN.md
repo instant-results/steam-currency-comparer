@@ -48,16 +48,26 @@ cached if later work fails or is cancelled.
 
 ## Cache and progress
 
-Schema 7 introduced independent regional metadata and offer observations; the
-current schema is 9, also retaining calculated-discount provenance and complete
-rate-table fetch times. Existing price/rate tables remain compatible.
-Metadata is English and country-contextual,
-with a 24-hour TTL. Offers, including known absence, have a 15-minute TTL.
-Default prices retain one hour normally, 15 minutes on sale, one hour for missing
-prices, and six hours for unavailable apps. Fresh legacy prices can be enriched
-without resetting their fetch time. Missing credits are known empty lists after
-a successful metadata response; unrequested/failed metadata remains unknown.
-Restricted metadata cannot overwrite a known successful record.
+Schema 7 introduced independent regional metadata and offer observations.
+Schema 11 stores the original quote, listing and offer evidence alongside
+the interpreted fields. It preserves calculated-discount provenance and
+complete rate-table fetch times. Existing entries keep their ages and leave
+unrecorded fields unknown.
+The [shared cache policy](../steam_price_polisher/cache_policy.py) sets
+[freshness and maximum ages](USAGE.md#steam-cache-lifetimes) for Steam data.
+SQLite retains sale deadlines and conflict flags on individual quotes.
+Fresh legacy prices can be enriched without resetting their fetch time.
+Metadata is English and country-specific. Successful responses with no
+credits yield empty lists. Missing responses leave credits unknown. A denial
+retains earlier credits with their original age and replaces the listing flags.
+
+A known free-to-keep deadline caps the associated observations, including
+fallback. For ordinary sales, use the earliest complete, unconditional
+`active_discounts[].discount_end_date`. Ignore malformed or incomplete
+sets of dates. Only a package with a regular reference and matching initial
+and final amounts can constrain the game quote. A free weekend limits listing
+reuse at its next known start or end, independently of purchase prices.
+Refreshing the selected offer cannot renew an older default quote.
 
 Default prices and best offers may use labeled stale observations on temporary
 errors. Local denial cannot be hidden by stale fallback. No profile-to-game or

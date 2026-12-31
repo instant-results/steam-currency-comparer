@@ -9,7 +9,7 @@ import threading
 import time
 import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, Unpack, cast, overload
@@ -43,12 +43,20 @@ class RetainedRows(Sequence[results.ComparisonRow]):
 
     def __init__(self, entries: Iterable[tuple[str, bytes]]) -> None:
         self.entries = tuple(entries)
+        self._expired_ids: frozenset[str] = frozenset()
+        self._as_of = 0
         self.size = sum(len(app_id.encode()) + len(payload) for app_id, payload in self.entries)
 
     @classmethod
     def pack(cls, items: Iterable[results.ComparisonRow]) -> RetainedRows:
         return cls((item["app_id"], zlib.compress(json.dumps(item, allow_nan=False).encode(), level=1))
                    for item in items)
+
+    def as_of(self, deadline: int, expired_ids: frozenset[str]) -> RetainedRows:
+        # Keep decompression outside the job lock even on a deadline transition.
+        view = copy(self)
+        view._as_of, view._expired_ids = deadline, expired_ids
+        return view
 
     def __len__(self) -> int:
         return len(self.entries)
@@ -61,7 +69,7 @@ class RetainedRows(Sequence[results.ComparisonRow]):
 
     def __getitem__(self, index: int | slice) -> results.ComparisonRow | list[results.ComparisonRow]:
         if isinstance(index, slice):
-            return list(RetainedRows(self.entries[index]))
+            return list(RetainedRows(self.entries[index]).as_of(self._as_of, self._expired_ids))
         item = json.loads(zlib.decompress(self.entries[index][1]))
         # Preserve the Python analysis model for internal snapshot callers.
         for field in ("developers", "publishers"):
@@ -70,7 +78,8 @@ class RetainedRows(Sequence[results.ComparisonRow]):
         for comparison in (item.get("comparison"), item.get("best_offer_comparison")):
             if comparison and "alternatives" in comparison:
                 comparison["alternatives"] = tuple(comparison["alternatives"])
-        return cast(results.ComparisonRow, item)
+        row = cast(results.ComparisonRow, item)
+        return results.expire_promotions(row, self._as_of) if row["app_id"] in self._expired_ids else row
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, RetainedRows):
@@ -80,7 +89,11 @@ class RetainedRows(Sequence[results.ComparisonRow]):
     def json_rows(self, offset: int = 0) -> Iterator[bytes]:
         """Yield stored JSON without reconstructing the Python row graph."""
         for index in range(offset, len(self.entries)):
-            yield zlib.decompress(self.entries[index][1])
+            app_id, payload = self.entries[index]
+            if app_id in self._expired_ids:
+                yield json.dumps(self[index], allow_nan=False).encode()
+            else:
+                yield zlib.decompress(payload)
 
 
 type Rows = list[results.ComparisonRow] | RetainedRows
@@ -155,6 +168,9 @@ class Job:
         self.created = self.updated
         self._revision = 0
         self._row_generation = 0
+        self._deadlines: dict[int, set[str]] = {}
+        self._expired_ids: frozenset[str] = frozenset()
+        self._expired_through = 0
         self.retained_bytes = 0
         self.data: JobData = {
             "state": "queued", "message": "Queued — waiting for the current comparison.",
@@ -244,6 +260,21 @@ class Job:
                 self._row_generation += 1
             self._mark_changed()
 
+    def advance_deadlines(self) -> None:
+        """Invalidate stale prefixes and validators without extending job retention.
+
+        Called under the job lock before capturing a snapshot or matching a validator.
+        """
+        if not self._deadlines:
+            return
+        now = time.time()
+        due = [end for end in self._deadlines if end <= now]
+        if due:
+            self._expired_through = max(self._expired_through, max(due))
+            self._expired_ids = self._expired_ids.union(*(self._deadlines.pop(end) for end in due))
+            self._row_generation += 1
+            self._revision += 1
+
     def append(self, item: results.ComparisonRow) -> None:
         with self.lock:
             if self.is_terminal or self.cancel.is_set() or item["app_id"] in self.excluded_app_ids:
@@ -253,6 +284,10 @@ class Job:
             rows = self.data["items"]
             assert isinstance(rows, list)
             rows.append(item)
+            for deadlines in (item.get("claim_deadlines"), item.get("price_deadlines"),
+                              item.get("offer_deadlines"), item.get("play_deadlines")):
+                for end in (deadlines or {}).values():
+                    self._deadlines.setdefault(end, set()).add(item["app_id"])
             noun = "products" if self.creator_request else "games"
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
             self._mark_changed()
@@ -282,15 +317,23 @@ class Job:
         """Copy active rows from offset. Immutable retained rows support deferred slicing."""
         with self.lock:
             result: JobData = {**self.data, "rates": list(self.data["rates"]), "warnings": list(self.data["warnings"])}
-            if not isinstance(result["items"], RetainedRows):
-                result["items"] = result["items"][offset:]
+            rows = result["items"]
+            if isinstance(rows, RetainedRows):
+                if self._expired_ids:
+                    result["items"] = rows.as_of(self._expired_through, self._expired_ids)
+            else:
+                suffix = rows[offset:]
+                result["items"] = ([results.expire_promotions(row, self._expired_through) for row in suffix]
+                                   if self._expired_ids else suffix)
             if "catalogs" in result:
                 result["catalogs"] = deepcopy(result["catalogs"])
                 result["creator_request"] = deepcopy(result["creator_request"])
             return result
 
     def snapshot(self) -> JobData:
-        result = self.capture()
+        with self.lock:
+            self.advance_deadlines()
+            result = self.capture()
         if isinstance(result["items"], RetainedRows):
             result["items"] = list(result["items"])
         return result

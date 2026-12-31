@@ -516,9 +516,15 @@ complete. **Load more** expands products whose Steam store pages credit that
 exact name as developer or publisher, depending on the tab. Catalogs include
 paid DLC, soundtracks, and other products. **Show free products** is off by default
 and remembered separately in Developers and Publishers. It reveals loaded
-free titles, including demos, without a new request. They appear as Uncompared
-and stay out of catalog averages, medians and CSV. Search and filters still
-apply. Missing regional prices alone do not imply free.
+titles confirmed free in every selected storefront, including demos, without
+a new request. They appear as Uncompared and stay out of catalog averages,
+medians and CSV. Search and filters still apply.
+
+When only some stores confirm a free listing, the product stays visible by
+default and remains in catalog CSV. Storefront cells keep valid prices and
+distinguish **Free listing**, **Region restricted** and **Price unavailable**.
+A paid extra cannot replace a free listing. A zero quote, a giveaway or a
+free weekend alone cannot establish that a product is normally free.
 
 Steam can return its default 25-entry search page despite the requested 12 entries.
 Pagination advances through every returned slot, including skipped packages and
@@ -610,7 +616,7 @@ to survive refresh. Server jobs still expire after an hour or disappear on resta
 completed creator results saved in the tab can remain visible until refreshed.
 Prices and NBP rates use the existing shared SQLite cache. Creator catalog pages
 are cached in server memory for six hours (up to 128 pages); a failed refresh can
-use a labeled stale catalog, except when network access is denied.
+use a labeled stale catalog less than 24 hours old, except when network access is denied.
 
 Icons come from Steam's avatar CDN, with the bundled official Steam logo as a
 fallback. Game artwork continues to use Steam's image CDN. Catalog integration
@@ -769,7 +775,7 @@ shown with an unknown date when refresh fails. Fallback does not reset cache age
 Table writes are atomic: malformed responses cannot partially replace cached
 rates. A successful table remains cached even if another required table fails.
 Local network permission denial stops retrieval rather than using stale rates.
-Cache schema 9 retains each rate's source and records complete-table fetch times;
+Cache schema 11 retains each rate's source and records complete-table fetch times;
 legacy Table A rows and Steam price observations are preserved on migration.
 
 ### Displayed-price equality
@@ -888,9 +894,8 @@ Each storefront retains its own final price, base price, and discount percentage
 The comparison uses final prices, including sales. The UI shows sale badges and
 original-currency base prices; it never copies one region's discount to another.
 Unknown metadata is labeled explicitly. Old price-cache entries are refreshed
-on the next web comparison to obtain sale details. Web price freshness is one
-hour for regular prices and 15 minutes for known sales; stale fallback is still
-possible and clearly labeled. These are snapshots, not guaranteed checkout prices.
+on the next web comparison to obtain sale details. The web app and CLI normally reuse regular
+prices for one hour and sale prices for 15 minutes. Checkout prices can change.
 
 Steam policy sources: [Pricing](https://partner.steamgames.com/doc/store/pricing?l=english)
 and [Discounting](https://partner.steamgames.com/doc/marketing/discounts?l=english).
@@ -954,8 +959,9 @@ profile attribution is optional and off by default: the `wishlist_profile` colum
 is always present, but its values remain blank unless enabled. Access tokens are
 never exported. Source-specific fields are blank where inapplicable.
 
-Developer and publisher tabs export all checked, non-free products in their
-selected catalogs, including uncompared products. Both `developers` and
+Developer and publisher tabs export checked products in their selected
+catalogs, including mixed and uncompared products. They omit titles confirmed
+free in every selected storefront. Both `developers` and
 `publishers` columns are included in every tab, regardless of the display checkbox;
 multiple names are separated by semicolons, and unavailable credits are blank.
 `catalog_role` and `catalog_name` identify membership. A product belonging to
@@ -963,6 +969,12 @@ several selected catalogs has separate rows for each catalog. Unchecked pending
 products are omitted during a comparison. Catalog exports retain the currency
 choices of their own results; their wishlist-profile values are always blank.
 Job credentials are excluded from every export.
+
+CSV includes active giveaways with zero as the final and primary prices.
+The appended `promotion` field reports the regional game promotion, including
+`free_to_keep`. For active claims, `claim_ends_utc` records the known end time,
+`claim_package_id` identifies the package and `quoted_final_price` retains
+the original numeric game quote in local currency. Missing values stay blank.
 
 The UTF-8 CSV includes original/base/final prices, discounts, prices converted to the baseline currency,
 absolute and percentage differences, and exchange-rate provenance. NBP publication
@@ -1254,6 +1266,80 @@ selected purchase option. Each request has one country context. The existing
 selection limit is now one to 36 alternatives, using one representative country
 for each of the 37 supported live currencies.
 
+During a live batch, the backend keeps the default quote, listing and selected
+offer separately for each App ID and country. The internal
+`CachedBatchPriceService.storefront_evidence(app_id, country)` lookup preserves
+reported amounts and discounts alongside calculated percentages, listing flags,
+promotion terms and observation times. An access denial alone does not establish
+a country restriction. Missing flags remain unknown. A failed price lookup
+can still have a successful listing response, and conversely.
+
+Cache schema 11 stores these fields with their original observation times.
+Comparison rows carry them in `storefront_evidence`, keyed by country. Older
+caches and saved comparisons leave missing evidence unknown. A failed
+refresh records its own time and retry status. It cannot extend the previous
+quote's lifetime. A currency mismatch retains the rejected quote separately
+from the previous observation.
+
+Each batched result also includes `storefront_status` by country. The `game`
+and `offer` entries describe the default listing and Steam-selected purchase
+option independently. The quote and offer amounts remain in `default_prices`
+and `best_offers`.
+
+| Field | Interpretation |
+|---|---|
+| `availability` and `reason` | A current quote or explicit free listing supports `available`. An explicit country restriction supports `restricted`. Conflicting evidence, bare access denial and missing quotes alone yield `unknown`. `unavailable` is reserved for confirmed absence of a route. |
+| `pricing` | `priced` includes a numeric zero. A `free_listing` needs explicit listing evidence. `missing` supplies no amount. |
+| `promotion` | `sale` includes an ordinary discount to zero. A currently valid zero-cost claim package can report `free_to_keep`. Other states are `none_reported` and `unknown`. |
+| `condition` and `prerequisite_app_ids` | Known DLC parents and conditional free offers retain their App IDs. A generic parent link alone leaves the relationship unresolved. Anonymous checks cannot establish personal eligibility or ownership. |
+
+Each country also carries `unlisted`, `coming_soon` and `play_access`. Temporary
+play can coexist with a paid sale. A price remains usable for an upcoming or
+unlisted game. These flags cannot establish pre-purchase terms. An offer
+status describes the quoted package or bundle. Its contents are unverified.
+The legacy skip category describes the first comparison gap. Consult the
+country entries for acquisition evidence.
+
+An explicit zero-cost free-to-keep package with a known deadline limits reuse
+of the associated quote and offer. At the deadline the affected cell shows
+**Offer ended. Recheck prices.** Other storefront prices remain visible.
+The row no longer contributes a verdict or percentage to the comparison.
+CSV exports omit expired amounts and identify the affected storefront.
+An open tab updates locally and a restored tab checks the deadline before
+display. Neither action requests new prices. Use **Recheck prices** to
+request a current quote. A newly checked paid price can stand on its own.
+
+A sale ends at the earliest reliable end time among its active discounts.
+A package deadline also applies to the game when the regular and final
+amounts both match the game quote. An independent package or bundle can
+expire while the game comparison remains valid. A free weekend affects
+temporary access only. It never makes a paid purchase free.
+
+The API supplies `claim_deadlines`, `price_deadlines`, `offer_deadlines` and
+`play_deadlines` as
+Unix timestamps in seconds, keyed by country, and `recheck_regions` for cells
+that need fresh prices. A deadline crossing
+invalidates the polling validator and restarts incremental results at offset
+zero. The underlying observations remain available as historical evidence.
+Expiry does not extend server retention.
+
+During an active giveaway, a fresh regional package explicitly marked free
+to keep with a final amount of zero establishes a zero acquisition price in
+both display modes. The web app shows **Free to keep** even when best offers
+are hidden. The original numeric game quote stays in the evidence. A valid
+regular reference supports the crossed-out price and 100% badge. An ordinary
+zero-price sale, temporary play or a discount percentage alone cannot trigger
+the giveaway label.
+
+A known end time appears in UTC and caps reuse. Without an end time the
+usual freshness rules apply on the next check. A saved snapshot cannot
+predict the end of an undated giveaway. Stale or conflicting evidence cannot
+establish a fresh claim. A zero comparison reference leaves the percentage
+blank, including when both prices are zero.
+
+The catalog comparison counts include giveaways. Each regional mean and
+median excludes pairs involving a giveaway. Other paid pairs remain eligible.
+
 On phones, open **Display options** to find the checkbox. On wider screens,
 the checkbox sits directly above the comparison table in each tab. Wishlist and
 both catalog tabs place the primary offer choices to its right when space permits.
@@ -1332,10 +1418,31 @@ item-country observations. These per-game fields repeat in regional CSV rows;
 do not sum them across those duplicates. Wishlist/NBP requests are counted
 separately in the performance report, not this legacy per-row field.
 
-Cache schema 9 retains calculated-discount provenance, complete-table rate fetch
-times, and independent metadata (24 h) and best-offer (15 min) observations.
-Default-price TTLs remain one hour normally,
-15 minutes on sale, one hour for missing prices and six hours for unavailable apps.
+### Steam cache lifetimes
+
+The next comparison checks freshness. Nothing polls Steam in the background.
+Both limits below count from the original retrieval. At the maximum age even
+a temporary failure cannot reuse the observation. Known promotion deadlines
+take precedence over both limits. Saved comparisons remain dated snapshots
+and apply known offer deadlines locally.
+
+| Observation | Fresh for | Maximum age including fallback |
+|---|---:|---:|
+| Regular game price or ordinary listing flags | 1 hour | 24 hours |
+| Discounted game price, known giveaway price or selected purchase offer | 15 minutes | 1 hour |
+| Missing price, unsuccessful app lookup or ambiguous listing denial | 30 minutes | 1 hour |
+| Conflicting quote or listing, or inconsistent discount | 5 minutes | 1 hour |
+| Explicit country restriction or free listing | 6 hours | 24 hours |
+| Free weekend access | 2 hours | 2 hours |
+| Names and developer/publisher credits | 7 days | 30 days |
+| Creator catalog page | 6 hours | 24 hours |
+| Game and creator searches | 10 minutes | 10 minutes |
+
+A free weekend expires at its next known start or end if that comes sooner.
+Steam returns listing flags and purchase offers together. An earlier purchase
+offer refresh can also update weekend information. Credits keep their own age
+when Steam denies access to a listing.
+
 Metadata/offer refreshes do not reset default-price age. Partial and cancelled jobs
 retain completed observations. Temporary-error stale fallback is labeled; local
 network denial stops work. Metadata source is included in result data and wishlist

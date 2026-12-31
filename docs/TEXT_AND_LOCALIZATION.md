@@ -15,6 +15,24 @@ Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
 22 gry. Check diacritics, wrapping, alignment and touch targets in both
 languages on desktop and narrow screens.
 
+## Active giveaways
+
+Show **Free to keep** (**Bezpłatnie na zawsze**) in the relevant storefront.
+For known deadlines add **Claim by {date}** (**Odbierz do {date}**) with a
+localized date and time including UTC. Keep the 100% badge visible on narrow
+cards when the regular price is known. The struck-through price is available
+in expanded details. Omit prerequisite text.
+
+## Expired giveaways and sales
+
+Show **Offer ended. Recheck prices.** when a storefront loses its price.
+If only a separate purchase offer expires, keep the valid game price visible.
+The Polish review wording is **Oferta wygasła. Sprawdź ceny ponownie.**
+Keep the country label on narrow cards and allow the message to wrap.
+Use **Not compared** in the difference column and **Nie porównano** for
+Polish review. Keep other valid prices aligned with their storefronts.
+The existing recheck control starts the next live check.
+
 ## Privacy notice
 
 The footer link **Privacy & Cookies** opens the static notice in a new tab.
@@ -311,7 +329,12 @@ the comparison table in every tab. Wishlist and both catalog tabs place the prim
 The internal library retains its unavailable products checkbox.
 In Developers and Publishers, place **Show free products** (**Pokaż bezpłatne
 produkty**) with the credit and best-offer checkboxes. Use **Free product**
-(**Bezpłatny produkt**) for the uncompared row.
+(**Bezpłatny produkt**) for the uncompared row when all selected stores
+confirm a free listing. Keep mixed rows visible. Use **Free listing**
+(**Bezpłatnie**), **Region restricted** (**Blokada regionalna**) or
+**Price unavailable** (**Brak ceny**) in the relevant storefront cell.
+Retain the storefront name on narrow cards. Use **Not compared**
+(**Nie porównano**) for the difference when no verdict is possible.
 Both catalog CSV buttons reference a visible explanation that free products
 are excluded even when shown (**Bezpłatne produkty nie trafiają do pliku CSV,
 nawet gdy są widoczne w tabeli**). Match checkbox typography; narrower

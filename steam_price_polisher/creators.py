@@ -9,12 +9,13 @@ import threading
 from html.parser import HTMLParser
 from urllib.parse import urlencode
 
+from .cache_policy import CATALOG, SEARCH_TTL
 from .http_client import HttpClientError, JsonHttpClient, is_network_access_denied
 from .models import WishlistItem
 from .organization_urls import is_organization_url, parse_organization_url, HomepageRedirect
 
 CATALOG_PAGE_SIZE = 12
-CATALOG_CACHE_TTL = 6 * 3600
+CATALOG_CACHE_TTL = CATALOG.fresh
 
 
 @dataclass(frozen=True)
@@ -192,7 +193,7 @@ class CreatorCatalogService:
         creator = CREATORS[creator_id] if isinstance(creator_id, str) else creator_id
         key = (creator.id, region, start)
         cached = self.pages.get(key)
-        if cached and self.clock() - cached[0] < CATALOG_CACHE_TTL:
+        if cached and CATALOG.reusable(cached[0], self.clock()):
             return {**cached[1], "source": "cache"}
         query = urlencode({"start": start, "count": CATALOG_PAGE_SIZE, "cc": region.upper(), "l": "english"})
         url = f"https://store.steampowered.com/curator/{creator.clan_id}/ajaxgetfilteredrecommendations/?{query}"
@@ -206,7 +207,7 @@ class CreatorCatalogService:
         try:
             page = parse_catalog(http_client.get_json(url), start, search=search)
         except HttpClientError as exc:
-            if cached and not is_network_access_denied(exc):
+            if cached and not is_network_access_denied(exc) and CATALOG.reusable(cached[0], self.clock(), fallback=True):
                 return {**cached[1], "source": "stale cache"}
             raise
         if len(self.pages) >= 128:
@@ -305,7 +306,7 @@ class CreatorSearchService:
         term = validate_search_query(term)
         key = (term.casefold(), region, role)
         cached = self.cache.get(key)
-        if cached and self.clock() - cached[0] < 600:
+        if cached and 0 <= self.clock() - cached[0] < SEARCH_TTL:
             return cached[1]
         if is_organization_url(term):
             data = self._search_url(client, parse_organization_url(term), region, role)

@@ -73,6 +73,7 @@ class GameMetadata(TypedDict, total=False):
     developers: list[str]
     publishers: list[str]
     unavailable: bool
+    credits_observed_at: float
     source: str
 
 
@@ -96,6 +97,25 @@ class PriceStatus(str, Enum):
     APP_UNAVAILABLE = "app_unavailable"
 
 
+@dataclass(frozen=True, slots=True)
+class DiscountEvidence:
+    reported: int | None
+    calculated: int | None
+    reason: Literal["missing_reference", "missing_percentage", "inconsistent_percentage"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class QuoteEvidence:
+    """Filtered appdetails fields before currency checks and discount normalization."""
+
+    success: bool
+    currency: str | None = None
+    initial: int | float | None = None
+    final: int | float | None = None
+    discount: DiscountEvidence | None = None
+    final_formatted: str | None = None
+
+
 @dataclass(frozen=True)
 class RegionalPriceResult:
     status: PriceStatus
@@ -105,6 +125,7 @@ class RegionalPriceResult:
     is_free: bool | None = None
     developers: tuple[str, ...] | None = None
     publishers: tuple[str, ...] | None = None
+    quote: QuoteEvidence | None = None
 
     def __post_init__(self) -> None:
         if self.status is PriceStatus.AVAILABLE and self.price is None:
@@ -189,6 +210,7 @@ class SkipCategory(str, Enum):
     INVALID_RESPONSE = "invalid_response"
     REGION_MISMATCH = "region_mismatch"
     REQUEST_FAILURE = "request_failure"
+    RECHECK_REQUIRED = "recheck_required"
 
     @property
     def label(self) -> str:
@@ -200,6 +222,7 @@ class SkipCategory(str, Enum):
             SkipCategory.INVALID_RESPONSE: "Invalid Steam responses",
             SkipCategory.REGION_MISMATCH: "Region/currency mismatches",
             SkipCategory.REQUEST_FAILURE: "Permanent request failures",
+            SkipCategory.RECHECK_REQUIRED: "Offer ended. Recheck prices.",
         }[self]
 
     @property
@@ -207,6 +230,7 @@ class SkipCategory(str, Enum):
         return self not in {
             SkipCategory.NO_REGIONAL_PRICE,
             SkipCategory.APP_UNAVAILABLE,
+            SkipCategory.RECHECK_REQUIRED,
         }
 
 
