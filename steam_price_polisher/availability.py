@@ -2,7 +2,7 @@
 
 from typing import Literal, TypedDict
 
-from .models import PriceFields, PurchaseOffer
+from .models import PriceFields, PurchaseOffer, StorePrice
 from .storefront_evidence import ListingEvidence, Observation, StorefrontEvidence
 
 
@@ -32,6 +32,30 @@ class StorefrontStatus(TypedDict):
 def _fresh[T](observation: Observation[T], now: float) -> bool:
     return (observation.observed_at is not None and observation.valid_until is not None
             and observation.observed_at <= now < observation.valid_until)
+
+
+def claim_price(facts: StorefrontEvidence, now: float) -> StorePrice | None:
+    """Resolve the current package separately from the paid quote preserved in SQLite."""
+    listing, terms, quote = facts.listing.value, facts.offer.value, facts.quote.value
+    if (not terms or not terms.zero_claim
+            or not terms.id or terms.free_with_master_sub_appid or terms.must_purchase_as_set
+            or not listing or listing.result_code != 1 or listing.country_restricted
+            or listing.visible is False or listing.free_weekend
+            or not quote or not quote.success or quote.currency not in (None, facts.expected_currency)):
+        return None
+    if (facts.offer.failure or facts.listing.failure or facts.quote.failure
+            or not _fresh(facts.listing, now) or not _fresh(facts.offer, now) or not _fresh(facts.quote, now)):
+        return None
+
+    # A claim can be confirmed even when the regular price is uncertain.
+    base = None
+    if terms.reference == "regular" and terms.original_price_in_cents is not None:
+        cents = int(terms.original_price_in_cents)
+        if cents > 0 and quote.initial in (None, cents):
+            base = cents / 100
+    calculated = bool(base and (not terms.discount or terms.discount.reported != 100))
+    return StorePrice(facts.country, facts.expected_currency, 0, base, 100 if base else None,
+                      discount_calculated=calculated)
 
 
 def free_listing(facts: StorefrontEvidence, now: float) -> bool:
@@ -131,13 +155,14 @@ def classify(facts: StorefrontEvidence, price: PriceFields | None,
         elif listing and listing.is_free_temporarily:
             game["reason"] = "temporary_access"
 
-    if terms and terms.is_free_to_keep and offer["availability"] == "available":
-        if terms.claim_deadline is not None and now < terms.claim_deadline:
-            offer["promotion"] = "free_to_keep"
-        else:
-            offer.update({"availability": "unknown", "reason": "unconfirmed_claim", "promotion": "unknown"})
-    if (price and quote and quote.discount and quote.discount.reason == "inconsistent_percentage"
-            and game["promotion"] != "sale"):
+    if terms and terms.is_free_to_keep and claim_price(facts, now) is not None:
+        game.update({"availability": "available", "reason": "claim_package", "pricing": "priced",
+                     "promotion": "free_to_keep"})
+        offer["promotion"] = "free_to_keep"
+    elif terms and terms.is_free_to_keep and not facts.offer.failure:
+        offer.update({"availability": "unknown", "reason": "unconfirmed_claim", "promotion": "unknown"})
+    elif (price and quote and quote.discount and quote.discount.reason == "inconsistent_percentage"
+          and game["promotion"] != "sale"):
         game["promotion"] = "unknown"
     return {
         "game": game, "offer": offer, "play_access": _play_access(listing, facts.app_id, now),

@@ -51,11 +51,13 @@ class OfferEvidence:
     discount_ends: int | None = None
 
     @property
+    def zero_claim(self) -> bool:
+        return (self.status == "available" and self.kind == "package" and self.is_free_to_keep is True
+                and self.final_price_in_cents is not None and int(self.final_price_in_cents) == 0)
+
+    @property
     def claim_deadline(self) -> int | None:
-        if (self.status == "available" and self.kind == "package" and self.is_free_to_keep
-                and self.final_price_in_cents is not None and int(self.final_price_in_cents) == 0):
-            return self.free_to_keep_ends
-        return None
+        return self.free_to_keep_ends if self.zero_claim else None
 
 
 @dataclass(frozen=True, slots=True)

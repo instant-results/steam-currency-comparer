@@ -12,7 +12,7 @@ from typing import Literal, TypedDict, overload
 from dataclasses import asdict, dataclass, replace
 from urllib.parse import urlencode
 
-from .availability import free_listing
+from .availability import claim_price, free_listing
 from .cache import PriceCacheEntry, SQLiteCache
 from .cache_policy import (
     CONFLICT, CREDITS, Lifetime, listing_policy, matching_sale_end, offer_lifetime, price_conflicts, price_lifetime,
@@ -20,7 +20,7 @@ from .cache_policy import (
 from .configuration import RegionConfig
 from .event_log import emit
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE
-from .models import GameMetadata, PurchaseOffer, QuoteEvidence, RegionalPriceResult, SkipCategory, StorePrice
+from .models import GameMetadata, PriceStatus, PurchaseOffer, QuoteEvidence, RegionalPriceResult, SkipCategory, StorePrice
 from .price_service import PriceLookup
 from .storefront_evidence import (
     ListingEvidence, Observation, OfferEvidence, StorefrontEvidence,
@@ -554,6 +554,10 @@ class CachedBatchPriceService:
                 is_free=(None if 'is_free' not in meta and not value.result.price
                          else not value.result.price and free_listing(evidence, now)),
                 developers=tuple(meta['developers']), publishers=tuple(meta['publishers'])))
+        claim = claim_price(evidence, now)
+        if claim is not None:
+            result = replace(value.result, status=PriceStatus.AVAILABLE, price=claim, is_free=False, detail=None)
+            return PriceLookup(result, evidence.offer.origin or value.source, evidence)
         if value.result.price and value.result.price.base_amount is not None:
             value = replace(value, result=replace(value.result, price=normalize_discount(value.result.price)))
         return replace(value, evidence=evidence)
@@ -566,6 +570,9 @@ class CachedBatchPriceService:
             now = self.clock()
             if evidence.offer.expired(now):
                 value = {'status': 'expired'}
+            elif (value.get('price') and evidence.offer.value and evidence.offer.value.is_free_to_keep
+                  and claim_price(evidence, now) is None):
+                value = {'status': 'unconfirmed_claim'}
             elif value.get('source') == 'stale cache' and not evidence.offer.can_fallback(now):
                 value = {'status': 'temporary_failure'}
             default = self.lookups.get((app_id, region.region))
