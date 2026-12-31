@@ -271,8 +271,14 @@ test("artwork loads lazily in a fixed slot and falls back without replacing the 
   const frame = row.children[0].children[0].children[0].children[0].children[0];
   const gameTitle = row.children[0].children[0].children[1].children[0];
   const img = frame.children[1];
-  assert.equal(frame.title, "Steam App ID: 413150");
-  assert.equal(gameTitle.title, "Steam App ID: 413150");
+  assert.equal(frame.title, undefined);
+  assert.equal(gameTitle.title, undefined);
+  const tip = row.querySelector(".regional-identity");
+  assert.equal(tip.attributes.role, "tooltip");
+  assert.equal(tip.hidden, true);
+  assert.equal(frame.parentElement.attributes["aria-describedby"], tip.id);
+  assert.equal(gameTitle.parentElement.attributes["aria-describedby"], tip.id);
+  assert.deepEqual(tip.querySelector(".regional-id-grid").children.map(el => el.textContent), ["413150", "Steam App ID"]);
   assert.equal(img.src, "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/header.jpg");
   assert.equal(img.loading, "lazy");
   assert.equal(img.referrerPolicy, "no-referrer");
@@ -308,7 +314,7 @@ test("wishlist rows show both compact credit lists beneath artwork without chang
   run('render(); sort = "name"; render(); sort = "arrival"; render();');
   assert.equal(get("rows").children[0], row);
   assert.equal(run('buildCsv(false, "2026-10-13T11:00:00Z")'), csvBefore);
-  assert.equal(run(`comparisonRow(${JSON.stringify(item)}, "pl").children[0].children.length`), 1);
+  assert.equal(run(`comparisonRow(${JSON.stringify(item)}, "pl").querySelector(".wishlist-credits")`), null);
 });
 
 test("wishlist credits handle older, missing, skipped, and pending metadata and update when learned", () => {

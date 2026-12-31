@@ -561,7 +561,7 @@ for (const kind of ["developer", "publisher"]) test(`${kind} credits switch betw
   const calls = ctx.calls.length;
   get("creator-show-credits").checked = true; get("creator-show-credits").listeners.change();
   assert.equal(row().children.length,5); assert.equal(row().children[1].textContent,credit);
-  assert.equal(row().children[0].children.length,1);
+  assert.equal(row().children[0].querySelector(".catalog-credit"), null);
   assert.equal(table().children[0].children.length,5);
   assert.equal(table().children[1].children[0].children[1].children[0].children[0].textContent,label.toUpperCase());
   assert.equal(get("creator-columns-colgroup").children.length,5);
