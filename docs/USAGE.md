@@ -769,7 +769,7 @@ shown with an unknown date when refresh fails. Fallback does not reset cache age
 Table writes are atomic: malformed responses cannot partially replace cached
 rates. A successful table remains cached even if another required table fails.
 Local network permission denial stops retrieval rather than using stale rates.
-Cache schema 9 retains each rate's source and records complete-table fetch times;
+Cache schema 10 retains each rate's source and records complete-table fetch times;
 legacy Table A rows and Steam price observations are preserved on migration.
 
 ### Displayed-price equality
@@ -1262,10 +1262,30 @@ promotion terms and observation times. An access denial alone does not establish
 a country restriction. Missing flags remain unknown. A failed price lookup
 can still have a successful listing response, and conversely.
 
-These details are local to the job. The existing cache cannot reconstruct
-fields that were never saved. Display prices, comparison rules and CSV fields
-are unchanged. A time-limited giveaway can still show the regular game price
-when the numeric quote and the selected package disagree.
+Cache schema 10 stores these fields with their original observation times.
+Comparison rows carry them in `storefront_evidence`, keyed by country. Older
+caches and saved comparisons leave missing evidence unknown. A failed
+refresh records its own time and retry status. It cannot extend the previous
+quote's lifetime. A currency mismatch retains the rejected quote separately
+from the previous observation.
+
+An explicit zero-cost free-to-keep package with a known deadline limits reuse
+of the associated quote and offer. At the deadline the affected cell shows
+**Offer ended. Recheck prices.** Other storefront prices remain visible.
+The row no longer contributes a verdict or percentage to the comparison.
+CSV exports omit expired amounts and identify the affected storefront.
+An open tab updates locally and a restored tab checks the deadline before
+display. Neither action requests new prices. Use **Recheck prices** to
+request a current quote. A newly checked paid price can stand on its own.
+
+The API supplies `claim_deadlines` as Unix timestamps in seconds, keyed by
+country, and `recheck_regions` for expired cells. A deadline crossing
+invalidates the polling validator and restarts incremental results at offset
+zero. The underlying observations remain available as historical evidence.
+Expiry does not extend server retention.
+
+During an active giveaway the default price can still show the regular game
+price when the numeric quote and the selected package disagree.
 
 On phones, open **Display options** to find the checkbox. On wider screens,
 the checkbox sits directly above the comparison table in each tab. Wishlist and
@@ -1345,7 +1365,7 @@ item-country observations. These per-game fields repeat in regional CSV rows;
 do not sum them across those duplicates. Wishlist/NBP requests are counted
 separately in the performance report, not this legacy per-row field.
 
-Cache schema 9 retains calculated-discount provenance, complete-table rate fetch
+Cache schema 10 retains calculated-discount provenance, complete-table rate fetch
 times, and independent metadata (24 h) and best-offer (15 min) observations.
 Default-price TTLs remain one hour normally,
 15 minutes on sale, one hour for missing prices and six hours for unavailable apps.

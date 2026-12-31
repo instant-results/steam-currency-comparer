@@ -40,6 +40,7 @@
   });
   const anyBusy = () => [...panes.values()].some(pane => pane.busy);
   function freeProduct(item) {
+    if (item?.claim_deadlines && Object.keys(item.claim_deadlines).length) return false;
     const price = item?.comparison?.home_price;
     // A temporary 100% sale still has a paid regular price.
     return item?.is_free === true || (price?.amount === 0 && !(price.base_amount > 0) && price.discount_percent !== 100);
@@ -468,6 +469,7 @@
     }
 
     function renderGroups() {
+      scheduleClaimExpiry(results.values(), renderGroups);
       $("creators-filter-help").hidden = catalogFilter !== "skipped";
       $("creator-expensive-label").textContent = `Pricier in ${storefronts[creatorHome].name}`;
       const displayed = new Map();

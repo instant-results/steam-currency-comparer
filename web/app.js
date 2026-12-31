@@ -15,6 +15,11 @@ for (const toolbar of document.querySelectorAll("[data-filter-prefix]")) {
   toolbar.after(block.querySelector(".price-stripe"));
   toolbar.append(block);
 }
+const claimText = {
+  ended: "Offer ended. Recheck prices.",
+  unpriced: "Price unavailable",
+  uncompared: "Not compared"
+};
 const matchLabels = {
   add: "+ Add", queued: "Queued", adding: "", added: "✓ Added", retry: "↻ Retry", retryAll: "Retry all"
 };
@@ -869,9 +874,9 @@ function sortGames(games, column, direction, home, regions, getItem = game => ga
     if (region || column === "home") {
       value = region ? comparison?.alternatives.find(p => p.region === region)?.amount_in_home : comparison?.home_price.amount;
       // A paired offer can have a displayed price even if another region is missing.
-      if (!comparison && showBestOffers && item?.best_offers && !item.pending && !item.catalogFree) {
+      if (!comparison && (showBestOffers || item?.recheck_regions?.length) && item?.best_offers && !item.pending && !item.catalogFree) {
         const offers = offerGroup(item, home, regions), key = region || home;
-        if (offers.hasAlternative) value = offers.primary[key]?.amount_in_home;
+        if (offers.hasAlternative || item.recheck_regions?.length) value = offers.primary[key]?.amount_in_home;
       }
       if (Number.isFinite(value)) value = pricesInCurrency.convert(value, storefronts[home].currency);
     } else if (comparison) {
@@ -916,8 +921,59 @@ try { showBestOffers = sessionStorage.getItem("polisher-best-offers") === "true"
 let primaryOfferMode = "game";
 try { primaryOfferMode = sessionStorage.getItem("polisher-primary-offer") === "best" ? "best" : "game"; } catch (_) {}
 function selectedOfferBasis() { return showBestOffers ? primaryOfferMode : "game"; }
+// Preserve the original observation and remove expired prices from every derived
+// view, including CSV generated before a suspended tab's timer has fired.
+function currentPrices(item, now = Date.now()) {
+  if (!item?.claim_deadlines) return item;
+  const expired = new Set(item.recheck_regions || []);
+  for (const [region, end] of Object.entries(item.claim_deadlines)) {
+    if (Number.isSafeInteger(end) && end * 1000 <= now) expired.add(region);
+  }
+  if (!expired.size) return item;
+  const defaults = {...item.default_prices}, offers = {...item.best_offers};
+  // Keep the already converted figures even if the snapshot stored them
+  // only on the comparison that is about to lose its verdict.
+  const home = item.comparison?.home_price;
+  if (home?.region) defaults[home.region] ??= home;
+  for (const price of item.comparison?.alternatives || []) {
+    defaults[price.region] = {...price, amount: price.original_amount, ...defaults[price.region]};
+  }
+  for (const region of expired) {
+    delete defaults[region];
+    offers[region] = {status: "expired"};
+  }
+  return {...item, originalItem: undefined, comparison: null, best_offer_comparison: null, is_free: false,
+    default_prices: defaults, best_offers: offers, recheck_regions: [...expired],
+    skipped: {category: "recheck_required", reason: claimText.ended, region: [...expired][0], retryable: true}};
+}
+
+// Each view owns at most one timer. Waking a background tab never starts a job.
+const claimTimers = new Map();
+function scheduleClaimExpiry(rows, redraw) {
+  const prior = claimTimers.get(redraw);
+  if (prior) clearTimeout(prior.timer);
+  claimTimers.delete(redraw);
+  const now = Date.now();
+  let next = Infinity;
+  for (const item of rows) {
+    if (!item.claim_deadlines) continue;
+    for (const end of Object.values(item.claim_deadlines)) {
+      if (Number.isSafeInteger(end) && end * 1000 > now) next = Math.min(next, end * 1000);
+    }
+  }
+  if (Number.isFinite(next)) {
+    const timer = setTimeout(redraw, Math.min(next - now, 2147483647));
+    claimTimers.set(redraw, {timer, next});
+  }
+}
+function checkClaimTimers() {
+  for (const [redraw, {next}] of [...claimTimers]) if (next <= Date.now()) redraw();
+}
+document.addEventListener("visibilitychange", checkClaimTimers);
+window.addEventListener?.("pageshow", checkClaimTimers);
+
 function offerGroup(item, home, regions) {
-  item = item.originalItem || item;
+  item = currentPrices(item.originalItem || item);
   const defaults = {}, best = {}, factors = {}, chosen = {};
   let hasPair = false, hasAlternative = false;
   const c = item.comparison;
@@ -926,7 +982,7 @@ function offerGroup(item, home, regions) {
     const saved = item.default_prices?.[region] || (region === home ? c?.home_price : converted && {...converted, amount: converted.original_amount});
     const price = saved && {...saved, currency: saved.currency || storefronts[region].currency, region};
     const raw = item.best_offers?.[region];
-    factors[region] = region === home ? 1 : converted?.rate_to_home ?? raw?.rate_to_home
+    factors[region] = region === home ? 1 : converted?.rate_to_home ?? price?.rate_to_home ?? raw?.rate_to_home
       ?? item.best_offer_comparison?.alternatives.find(price => price.region === region)?.rate_to_home
       ?? (raw?.price?.amount > 0 && Number.isFinite(raw.amount_in_home) ? raw.amount_in_home / raw.price.amount : null);
     const localAmount = amount => Number.isFinite(factors[region])
@@ -959,7 +1015,8 @@ function offerGroup(item, home, regions) {
     comparison: comparison(chosen), defaultComparison: comparison(defaults), bestComparison: comparison(best)};
 }
 function displayItem(item, home, regions) {
-  if (!item || item.pending || item.catalogFree || selectedOfferBasis() !== "best") return item;
+  item = currentPrices(item);
+  if (!item || item.pending || item.catalogFree || item.recheck_regions?.length || selectedOfferBasis() !== "best") return item;
   const group = offerGroup(item, home, regions);
   return {...item, originalItem: item.originalItem || item, comparison: group.comparison, skipped: group.comparison ? null : item.skipped};
 }
@@ -1018,6 +1075,12 @@ function appendBestOffers(tr, item, home, regions) {
   const secondary = primaryBest ? group.defaults : group.best;
   const showSecondary = group.hasPair || !primaryBest;
   const blockFor = (region, primary) => {
+    if (raw.recheck_regions?.includes(region)) {
+      const block = node("div", undefined, primary ? "primary-offer" : "best-offer");
+      if (primary) block.append(node("small", primaryBest ? "Primary · best offer" : "Primary · game", "offer-label"),
+        node("span", claimText.ended, "claim-ended"));
+      return block;
+    }
     const offer = (primary ? group.primary : secondary)[region];
     const converted = Number.isFinite(offer?.amount_in_home);
     const block = offerPriceBlock(offer, offer?.amount_in_home ?? offer?.price?.amount,
@@ -1028,6 +1091,7 @@ function appendBestOffers(tr, item, home, regions) {
     return block;
   };
   for (const cell of [tr.children[1], tr.children[2], tr.children[3]]) cell.textContent = "";
+  tr.children[1].classList.toggle("claim-ended", false);
   tr.children[1].replaceChildren(blockFor(home, true));
   if (showSecondary) tr.children[1].append(blockFor(home, false));
   const alternatives = node("div", undefined, "foreign");
@@ -1052,6 +1116,10 @@ function appendBestOffers(tr, item, home, regions) {
     } else block.append(node("small", "Not all storefront offers could be compared", "offer-value offer-unavailable"));
     return block;
   };
+  if (raw.recheck_regions?.length) {
+    tr.children[3].textContent = claimText.uncompared;
+    return;
+  }
   tr.children[3].replaceChildren(difference(group.comparison, true));
   if (showSecondary) tr.children[3].append(difference(primaryBest ? group.defaultComparison : group.bestComparison, false));
 }
@@ -1114,7 +1182,7 @@ function preparePriceCard(row, item, home, regions) {
   }
   const primary = baselineCell.querySelector(".primary-offer");
   if (primary) title.append(node("small", primary.querySelector(".offer-label").textContent, "card-basis"));
-  if (!item.comparison && !primary) {
+  if (!item.comparison && !primary && !item.recheck_regions?.length) {
     row.classList.add("uncompared-card");
     return;
   }
@@ -1128,7 +1196,7 @@ function preparePriceCard(row, item, home, regions) {
     const currency = () => node("small", storefronts[home].currency, "card-currency");
     if (primary) {
       for (const price of baselineCell.querySelectorAll(".offer-price")) price.after(currency());
-    } else baselineCell.querySelector(".sale-note").before(currency());
+    } else baselineCell.querySelector(".sale-note")?.before(currency());
   }
   const prices = alternatives.firstElementChild.children;
   regions.forEach((region, index) => prices[index].prepend(label(region)));
@@ -1231,6 +1299,25 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     cheapestCaption.append(node("span", `${cheapest.currency} · ${storefronts[cheapest.region]?.name || cheapest.region.toUpperCase()}`, "cheapest-storefront-name"));
     difference.append(cheapestCaption);
     tr.append(difference);
+  } else if (item.recheck_regions?.length) {
+    const group = offerGroup(item, resultHome, regions);
+    const cell = (region, tag) => {
+      if (item.recheck_regions.includes(region)) return node(tag, claimText.ended, "claim-ended");
+      const offer = group.defaults[region];
+      if (!offer) return node(tag, claimText.unpriced, "skip-reason");
+      const price = offer.price, block = node(tag, undefined, "price");
+      if (region === resultHome || !Number.isFinite(offer.amount_in_home)) {
+        block.textContent = `${money(price.amount, price.currency)} ${region === resultHome ? unit() : price.currency}`;
+      } else {
+        block.append(regionalPriceLine(offer.amount_in_home, unit(), price.amount, price.currency));
+      }
+      block.append(saleNote(price, unit(), group.factors[region]));
+      return block;
+    };
+    const foreign = node("td"), alternatives = node("div", undefined, "foreign");
+    for (const region of regions) alternatives.append(cell(region, "span"));
+    foreign.append(alternatives);
+    tr.append(cell(resultHome, "td"), foreign, node("td", claimText.uncompared, "skip-reason"));
   } else {
     tr.append(node("td", item.pending ? "Waiting for regional prices…" : item.skipped?.reason || "Could not compare this game.", "skip-reason"));
     const foreign = node("td"), placeholders = node("div", undefined, "foreign");
@@ -1304,6 +1391,7 @@ function setWishlistFilter(value) {
   else if (priceFilters.includes(value)) filter = value;
 }
 function render() {
+  scheduleClaimExpiry(items, render);
   const manualGames = items.some(item => item.manually_added);
   $("results-title").textContent = demoMode ? (manualGames ? "Example + added games" : "Example price comparison") : "Your price comparison";
   if (lastRequest) showProfile(lastRequest.identifier);
@@ -1564,10 +1652,13 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
       : pricesInCurrency.convert(amount, baseline().currency, factor);
   }
   const rows = [priceCsvHeaders];
-  for (const item of exportItems) {
+  const now = Date.now();
+  for (const saved of exportItems) {
+    const item = currentPrices(saved, now);
     const c = item.comparison;
+    const savedRegions = item.recheck_regions?.length ? [home, ...regions] : [];
     const prices = c ? [{...c.home_price, region:home, currency:baseline().currency, original_amount:item.default_prices?.[home]?.amount ?? c.home_price.amount, amount_in_home:c.home_price.amount}, ...c.alternatives]
-      : item.best_offers || item.default_prices ? [...new Set([...Object.keys(item.default_prices || {}), ...Object.keys(item.best_offers || {})])].map(region => {
+      : item.best_offers || item.default_prices ? [...new Set([...savedRegions, ...Object.keys(item.default_prices || {}), ...Object.keys(item.best_offers || {})])].map(region => {
         const price = item.default_prices?.[region], factor = region === home ? 1 : item.best_offers?.[region]?.rate_to_home;
         return {...price, region, original_amount: price?.amount,
           amount_in_home: price?.amount_in_home ?? (price && Number.isFinite(factor) ? pricesInCurrency.convert(price.amount, baseline().currency, factor) : null)};
@@ -1582,6 +1673,9 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
       const rate = identity ? {} : rates.find(value => value.currency === price.currency) || {};
       const factor = c ? (price.region === home ? 1 : price.rate_to_home) : null;
       const foreign = c && price.region !== home;
+      const gap = item.recheck_regions?.length
+        ? item.recheck_regions.includes(price.region) ? {...item.skipped, region: price.region} : null
+        : item.skipped;
       const row = [exportedAt, example && !item.manually_added, item.app_id, item.name, c ? "compared" : item.skipped?.category,
         price.region, price.currency, price.original_amount, price.base_amount, price.discount_percent,
         identity ? 1 : rate.rate_to_pln, rate.effective_date, rate.retrieved_at_utc, rate.checked_at_utc,
@@ -1601,7 +1695,7 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         foreign ? pricesInCurrency.percent(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
         price.base_amount != null && factor != null ? convertBase(price.base_amount, rate, identity, factor) : null,
         price.source, homeIdentity ? "Identity conversion" : homeRate.source,
-        item.skipped?.reason, item.skipped?.region, item.skipped?.retryable,
+        gap?.reason, gap?.region, gap?.retryable,
         item.cache_hits, item.stale_cache_hits, item.live_requests,
         Array.isArray(item.developers), Array.isArray(item.publishers),
         sourceTab === "library" && includeOwner ? profile : null, sourceTab === "library" ? order : null);
