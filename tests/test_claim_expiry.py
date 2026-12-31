@@ -50,6 +50,59 @@ class ClaimExpiryTests(unittest.TestCase):
         self.assertEqual(service.provider.attempts, len(responses))
         return service
 
+    def test_polish_giveaways_use_zero_for_both_bases_and_loading_orders(self):
+        cases = [(4680240, 2549, 1946142, 1629116, 0), (222621, 2299, 1998885, 55820, 100)]
+        prices = {"1": quote(100)}
+        offers = [item()]
+        for app, cents, package_id, original, percent in cases:
+            prices[str(app)] = quote(cents, discount=100)
+            offers.append(item(app, visible=True, is_free=True, is_free_temporarily=True,
+                               best_purchase_option=package(packageid=package_id, discount_pct=percent,
+                                   original_price_in_cents=str(cents), is_free_to_keep=True,
+                                   free_to_keep_ends=END, free_to_keep_base_package=original)))
+        foreign = {app: quote(1000, "USD") for app in prices}
+        service = self.service(prices, browse(*offers), foreign, browse(*(item(int(app)) for app in prices)))
+        for order in ("price", "discount"):
+            for basis in ("game", "best"):
+                runner = AnalysisRunner(service, home=PL, alternatives=(US,))
+                rows = list(runner.run([WishlistItem(app) for app in prices], {"USD": 4},
+                                       order=order, offer_basis=basis))
+                self.assertEqual([row.app_id for row in rows], ["4680240", "222621", "1"])
+                for row, (app, cents, package_id, original, percent) in zip(rows, cases):
+                    self.assertTrue(row.comparison.is_fair)
+                    self.assertEqual(row.comparison.home_price.amount, 0)
+                    self.assertEqual(row.comparison.savings, 40)
+                    self.assertEqual(row.default_prices["pl"]["base_amount"], cents / 100)
+                    self.assertEqual(row.default_prices["pl"]["discount_percent"], 100)
+                    self.assertEqual(row.storefront_status["pl"]["game"]["promotion"], "free_to_keep")
+                    self.assertFalse(row.is_free)
+                    self.assertEqual(row.best_offers["pl"]["id"], package_id)
+                    self.assertEqual(row.storefront_evidence["pl"].offer.value.discount.reported, percent)
+                    self.assertEqual(service.cache.get_price(str(app), "pl", "PLN").result.price.amount, cents / 100)
+                self.assertEqual(service.provider.attempts, 4 if order == "price" and basis == "game" else 0)
+                service = self.service()
+
+    def test_unreliable_regular_reference_does_not_invent_savings(self):
+        service = self.prepare({"1": quote(1300)}, giveaway())
+        price = service.get_regional_price("1", "pl", "PLN").result.price
+        self.assertEqual(price.amount, 0)
+        self.assertIsNone(price.base_amount)
+        self.assertIsNone(price.discount_percent)
+
+    def test_restricted_and_stale_claims_are_excluded_from_both_modes(self):
+        blocked = giveaway()
+        blocked["response"]["store_items"][0]["unvailable_for_country_restriction"] = True
+        service = self.prepare({"1": quote()}, blocked)
+        self.assertEqual(service.get_regional_price("1", "pl", "PLN").result.price.amount, 12)
+        self.assertNotIn("price", service.best_offers("1", [PL])["pl"])
+        self.now += 61
+        self.prepare({"1": quote(discount=100)}, giveaway(END + 3600))
+        self.now += 301
+        timeout = HttpClientError("Timeout", transient=True)
+        failed = self.prepare(timeout, timeout)
+        self.assertEqual(failed.get_regional_price("1", "pl", "PLN").result.price.amount, 12)
+        self.assertNotIn("price", failed.best_offers("1", [PL])["pl"])
+
     def test_reopen_preserves_evidence_and_caps_all_three_observations(self):
         first = self.prepare({"1": quote(discount=100)}, giveaway()).storefront_evidence("1", "pl")
         self.now = END - 1

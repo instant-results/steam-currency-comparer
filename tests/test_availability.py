@@ -142,7 +142,7 @@ class AvailabilityTests(unittest.TestCase):
             self.assertEqual((state["pricing"], state["promotion"]), ("priced", promotion))
             self.assertEqual(row["default_prices"][country]["amount"], 0)
 
-    def test_timed_claim_preserves_paid_reference_and_unknown_end_is_inconclusive(self):
+    def test_claim_preserves_paid_reference_with_or_without_deadline(self):
         def claim(end):
             return browse(item(is_free=True, is_free_temporarily=True,
                                best_purchase_option=package(is_free_to_keep=True, free_to_keep_ends=end)))
@@ -153,8 +153,10 @@ class AvailabilityTests(unittest.TestCase):
         self.assertEqual(statuses["pl"]["game"]["pricing"], "priced")
         self.assertEqual(statuses["pl"]["offer"]["promotion"], "free_to_keep")
         self.assertEqual(row["default_prices"]["pl"]["base_amount"], 12)
-        self.assertEqual(statuses["us"]["offer"]["reason"], "unconfirmed_claim")
-        self.assertEqual(statuses["us"]["game"]["pricing"], "missing")
+        self.assertEqual(statuses["us"]["offer"]["promotion"], "free_to_keep")
+        self.assertNotIn("us", row["claim_deadlines"])
+        self.assertEqual(row["default_prices"]["us"]["amount"], 0)
+        self.assertEqual(statuses["us"]["game"]["pricing"], "priced")
         expired = expire_promotions(row, NOW + 60)["storefront_status"]
         self.assertEqual(expired["pl"]["offer"]["promotion"], "unknown")
         self.assertEqual(expired["pl"]["game"]["pricing"], "missing")

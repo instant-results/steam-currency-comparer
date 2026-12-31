@@ -159,3 +159,82 @@ test("a trial and optional package can end without erasing a free listing or a p
   assert.equal(current.storefront_status.pl.offer.reason, "expired");
   assert.equal(ctx.run("items[0].storefront_status.pl.offer.promotion"), "sale");
 });
+
+function active(country, end) {
+  const row = claim(country);
+  if (!end) delete row.claim_deadlines;
+  else row.claim_deadlines[country] = end;
+  row.storefront_status = {[country]:{game:{promotion:"free_to_keep", pricing:"priced"}}};
+  row.storefront_evidence[country].quote = {value:{final:2549}};
+  const price = {...row.default_prices[country],amount:0,amount_in_home:0,base_amount:25.49,discount_percent:100};
+  row.default_prices[country] = price;
+  if (country === "pl") row.comparison.home_price = price;
+  else {
+    row.comparison.alternatives[0] = {...price,original_amount:0,rate_to_home:4};
+    row.comparison.is_fair = false;
+  }
+  return row;
+}
+
+for (const country of ["pl", "us"]) test("active claim in " + country + " survives mode changes until expiry", () => {
+  const ctx = creatorSetup();
+  ctx.run("Date.now = () => 99999000; items = [" + JSON.stringify(active(country,deadline)) +
+    "]; lastRequest = {home:'pl', regions:['us']};");
+  for (const mode of ["off","game","best"]) {
+    ctx.run("showBestOffers = " + (mode !== "off") + "; primaryOfferMode = '" + mode + "'; render()");
+    const text = contentText(ctx.get("rows").children[0]);
+    assert.match(text, /Free to keep/);
+    assert.match(text, /Claim by/);
+    assert.match(text, /100%/);
+    const rows = parseCsv(ctx.run("buildCsv(false)")).rows;
+    const record = rows.find(row => row.storefront === country);
+    assert.equal(record.promotion, "free_to_keep");
+    assert.equal(record.claim_ends_utc, new Date(deadline*1000).toISOString());
+    assert.equal(record.claim_package_id, "123");
+    assert.equal(record.quoted_final_price, "25.49");
+    assert.equal(record.primary_final_price, "0");
+    assert.equal(record.final_price, "0");
+    assert.equal(record.primary_difference_percent, country === "pl" ? "-100" : "");
+  }
+  ctx.run("Date.now = () => 100000000; render()");
+  assert.match(contentText(ctx.get("rows").children[0]), /Offer ended/);
+  const record = parseCsv(ctx.run("buildCsv(false)")).rows.find(row => row.storefront === country);
+  assert.equal(record.quoted_final_price, "");
+  assert.equal(record.claim_package_id, "");
+});
+
+for (const kind of ["developer","publisher"]) test(kind + " counts and exports undated claims but excludes them from averages", async () => {
+  const saved = savedCatalogPair(kind);
+  saved.results[0] = active("pl");
+  const ctx = creatorSetup({["polisher-"+kind+"-job"]:JSON.stringify(saved)},kind);
+  ctx.get("creators-tab").listeners.click(); await settle();
+  assert.match(contentText(ctx.body()), /Free to keep/);
+  assert.doesNotMatch(contentText(ctx.body()), /Claim by/);
+  const stats = ctx.group().children[0].children[1];
+  assert.equal(stats.children[0].children[1].textContent, "−50.0%");
+  assert.equal(stats.children[0].children[3].children[1].textContent, "−50.0%");
+  assert.match(contentText(stats), /2 of 2 compared/);
+  ctx.run("downloadCsv = contents => {window.exportContents = contents;}");
+  ctx.get("creators-export").listeners.click();
+  const claims = parseCsv(ctx.run("window.exportContents")).rows.filter(row => row.promotion === "free_to_keep");
+  assert.equal(claims.length, 2);
+  assert.ok(claims.every(row => row.final_price === "0" && row.claim_ends_utc === ""));
+});
+
+test("two free claims compare equally without a percentage against zero", () => {
+  const ctx = creatorSetup();
+  const row = active("pl"), other = active("us");
+  for (const key of ["storefront_status","storefront_evidence","default_prices","best_offers"]) {
+    row[key].us = other[key].us;
+  }
+  row.comparison.alternatives = other.comparison.alternatives;
+  ctx.run("items = [" + JSON.stringify(row) + "]; showBestOffers = true; primaryOfferMode = 'best'; render()");
+  const {rows} = parseCsv(ctx.run("buildCsv(false)"));
+  assert.equal(rows.length, 2);
+  for (const record of rows) {
+    assert.equal(record.primary_final_price, "0");
+    assert.equal(record.primary_difference_baseline, "0");
+    assert.equal(record.primary_difference_percent, "");
+    assert.equal(record.baseline_is_cheaper_or_equal, "true");
+  }
+});
