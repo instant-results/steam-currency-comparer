@@ -12,6 +12,7 @@ from pathlib import Path
 from threading import local
 from typing import Iterator, Literal, NamedTuple, overload
 
+from .cache_policy import Lifetime, price_lifetime
 from .models import (
     DiscountEvidence, ExchangeRate, GameMetadata, PurchaseOffer, PriceStatus, QuoteEvidence,
     RegionalPriceResult, StorePrice,
@@ -24,6 +25,16 @@ class PriceCacheEntry:
     result: RegionalPriceResult
     fetched_at: float
     claim_ends: int | None = None
+    sale_ends: int | None = None
+    conflict: bool = False
+
+    @property
+    def lifetime(self) -> Lifetime:
+        return price_lifetime(self.result, conflict=self.conflict, claim=self.claim_ends is not None)
+
+    def expired(self, now: float) -> bool:
+        return ((self.claim_ends is not None and now >= self.claim_ends)
+                or (self.sale_ends is not None and now >= self.sale_ends))
 
 
 class BrowseCacheEntry[P, E](NamedTuple):
@@ -156,7 +167,10 @@ class SQLiteCache:
                 for name, kind in (("evidence", "TEXT"), ("claim_ends", "INTEGER")):
                     if name not in columns:
                         connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
-            connection.execute("PRAGMA user_version = 10")
+            for name in ("sale_ends", "conflict"):
+                if name not in price_columns:
+                    connection.execute(f"ALTER TABLE regional_prices ADD COLUMN {name} INTEGER")
+            connection.execute("PRAGMA user_version = 11")
 
     @staticmethod
     def _create_price_table(connection: sqlite3.Connection) -> None:
@@ -214,7 +228,7 @@ class SQLiteCache:
         with self._connection() as connection:
             row = connection.execute(
                 """
-                SELECT currency, amount, game_name, status, detail, fetched_at, base_amount, discount_percent, is_free, developers, publishers, discount_calculated, evidence, claim_ends
+                SELECT currency, amount, game_name, status, detail, fetched_at, base_amount, discount_percent, is_free, developers, publishers, discount_calculated, evidence, claim_ends, sale_ends, conflict
                 FROM regional_prices
                 WHERE app_id = ? AND region = ?
                 """,
@@ -248,7 +262,7 @@ class SQLiteCache:
                     is_free=None if row["is_free"] is None else bool(row["is_free"]),
                     developers=None if row["developers"] is None else tuple(json.loads(row["developers"])),
                     publishers=None if row["publishers"] is None else tuple(json.loads(row["publishers"]))),
-            float(row["fetched_at"]), row["claim_ends"],
+            float(row["fetched_at"]), row["claim_ends"], row["sale_ends"], bool(row["conflict"]),
         )
 
     def put_price(
@@ -280,6 +294,8 @@ class SQLiteCache:
                     discount_calculated = excluded.discount_calculated,
                     evidence = excluded.evidence,
                     claim_ends = excluded.claim_ends,
+                    sale_ends = NULL,
+                    conflict = NULL,
                     is_free = excluded.is_free,
                     developers = excluded.developers,
                     publishers = excluded.publishers,
@@ -307,6 +323,17 @@ class SQLiteCache:
                 ),
             )
         return fetched_at
+
+    def limit_price(self, app_id: str, region: str, fetched_at: float,
+                    sale_ends: int | None, conflict: bool) -> None:
+        """Only shorten the observed quote. Never modify a concurrent replacement."""
+        with self._connection() as connection:
+            connection.execute("""
+                UPDATE regional_prices SET
+                    sale_ends = CASE WHEN sale_ends IS NULL OR sale_ends > ? THEN ? ELSE sale_ends END,
+                    conflict = COALESCE(conflict, 0) OR ?
+                WHERE app_id = ? AND region = ? AND fetched_at = ?
+                """, (sale_ends, sale_ends, conflict, app_id, region.lower(), fetched_at))
 
     def get_exchange_rate(self, currency: str) -> ExchangeRateCacheEntry | None:
         with self._connection() as connection:

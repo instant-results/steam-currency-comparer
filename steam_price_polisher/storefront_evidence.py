@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_FLOOR
 from typing import Literal
 
+from .cache_policy import Lifetime
 from .models import DiscountEvidence, QuoteEvidence, SkipCategory
 
 
@@ -47,6 +48,7 @@ class OfferEvidence:
     free_to_keep_ends: int | None = None
     free_to_keep_base_package: int | None = None
     free_with_master_sub_appid: int | None = None
+    discount_ends: int | None = None
 
     @property
     def claim_deadline(self) -> int | None:
@@ -68,21 +70,52 @@ class Observation[T]:
     retryable: bool | None = None
     failed_at: float | None = None
     claim_ends: int | None = None
+    event_at: int | None = None
+    stale_until: float | None = None
 
     def expired(self, now: float) -> bool:
-        return self.claim_ends is not None and now >= self.claim_ends
+        return ((self.claim_ends is not None and now >= self.claim_ends)
+                or (self.event_at is not None and now >= self.event_at))
+
+    def can_fallback(self, now: float) -> bool:
+        return (self.observed_at is not None and self.stale_until is not None
+                and self.observed_at <= now < self.stale_until and not self.expired(now))
 
     def capped(self, end: int | None) -> Observation[T]:
         if end is None or self.claim_ends is not None and self.claim_ends <= end:
             return self
         return replace(self, claim_ends=end, valid_until=min(self.valid_until, end)
-                       if self.valid_until is not None else None)
+                       if self.valid_until is not None else None,
+                       stale_until=min(self.stale_until, end) if self.stale_until is not None else None)
 
     @classmethod
-    def cached(cls, value: T | None, fetched_at: float, ttl: float, end: int | None,
-               now: float) -> Observation[T]:
-        stale = now - fetched_at > ttl or end is not None and now >= end
-        return cls(value, "stale cache" if stale else "cache", fetched_at, fetched_at + ttl).capped(end)
+    def observed(cls, value: T | None, fetched_at: float, policy: Lifetime, *,
+                 cached_at: float | None = None, claim_ends: int | None = None,
+                 event_at: int | None = None) -> Observation[T]:
+        valid_until = fetched_at + policy.fresh
+        stale_until = fetched_at + policy.max_age
+        for limit in (event_at, claim_ends):
+            if limit is not None:
+                valid_until = min(valid_until, limit)
+                stale_until = min(stale_until, limit)
+        origin: Literal["live", "cache", "stale cache"] = "live"
+        if cached_at is not None:
+            origin = "cache" if fetched_at <= cached_at < valid_until else "stale cache"
+        return cls(value, origin, fetched_at, valid_until, claim_ends=claim_ends,
+                   event_at=event_at, stale_until=stale_until)
+
+    def shortened(self, policy: Lifetime, *, cached_at: float | None = None,
+                  event_at: int | None = None) -> Observation[T]:
+        if self.observed_at is None or self.valid_until is None or self.stale_until is None:
+            return self
+        until = min(self.valid_until, self.observed_at + policy.fresh)
+        stale = min(self.stale_until, self.observed_at + policy.max_age)
+        if self.event_at is not None and (event_at is None or self.event_at < event_at):
+            event_at = self.event_at
+        if event_at is not None:
+            until, stale = min(until, event_at), min(stale, event_at)
+        return replace(self, valid_until=until, stale_until=stale, event_at=event_at,
+                       origin="stale cache" if cached_at is not None and cached_at >= until else self.origin)
 
     def failed(self, category: SkipCategory | Literal["access_denied"], retryable: bool, now: float) -> Observation[T]:
         return replace(self, origin=self.origin or "live", failure=category, retryable=retryable, failed_at=now)
@@ -202,6 +235,25 @@ def discount_evidence(initial: float | None, final: float, reported: object) -> 
     return DiscountEvidence(percent, calculated, None if matches else "inconsistent_percentage")
 
 
+def _discount_end(option: Mapping[str, object], original: str | int | None,
+                  final: str | int | None) -> int | None:
+    """The first ending component invalidates a combined advertised discount."""
+    entries = option.get("active_discounts")
+    if (not isinstance(entries, list) or not entries or option.get("is_free_to_keep")
+            or option.get("recurrence_info") or final is None or original is None
+            or int(final) >= int(original)):
+        return None
+    ends: list[int] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("master_sub_appid"):
+            return None
+        end = _uint(entry.get("discount_end_date"))
+        if not end:
+            return None
+        ends.append(end)
+    return min(ends)
+
+
 def offer_evidence(
     option: Mapping[str, object], kind: Literal["bundle", "package"], offer_id: int, name: str,
     original: str | int | None, final: str | int | None,
@@ -224,4 +276,5 @@ def offer_evidence(
         free_to_keep_ends=_uint(option.get("free_to_keep_ends")),
         free_to_keep_base_package=_uint(option.get("free_to_keep_base_package")),
         free_with_master_sub_appid=_uint(option.get("free_with_master_sub_appid")),
+        discount_ends=_discount_end(option, original, final),
     )

@@ -50,6 +50,8 @@ class AnalysisProgress:
     default_prices: dict[str, DefaultPrice] | None = None
     storefront_evidence: dict[str, StorefrontEvidence] | None = None
     claim_deadlines: dict[str, int] | None = None
+    price_deadlines: dict[str, int] | None = None
+    offer_deadlines: dict[str, int] | None = None
 
     @property
     def status(self) -> str:
@@ -232,6 +234,10 @@ class AnalysisRunner:
                 evidence = {r.region: service.storefront_evidence(item.app_id, r.region) for r in regions}
                 deadlines = {country: end for country, facts in evidence.items()
                              if (end := facts.claim_deadline) is not None}
+                price_deadlines = {country: end for country, facts in evidence.items()
+                                   if (end := facts.quote.event_at) is not None}
+                offer_deadlines = {country: end for country, facts in evidence.items()
+                                   if (end := facts.offer.event_at) is not None}
                 offers = service.best_offers(item.app_id, regions)
                 defaults: dict[str, DefaultPrice] = {}
                 for region in regions:
@@ -251,7 +257,7 @@ class AnalysisRunner:
                         offer["amount_in_home"] = displayed_amount(
                             offer["price"]["amount"], self._home.currency, factor
                         )
-                    if (progress.comparison is None or deadlines) and region.region in defaults:
+                    if (progress.comparison is None or deadlines or price_deadlines) and region.region in defaults:
                         # Partial rows can still be completed by selecting a package.
                         price = defaults[region.region]
                         price["amount_in_home"] = displayed_amount(price["amount"], self._home.currency, factor)
@@ -265,6 +271,7 @@ class AnalysisRunner:
                 yield replace(progress, live_requests=requests if position == 0 else 0,
                     best_offer_comparison=best, best_offers=offers,
                     default_prices=defaults, storefront_evidence=evidence, claim_deadlines=deadlines or None,
+                    price_deadlines=price_deadlines or None, offer_deadlines=offer_deadlines or None,
                     metadata_source=metadata.get("source") if metadata else None,
                     name=(metadata.get("name") if metadata else None) or progress.name,
                     developers=tuple(metadata["developers"]) if metadata else progress.developers,

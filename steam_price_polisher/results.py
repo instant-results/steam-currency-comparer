@@ -82,6 +82,8 @@ class ComparisonRow(TypedDict):
     default_prices: dict[str, DefaultPrice] | None
     storefront_evidence: dict[str, dict[str, object]] | None
     claim_deadlines: dict[str, int] | None
+    price_deadlines: dict[str, int] | None
+    offer_deadlines: dict[str, int] | None
     recheck_regions: NotRequired[list[str]]
     manually_added: bool
     creator_ids: NotRequired[list[str]]
@@ -159,14 +161,26 @@ def comparison_row(progress: AnalysisProgress, *, manually_added: bool, creator_
     return cast(ComparisonRow, row)
 
 
-def expire_claims(row: ComparisonRow, now: float) -> ComparisonRow:
+def expire_promotions(row: ComparisonRow, now: float) -> ComparisonRow:
     """Project a snapshot without mutating retained rows or erasing historical evidence."""
-    expired = [country for country, end in (row.get("claim_deadlines") or {}).items() if now >= end]
-    if not expired:
+    expired = list(row.get("recheck_regions") or ())
+    for deadlines in (row.get("claim_deadlines"), row.get("price_deadlines")):
+        for country, end in (deadlines or {}).items():
+            if now >= end and country not in expired:
+                expired.append(country)
+    ended = [country for country, end in (row.get("offer_deadlines") or {}).items() if now >= end]
+    if not expired and not ended:
         return row
-    defaults = {k: v for k, v in (row.get("default_prices") or {}).items() if k not in expired}
+    defaults = dict(row.get("default_prices") or {})
     offers = dict(row.get("best_offers") or {})
+    for country in ended:
+        offers[country] = {"status": "expired"}
+        if country not in defaults and country not in expired:
+            expired.append(country)
+    if not expired:
+        return {**row, "best_offer_comparison": None, "best_offers": offers}
     for country in expired:
+        defaults.pop(country, None)
         offers[country] = {"status": "expired"}
     reason = SkipCategory.RECHECK_REQUIRED
     skipped: SkippedFields = {

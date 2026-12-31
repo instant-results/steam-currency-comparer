@@ -79,7 +79,7 @@ class RetainedRows(Sequence[results.ComparisonRow]):
             if comparison and "alternatives" in comparison:
                 comparison["alternatives"] = tuple(comparison["alternatives"])
         row = cast(results.ComparisonRow, item)
-        return results.expire_claims(row, self._as_of) if row["app_id"] in self._expired_ids else row
+        return results.expire_promotions(row, self._as_of) if row["app_id"] in self._expired_ids else row
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, RetainedRows):
@@ -284,8 +284,9 @@ class Job:
             rows = self.data["items"]
             assert isinstance(rows, list)
             rows.append(item)
-            for end in (item.get("claim_deadlines") or {}).values():
-                self._deadlines.setdefault(end, set()).add(item["app_id"])
+            for deadlines in (item.get("claim_deadlines"), item.get("price_deadlines"), item.get("offer_deadlines")):
+                for end in (deadlines or {}).values():
+                    self._deadlines.setdefault(end, set()).add(item["app_id"])
             noun = "products" if self.creator_request else "games"
             self.data["message"] = f"Checked {len(self.data['items'])} of {self.data['total']} {noun}"
             self._mark_changed()
@@ -321,7 +322,7 @@ class Job:
                     result["items"] = rows.as_of(self._expired_through, self._expired_ids)
             else:
                 suffix = rows[offset:]
-                result["items"] = ([results.expire_claims(row, self._expired_through) for row in suffix]
+                result["items"] = ([results.expire_promotions(row, self._expired_through) for row in suffix]
                                    if self._expired_ids else suffix)
             if "catalogs" in result:
                 result["catalogs"] = deepcopy(result["catalogs"])

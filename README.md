@@ -240,9 +240,10 @@ installation if the project's dependencies change.
 - **Results are temporary.** Refresh reconnects in the same tab; closing the tab
   or restarting the server loses job access. Server results expire after an hour;
   completed catalog results saved in the tab remain visible until refreshed or closed.
-- **Prices are snapshots.** Regular prices normally refresh after an hour, sale
-  prices after 15 minutes, and exchange rates after 24 hours. Stale fallback is
-  labeled when available.
+- **Prices are snapshots.** The web app and CLI normally reuse regular prices
+  for one hour and sale prices for 15 minutes. Known promotion deadlines can
+  shorten reuse. Recheck prices manually after an offer ends. Exchange rates
+  normally refresh after 24 hours. Stale fallback is labeled when available.
 
 The comparison uses final prices, including sales, and NBP currency conversion.
 Prices that match at the displayed precision of the baseline currency count as
