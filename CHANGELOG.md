@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.15.0 — 2026-12-31
+
+- Show confirmed **Free to keep** giveaways at zero in both web price modes,
+  even when Steam also reports the regular game price. Free weekends retain
+  the purchase price.
+- Remove expired offers from open comparisons, restored tabs and CSV. Keep
+  independent prices visible and let users recheck prices manually.
+- Keep products that are free in some stores and priced, restricted or
+  unresolved elsewhere visible in developer and publisher catalogs. Include
+  them in CSV. Exclude giveaway pairs from regional averages and medians.
+- Append promotion, claim deadline, package ID and original quoted price
+  fields to [CSV exports](docs/USAGE.md). Existing columns keep their order.
+- Limit [Steam cache reuse](docs/USAGE.md#steam-cache-lifetimes) by observation
+  age and known promotion deadlines. Regular prices now refresh after one
+  hour in both the web app and CLI. Existing caches upgrade automatically.
+
 ## 0.14.0 — 2026-12-30
 
 - Give waiting comparisons a turn during long price checks so shorter lists

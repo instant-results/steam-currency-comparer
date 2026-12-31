@@ -12,6 +12,15 @@ uniformity filters, an interactive price summary and responsive results.
 Catalog searches can now jump directly to an added organization. See the
 [usage guide](USAGE.md#developer-and-publisher-catalogs) for the current behavior.
 
+## Completed in 0.15.0
+
+- Preserve regional quotes, listing flags and package terms independently.
+  Distinguish paid purchases, free listings, temporary play and giveaways.
+- Apply confirmed giveaway prices across the web app and CSV. Keep mixed
+  storefront listings visible in both catalogs.
+- Respect known offer deadlines in the cache and saved comparisons. Limit
+  how long a failed refresh can reuse older observations.
+
 ## Completed in 0.14.0
 
 - Explore a seven-game example across all 37 storefronts before requesting
