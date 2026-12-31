@@ -15,6 +15,26 @@ for (const toolbar of document.querySelectorAll("[data-filter-prefix]")) {
   toolbar.after(block.querySelector(".price-stripe"));
   toolbar.append(block);
 }
+const identityText = {
+  en: {
+    single: "Steam App ID",
+    summary: "Steam App IDs",
+    selected: "Selected",
+    baseline: country => `${country} (baseline)`,
+    regional: countries => countries,
+    destination: country => `${country} · Store page`,
+    unpriced: country => `${country} · No price`,
+  },
+  pl: {
+    single: "ID aplikacji Steam",
+    summary: "Identyfikatory aplikacji Steam",
+    selected: "Wybrana aplikacja",
+    baseline: country => `${country} (region bazowy)`,
+    regional: countries => countries,
+    destination: country => `${country} · Strona w sklepie`,
+    unpriced: country => `${country} · Brak ceny`,
+  }
+};
 const claimText = {
   active: "Free to keep",
   deadline: date => "Claim by " + date,
@@ -1040,7 +1060,7 @@ function offerGroup(item, home, regions) {
     const localAmount = amount => Number.isFinite(factors[region])
       ? pricesInCurrency.convert(amount, storefronts[home].currency, factors[region]) : null;
     const displayed = region === home ? c?.home_price.amount : converted?.amount_in_home;
-    defaults[region] = price ? {kind: "game", id: item.app_id, name: item.name, price, source: price.source,
+    defaults[region] = price ? {kind: "game", id: localAppId(item, region), name: item.name, price, source: price.source,
       amount_in_home: displayed ?? price.amount_in_home ?? localAmount(price.amount), status: "available"} : null;
     const free = item.storefront_status?.[region]?.game.pricing === "free_listing";
     const candidate = !free && raw?.status === "available" && ["bundle", "package"].includes(raw.kind)
@@ -1282,6 +1302,118 @@ function cardConclusion(comparison, home, cheapest, amount) {
   return caption;
 }
 
+function localAppId(item, region) {
+  return item.storefront_evidence?.[region]?.app_id || item.app_id;
+}
+function regionalAppUrl(id, region) {
+  return `https://store.steampowered.com/app/${encodeURIComponent(id)}/?cc=${encodeURIComponent(region)}`;
+}
+let identitySequence = 0;
+let activeIdentity = null;
+function hideIdentity() {
+  if (!activeIdentity) return;
+  const {tip} = activeIdentity;
+  tip.hidePopover?.();
+  tip.hidden = true;
+  activeIdentity = null;
+}
+document.addEventListener("pointerdown", event => {
+  if (activeIdentity && !activeIdentity.anchor.contains(event.target) && !activeIdentity.tip.contains(event.target)) hideIdentity();
+});
+document.addEventListener("keydown", event => { if (event.key === "Escape") hideIdentity(); });
+window.addEventListener?.("scroll", event => { if (activeIdentity && event.target !== activeIdentity.tip) hideIdentity(); }, true);
+window.addEventListener?.("resize", hideIdentity);
+window.addEventListener?.("blur", hideIdentity);
+
+function appendRegionalIdentity(title, item, home, regions, anchors) {
+  const polish = document.documentElement.lang?.split("-")[0] === "pl";
+  const text = polish ? identityText.pl : identityText.en;
+  const mapping = node("div", undefined, "regional-id-grid");
+  if (item.regional_identity) {
+    appendRegionalGroups(mapping, item, home, regions, text, polish);
+  } else {
+    mapping.append(node("span", item.app_id, "regional-app-id"), node("span", text.single));
+  }
+  const tip = node("div", undefined, "regional-identity");
+  tip.id = `regional-identity-${++identitySequence}`;
+  tip.setAttribute("role", "tooltip");
+  tip.setAttribute("popover", "manual");
+  tip.hidden = true;
+  if (item.regional_identity) tip.append(node("strong", text.summary));
+  tip.append(mapping);
+  title.append(tip);
+  function show(anchor) {
+    if (activeIdentity?.anchor === anchor) return;
+    hideIdentity();
+    activeIdentity = {anchor, tip};
+    tip.hidden = false;
+    tip.showPopover?.();
+    const box = anchor.getBoundingClientRect();
+    const margin = 8;
+    const x = box.left + (box.width - tip.offsetWidth) / 2;
+    const y = box.top - tip.offsetHeight;
+    tip.style.left = Math.max(margin, Math.min(x, window.innerWidth - tip.offsetWidth - margin)) + "px";
+    tip.style.top = (y >= margin ? y : Math.min(box.bottom, window.innerHeight - tip.offsetHeight - margin)) + "px";
+  }
+  for (const anchor of anchors) {
+    anchor.setAttribute("aria-describedby", tip.id);
+    let touchPreview = false;
+    anchor.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") show(anchor); });
+    anchor.addEventListener("pointerleave", event => {
+      if (event.pointerType === "mouse" && activeIdentity?.anchor === anchor
+          && document.activeElement !== anchor && !tip.contains(event.relatedTarget)) hideIdentity();
+    });
+    anchor.addEventListener("focus", () => show(anchor));
+    anchor.addEventListener("blur", () => { if (activeIdentity?.anchor === anchor) hideIdentity(); });
+    anchor.addEventListener("pointerdown", event => {
+      touchPreview = ["touch", "pen"].includes(event.pointerType) && activeIdentity?.anchor !== anchor;
+    });
+    anchor.addEventListener("click", event => {
+      if (touchPreview && event.detail && !event.defaultPrevented) {
+        event.preventDefault();
+        show(anchor);
+      }
+      touchPreview = false;
+    });
+  }
+  tip.addEventListener("pointerleave", event => {
+    if (event.pointerType === "mouse" && activeIdentity?.tip === tip
+        && !activeIdentity.anchor.contains(event.relatedTarget) && document.activeElement !== activeIdentity.anchor) hideIdentity();
+  });
+}
+
+function appendRegionalGroups(mapping, item, home, regions, text, polish) {
+  const countries = polish ? new Intl.DisplayNames(["pl"], {type:"region"}) : null;
+  const groups = new Map();
+  function group(label, id, country) {
+    const key = label + ":" + id;
+    if (!groups.has(key)) groups.set(key, {label, id, names:[]});
+    groups.get(key).names.push(country);
+  }
+  let baselineId;
+  for (const region of [home, ...regions]) {
+    const identity = item.regional_identity[region];
+    const country = countries?.of(region.toUpperCase()) || storefronts[region].name;
+    const compared = region === home ? item.comparison?.home_price
+      : item.comparison?.alternatives.find(price => price.region === region);
+    if (compared || item.default_prices?.[region] || item.best_offers?.[region]?.price) {
+      const id = localAppId(item, region);
+      if (region === home) baselineId = id;
+      group("regional", id, region === home ? text.baseline(country) : country);
+    }
+    if (identity?.reason === "store_override" || identity?.reason === "unpriced_parent") {
+      group(identity.reason === "store_override" ? "destination" : "unpriced", identity.target_app_id, country);
+    }
+  }
+  function addRow(id, label) {
+    mapping.append(node("span", id, "regional-app-id"), node("span", label));
+  }
+  if (baselineId !== item.app_id) addRow(item.app_id, text.selected);
+  for (const {label, id, names} of groups.values()) {
+    addRow(id, text[label](names.join(", ")));
+  }
+}
+
 function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRegions = null, onRemove = null) {
   const regions = selectedRegions?.length ? selectedRegions : item.comparison?.alternatives.map(p => p.region)
     || Object.keys(item.best_offers || {}).filter(region => region !== resultHome);
@@ -1290,8 +1422,9 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   const unit = () => baseline().currency === "PLN" ? "zł" : baseline().currency;
   const tr = node("tr"), title = node("td");
   tr.dataset.appId = item.app_id;
-  const link = node("a", undefined, "game-name"), artwork = gameArtwork(item.app_id, item.illustrative && item.name), gameTitle = node("span", (item.name || `Steam product ${item.app_id}`) + " ↗", "game-title"), appIdTooltip = `Steam App ID: ${item.app_id}`;
-  artwork.title = appIdTooltip; gameTitle.title = appIdTooltip; link.append(artwork, gameTitle); link.href = `https://store.steampowered.com/app/${encodeURIComponent(item.app_id)}/`; link.target = "_blank"; link.rel = "noopener noreferrer";
+  const link = node("a", undefined, "game-name"), artwork = gameArtwork(item.app_id, item.illustrative && item.name), gameTitle = node("span", (item.name || `Steam product ${item.app_id}`) + " ↗", "game-title");
+  link.append(artwork, gameTitle); link.href = `https://store.steampowered.com/app/${encodeURIComponent(item.app_id)}/`; link.target = "_blank"; link.rel = "noopener noreferrer";
+  const identityAnchors = [link];
   if (item.manually_added) gameTitle.append(node("small", "Manually added", "manual-game-label"));
   if (onRemove) {
     const identity = node("div", undefined, "game-name"), control = node("span", undefined, "game-artwork-control");
@@ -1310,6 +1443,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
       if (keyboard) (next?.querySelector(".remove-title") || $("wishlist-tab")).focus({preventScroll: true});
     });
     control.append(artworkLink, button); touchRemoval.bind(control, artworkLink); link.className = "game-title-link"; link.replaceChildren(gameTitle);
+    identityAnchors.push(artworkLink);
     identity.append(control, link); title.append(identity);
   } else title.append(link);
   tr.append(title);
@@ -1401,6 +1535,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   appendBestOffers(tr, item, resultHome, regions);
   if (cardLayout?.matches) preparePriceCard(tr, item, resultHome, regions);
   for (const [index, name] of [[0,"pinned-game"],[1,"pinned-home"],[2,"scrolling-storefronts"],[3,"pinned-difference"]]) tr.children[index].className = `${tr.children[index].className || ""} ${name}`.trim();
+  appendRegionalIdentity(title, item, resultHome, regions, identityAnchors);
   return tr;
 }
 function unavailableProduct(item) {
@@ -1491,7 +1626,7 @@ function render() {
   for (const id of rowCache.keys()) if (!currentIds.has(id)) rowCache.delete(id);
   let position = 0;
   for (const item of visible) {
-    const signature = resultHome + regions.join(",") + showBestOffers + primaryOfferMode + cardLayout?.matches + JSON.stringify(item);
+    const signature = resultHome + regions.join(",") + showBestOffers + primaryOfferMode + cardLayout?.matches + document.documentElement.lang + JSON.stringify(item);
     let cached = rowCache.get(item.app_id);
     if (!cached || cached.signature !== signature) {
     const tr = comparisonRow(item, resultHome, true, regions, removeWishlistTitle);
@@ -1713,7 +1848,8 @@ const priceCsvHeaders = Object.freeze([
   "best_offer_final_price_baseline", "best_offer_source", "best_offer_difference_baseline", "best_offer_difference_percent", "discount_calculated", "best_offer_discount_calculated", "manually_added",
   "primary_offer_basis", "primary_offer_kind", "primary_offer_id", "primary_final_price", "primary_final_price_baseline",
   "primary_discount_percent", "primary_discount_is_effective", "primary_difference_baseline", "primary_difference_percent",
-  "promotion", "claim_ends_utc", "claim_package_id", "quoted_final_price"
+  "promotion", "claim_ends_utc", "claim_package_id", "quoted_final_price",
+  "store_target_app_id", "local_app_id", "local_steam_url", "identity_reason", "selected_country_restricted", "matched_parent_app_id"
 ]);
 function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new Date().toISOString()) {
   const baseline = () => storefronts[home];
@@ -1793,6 +1929,13 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
       row.push(item.storefront_status?.[price.region]?.game.promotion,
         claim && Number.isSafeInteger(end) ? new Date(end * 1000).toISOString() : null,
         claim ? offer?.id : null, claim && Number.isFinite(rawFinal) ? rawFinal / 100 : null);
+      const mapping = item.regional_identity?.[price.region];
+      const original = mapping?.original || item.storefront_evidence?.[price.region];
+      const local = price.original_amount != null || offer?.price ? localAppId(item, price.region) : null;
+      row.push(mapping?.reason === "store_override" ? mapping.target_app_id : null,
+        local, local ? regionalAppUrl(local, price.region) : null, mapping?.reason,
+        original?.listing?.value?.country_restricted,
+        ["direct_parent", "unpriced_parent"].includes(mapping?.reason) ? mapping.target_app_id : null);
       rows.push(row);
     }
   }

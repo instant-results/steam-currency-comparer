@@ -2228,3 +2228,39 @@ td:first-child { min-width: 0; }
 .comparison-matrix .claim-active strong { color: var(--text); }
 .comparison-matrix .claim-active .sale-badge { justify-self: start; font-size: 12px; }
 .comparison-matrix .claim-active small { font-size: 12px; color: var(--muted); }
+
+.regional-identity {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 100;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(21rem, calc(100vw - 16px));
+  max-height: min(45vh, 23rem);
+  overflow: auto;
+  padding: 9px 13px;
+  background: #101b2c;
+  border: 1px solid #405776;
+  border-radius: 8px;
+  box-shadow: 0 5px 18px #0006;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.regional-identity strong { display: block; color: var(--blue-light); margin-bottom: 3px; }
+.regional-id-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  align-items: start;
+}
+.regional-app-id {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

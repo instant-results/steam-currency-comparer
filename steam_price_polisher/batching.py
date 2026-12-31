@@ -22,6 +22,9 @@ from .event_log import emit
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE
 from .models import GameMetadata, PriceStatus, PurchaseOffer, QuoteEvidence, RegionalPriceResult, SkipCategory, StorePrice
 from .price_service import PriceLookup
+from .product_identity import (
+    RegionalIdentity, confirms_destination, needs_parent, override_candidate, parent_sources, verify_parent,
+)
 from .storefront_evidence import (
     ListingEvidence, Observation, OfferEvidence, StorefrontEvidence,
     discount_details, listing_evidence, offer_evidence,
@@ -331,7 +334,11 @@ type LookupResult = PriceLookup | SteamAccessError
 class CachedBatchPriceService:
     """Job-local prepared windows over independently timestamped shared caches."""
     def __init__(self, provider: SteamBatchProvider, cache: SQLiteCache, *,
-                 clock: Callable[[], float] = time.time, metadata_ttl: float = CREDITS.fresh) -> None:
+                 clock: Callable[[], float] = time.time, metadata_ttl: float = CREDITS.fresh,
+                 match_parents: bool = True) -> None:
+        self.match_parents = match_parents
+        self.identities: dict[CacheKey, RegionalIdentity] = {}
+        self.selected_ids: set[str] = set()
         self.provider, self.cache, self.clock = provider, cache, clock
         self.credits = Lifetime(metadata_ttl, CREDITS.max_age)
         self.window_size = provider.policy.price_size
@@ -352,12 +359,30 @@ class CachedBatchPriceService:
             self._evidence[key] = StorefrontEvidence(*key, region.currency)
         return self._evidence[key]
 
-    def prepare_baseline(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
-        """Freeze the baseline observations used to establish global loading order."""
-        yield from self.prepare_steps(ids, (region,))
+    def effective_id(self, app_id: str, country: str) -> str:
+        identity = self.identities.get((app_id, country))
+        return identity.target_app_id if identity and identity.substitutes else app_id
+
+    def effective_evidence(self, app_id: str, country: str) -> StorefrontEvidence:
+        return self.storefront_evidence(self.effective_id(app_id, country), country)
+
+    def prepare_baseline(self, ids: Sequence[str], region: RegionConfig,
+                         alternatives: Sequence[RegionConfig] = ()) -> Iterator[None]:
+        """Resolve restricted baselines before freezing the global loading order."""
+        self.lookups = {}
+        yield from self._prepare_raw(ids, (region,))
+        if self.match_parents:
+            restricted = [app_id for app_id in ids
+                          if needs_parent(self._evidence[app_id, region.region], self.clock())]
+            if restricted:
+                for other in alternatives:
+                    self.provider.check()
+                    yield from self.prepare_metadata(restricted, other, listing_only=True)
+        yield from self._resolve(ids, region, (region, *alternatives))
         self.prefetched_lookups = dict(self.lookups)
 
-    def prepare_metadata(self, ids: Sequence[str], region: RegionConfig) -> Iterator[None]:
+    def prepare_metadata(self, ids: Sequence[str], region: RegionConfig, *,
+                         listing_only: bool = False) -> Iterator[None]:
         stale: dict[str, PurchaseOffer] = {}
 
         def missing(app_id: str) -> bool:
@@ -397,7 +422,7 @@ class CachedBatchPriceService:
                 self.offers[key] = {**offer.payload, 'source': 'cache'}
             else:
                 self.offers.pop(key, None)
-            return key not in self.offers or listing.origin != 'cache'
+            return listing.origin != 'cache' or (not listing_only and key not in self.offers)
 
         pending = [value for value in ids if missing(value)]
         for batch in self.provider.fetch('browse', pending, region.region, region.currency, missing):
@@ -454,6 +479,13 @@ class CachedBatchPriceService:
     def prepare_steps(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> Iterator[None]:
         self.lookups = {}
         started = self.provider.attempts
+        yield from self._prepare_raw(ids, regions)
+        # A later country can supply a link stripped from a restricted record.
+        for region in regions:
+            yield from self._resolve(ids, region, regions)
+        self.window_requests = self.provider.attempts - started
+
+    def _prepare_raw(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> Iterator[None]:
         for region in regions:
             self.provider.check()
             stale: dict[str, PriceCacheEntry | None] = {}
@@ -509,7 +541,54 @@ class CachedBatchPriceService:
             yield from self.prepare_metadata(ids, region)
             for app_id in ids:
                 self._apply_price_limits((app_id, region.region))
-        self.window_requests = self.provider.attempts - started
+
+    def _resolve(self, ids: Sequence[str], region: RegionConfig,
+                 regions: Sequence[RegionConfig]) -> Iterator[None]:
+        country = region.region
+        overrides: dict[str, str] = {}
+        parents: dict[str, str] = {}
+
+        def sources(app_id: str) -> list[ListingEvidence]:
+            observations = [self._evidence[app_id, r.region] for r in regions
+                            if (app_id, r.region) in self._evidence]
+            return parent_sources(self._evidence[app_id, country], observations, self.clock())
+
+        for app_id in ids:
+            key = (app_id, country)
+            if key in self.prefetched_lookups:
+                actual = self.effective_id(*key)
+                self.lookups[actual, country] = self.prefetched_lookups[actual, country]
+                continue
+            self.identities.pop(key, None)
+            original = self._evidence[key]
+            if target := override_candidate(original, self.clock()):
+                overrides[app_id] = target
+            elif self.match_parents and needs_parent(original, self.clock()):
+                candidates = sources(app_id)
+                if candidates:
+                    parent = str(candidates[0].parent_app_id)
+                    # Preserve two explicit selections pending the grouping policy.
+                    if parent not in self.selected_ids and parent not in ids:
+                        parents[app_id] = parent
+
+        # No recursion. A destination needs only a listing, a parent needs its
+        # own country quote and offer. The provider batches and rechecks misses.
+        missing = [target for target in dict.fromkeys(parents.values()) if (target, country) not in self.lookups]
+        if missing:
+            yield from self._prepare_raw(missing, (region,))
+        pages = [target for target in dict.fromkeys(overrides.values()) if (target, country) not in self.lookups]
+        if pages:
+            yield from self.prepare_metadata(pages, region, listing_only=True)
+        now = self.clock()
+        for app_id, target in overrides.items():
+            if (override_candidate(self._evidence[app_id, country], now) == target
+                    and confirms_destination(self._evidence[target, country], now)):
+                self.identities[app_id, country] = RegionalIdentity("store_override", target)
+        for app_id, target in parents.items():
+            match = verify_parent(self._evidence[app_id, country], sources(app_id),
+                                  self._evidence[target, country], now)
+            if match:
+                self.identities[app_id, country] = match
 
     def _apply_price_limits(self, key: CacheKey) -> None:
         """Combine the two sources without renewing the quote or fetching again."""
@@ -536,6 +615,7 @@ class CachedBatchPriceService:
             listing=record.listing.shortened(CONFLICT) if conflict else record.listing)
 
     def get_regional_price(self, app_id: str, region: str, expected_currency: str) -> PriceLookup:
+        app_id = self.effective_id(app_id, region)
         value = self.lookups[(app_id, region)]
         if isinstance(value, SteamAccessError):
             raise value
@@ -564,7 +644,9 @@ class CachedBatchPriceService:
 
     def best_offers(self, app_id: str, regions: Sequence[RegionConfig]) -> dict[str, PurchaseOffer]:
         output = {}
+        selected = app_id
         for region in regions:
+            app_id = self.effective_id(selected, region.region)
             value: PurchaseOffer = self.offers.get((app_id, region.region), {'status': 'unavailable'}).copy()
             evidence = self.storefront_evidence(app_id, region.region)
             now = self.clock()

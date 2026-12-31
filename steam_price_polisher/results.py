@@ -81,6 +81,7 @@ class ComparisonRow(TypedDict):
     best_offers: dict[str, PurchaseOffer] | None
     metadata_source: str | None
     default_prices: dict[str, DefaultPrice] | None
+    regional_identity: dict[str, dict[str, object]] | None
     storefront_evidence: dict[str, dict[str, object]] | None
     storefront_status: dict[str, StorefrontStatus] | None
     claim_deadlines: dict[str, int] | None

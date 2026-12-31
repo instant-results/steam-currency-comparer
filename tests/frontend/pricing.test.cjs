@@ -171,7 +171,7 @@ test("discount filter and badge distinguish mismatches and preserve search", () 
   mismatch.comparison.alternatives[0].discount_percent = 50;
   run(`items = ${JSON.stringify([mismatch,game("2","Beta"),skipped("3","temporary_failure")])}; discountFilter = "discounts"; render();`);
   assert.deepEqual(get("rows").children.map(row => row.dataset.appId), ["1"]);
-  const badge = get("rows").children[0].children[0].children.at(-1);
+  const badge = get("rows").children[0].querySelector(".regional-discount-badge");
   assert.equal(badge.textContent, "Different regional discounts");
   assert.match(badge.title, /PL: 0% off.*US: 50% off/);
   get("search").value = "Beta"; run("render()");

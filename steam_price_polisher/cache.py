@@ -17,7 +17,7 @@ from .models import (
     DiscountEvidence, ExchangeRate, GameMetadata, PurchaseOffer, PriceStatus, QuoteEvidence,
     RegionalPriceResult, StorePrice,
 )
-from .storefront_evidence import FreeWeekend, ListingEvidence, OfferEvidence
+from .storefront_evidence import CreatorCredit, FreeWeekend, ListingEvidence, OfferEvidence
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,9 @@ def _decode[T: (QuoteEvidence, ListingEvidence, OfferEvidence)](raw: str | None,
             fields["free_weekend"] = FreeWeekend(**fields["free_weekend"])
         if fields.get("dlc_parent_app_ids") is not None:
             fields["dlc_parent_app_ids"] = tuple(fields["dlc_parent_app_ids"])
+        for key in ("developer_credits", "publisher_credits"):
+            if fields.get(key) is not None:
+                fields[key] = tuple(CreatorCredit(**credit) for credit in fields[key])
         return model(**fields)
     except (TypeError, ValueError):
         return None

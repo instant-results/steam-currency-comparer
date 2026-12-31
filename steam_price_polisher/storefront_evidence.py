@@ -1,5 +1,6 @@
 """Selected fields from anonymous regional lookups, independent of display policy."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_FLOOR
@@ -17,6 +18,12 @@ class FreeWeekend:
 
 
 @dataclass(frozen=True, slots=True)
+class CreatorCredit:
+    name: str
+    creator_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class ListingEvidence:
     result_code: int
     name: str | None
@@ -29,6 +36,11 @@ class ListingEvidence:
     unlisted: bool | None
     parent_app_id: int | None
     dlc_parent_app_ids: tuple[int, ...] | None
+    app_type: int | None = None
+    developer_credits: tuple[CreatorCredit, ...] | None = None
+    publisher_credits: tuple[CreatorCredit, ...] | None = None
+    store_override_id: int | None = None
+    invalid_override: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +182,29 @@ def _uint(value: object) -> int | None:
     return value if type(value) is int and 0 <= value < 2**32 else None
 
 
+def _store_target(value: object) -> int | None:
+    # Parse a destination as data only. Never request a URL from a response.
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"(?:(?:https?://store\.steampowered\.com)?/)?app/([1-9][0-9]{0,9})(?:/[\w-]*)?/?", value)
+    return _uint(int(match[1])) if match else None
+
+
+def _credits(basic: object, role: str) -> tuple[CreatorCredit, ...] | None:
+    entries = basic.get(role) if isinstance(basic, dict) else None
+    if not isinstance(entries, list):
+        return None
+    credits = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) or not entry["name"].strip():
+            return None
+        ident = _uint(entry.get("creator_clan_account_id"))
+        if "creator_clan_account_id" in entry and ident is None:
+            return None
+        credits.append(CreatorCredit(entry["name"].strip(), ident or None))
+    return tuple(dict.fromkeys(credits))
+
+
 def listing_evidence(item: Mapping[str, object], code: int) -> ListingEvidence:
     name = item.get("name")
     weekend = item.get("free_weekend")
@@ -177,7 +212,14 @@ def listing_evidence(item: Mapping[str, object], code: int) -> ListingEvidence:
     if not isinstance(related, dict):
         related = {}
     parents = related.get("dlc_parent_appids")
+    override = item.get("store_url_path_override")
+    target = _store_target(override)
     return ListingEvidence(
+        app_type=_uint(item.get("type")),
+        developer_credits=_credits(item.get("basic_info"), "developers"),
+        publisher_credits=_credits(item.get("basic_info"), "publishers"),
+        store_override_id=target,
+        invalid_override=override not in (None, "") and target is None,
         result_code=code,
         name=name if isinstance(name, str) else None,
         visible=_flag(item.get("visible")),
