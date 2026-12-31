@@ -106,8 +106,10 @@ choices sit above the result filters.
   Techland. Publishers starts with Devolver Digital (US), THQ Nordic (Austria),
   and 11 bit studios (Poland). **Load more** expands the products
   credited to each name in that role, including paid DLC and soundtracks.
-  Enable **Show free products** to display free titles. They stay out of
-  averages, medians and catalog CSV exports.
+  **Show free products** reveals titles confirmed free in every selected
+  storefront. Those titles stay out of averages, medians and catalog CSV.
+  A title that is free in some stores and priced, restricted or unresolved
+  elsewhere stays visible by default and is included in catalog CSV.
 - Each catalog's summary shows average and median percentage differences for
   each comparison currency, sample sizes, and coverage of loaded products.
   Statistics cover loaded, compared products, including filtered rows.

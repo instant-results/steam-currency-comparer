@@ -39,11 +39,22 @@
     input.focus();
   });
   const anyBusy = () => [...panes.values()].some(pane => pane.busy);
-  function freeProduct(item) {
-    if (item?.claim_deadlines && Object.keys(item.claim_deadlines).length) return false;
-    const price = item?.comparison?.home_price;
-    // A temporary 100% sale still has a paid regular price.
-    return item?.is_free === true || (price?.amount === 0 && !(price.base_amount > 0) && price.discount_percent !== 100);
+  function catalogFreeState(item) {
+    if (!item) return "other";
+    const states = Object.values(item.storefront_status || {});
+    if (states.length) {
+      const count = states.filter(status => status.game.pricing === "free_listing").length;
+      return count === states.length ? "free" : count ? "mixed" : "other";
+    }
+    // Older tabs can carry a single free flag from an early exit. Keep the
+    // row when any recorded storefront contradicts that flag.
+    if (!item.is_free || Object.keys(item.claim_deadlines || {}).length) return "other";
+    for (const facts of Object.values(item.storefront_evidence || {})) {
+      const listing = facts.listing?.value;
+      if (!listing?.is_free || listing.country_restricted || listing.is_free_temporarily ||
+          listing.free_weekend || facts.offer?.value?.is_free_to_keep || facts.quote?.value?.final != null) return "mixed";
+    }
+    return "free";
   }
   function createPane(kind) {
     const plural = kind + "s";
@@ -389,7 +400,7 @@
 
     function exportable(product) {
       const item = results.get(product.app_id);
-      return item && !freeProduct(item);
+      return item && catalogFreeState(item) !== "free";
     }
 
     function catalogCsv(exportedAt = new Date().toISOString()) {
@@ -479,12 +490,12 @@
           const id = product.app_id;
           if (displayed.has(id)) continue;
           const item = results.get(id);
-          if (freeProduct(item)) {
-            const restricted = item.skipped?.category === "app_unavailable";
-            displayed.set(id, {...item, catalogFree: true, comparison: null,
-              skipped: restricted ? item.skipped : {reason: "Free product"}});
+          const freeState = catalogFreeState(item);
+          if (freeState === "free") {
+            displayed.set(id, {...item, catalogFree: true, comparison: null, skipped: {reason: "Free product"}});
           } else {
-            displayed.set(id, displayItem(item, creatorHome, creatorRegions) || {...product, pending: true});
+            const view = displayItem(item, creatorHome, creatorRegions);
+            displayed.set(id, freeState === "mixed" ? {...view, catalogMixedFree: true} : view || {...product, pending: true});
           }
         }
       }

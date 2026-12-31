@@ -2204,11 +2204,13 @@ td:first-child { min-width: 0; }
   [data-filter-prefix] .offer-priority { flex-basis: 100%; }
 }
 
+.comparison-matrix tbody tr .listing-status,
 .comparison-matrix tbody tr .claim-ended {
-  color: var(--orange);
+  color: var(--muted);
   font-size: 13px;
   font-weight: 400;
   line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.comparison-matrix tbody tr .claim-ended { color: var(--orange); }

@@ -321,7 +321,12 @@ the comparison table in every tab. Wishlist and both catalog tabs place the prim
 The internal library retains its unavailable products checkbox.
 In Developers and Publishers, place **Show free products** (**Pokaż bezpłatne
 produkty**) with the credit and best-offer checkboxes. Use **Free product**
-(**Bezpłatny produkt**) for the uncompared row.
+(**Bezpłatny produkt**) for the uncompared row when all selected stores
+confirm a free listing. Keep mixed rows visible. Use **Free listing**
+(**Bezpłatnie**), **Region restricted** (**Blokada regionalna**) or
+**Price unavailable** (**Brak ceny**) in the relevant storefront cell.
+Retain the storefront name on narrow cards. Use **Not compared**
+(**Nie porównano**) for the difference when no verdict is possible.
 Both catalog CSV buttons reference a visible explanation that free products
 are excluded even when shown (**Bezpłatne produkty nie trafiają do pliku CSV,
 nawet gdy są widoczne w tabeli**). Match checkbox typography; narrower

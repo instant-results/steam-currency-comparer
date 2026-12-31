@@ -20,6 +20,7 @@ const claimText = {
   unpriced: "Price unavailable",
   uncompared: "Not compared"
 };
+const listingText = {free: "Free listing", restricted: "Region restricted"};
 const matchLabels = {
   add: "+ Add", queued: "Queued", adding: "", added: "✓ Added", retry: "↻ Retry", retryAll: "Retry all"
 };
@@ -924,7 +925,7 @@ function selectedOfferBasis() { return showBestOffers ? primaryOfferMode : "game
 // Preserve the original observation and remove expired prices from every derived
 // view, including CSV generated before a suspended tab's timer has fired.
 function currentPrices(item, now = Date.now()) {
-  if (!item?.claim_deadlines && !item?.price_deadlines && !item?.offer_deadlines) return item;
+  if (!item?.claim_deadlines && !item?.price_deadlines && !item?.offer_deadlines && !item?.play_deadlines) return item;
   const expired = new Set(item.recheck_regions || []);
   const ended = end => Number.isSafeInteger(end) && end * 1000 <= now;
   for (const deadlines of [item.claim_deadlines, item.price_deadlines]) {
@@ -933,6 +934,13 @@ function currentPrices(item, now = Date.now()) {
     }
   }
   const endedOffers = Object.keys(item.offer_deadlines || {}).filter(region => ended(item.offer_deadlines[region]));
+  const endedTrials = Object.keys(item.play_deadlines || {}).filter(region => ended(item.play_deadlines[region]));
+  if (!expired.size && !endedOffers.length && !endedTrials.length) return item;
+  const statuses = {...item.storefront_status};
+  for (const region of endedTrials) {
+    if (statuses[region]) statuses[region] = {...statuses[region], play_access: "unknown"};
+  }
+  item = {...item, storefront_status: statuses};
   if (!expired.size && !endedOffers.length) return item;
   const defaults = {...item.default_prices}, offers = {...item.best_offers};
   // Keep the already converted figures even if the snapshot stored them
@@ -944,7 +952,14 @@ function currentPrices(item, now = Date.now()) {
   }
   for (const region of endedOffers) {
     offers[region] = {status: "expired"};
-    if (!defaults[region]) expired.add(region);
+    if (!defaults[region] && statuses[region]?.game.pricing !== "free_listing") expired.add(region);
+  }
+  const expiredRoute = route => ({...route, availability:"unknown", reason:"expired", pricing:"missing", promotion:"unknown"});
+  for (const region of new Set([...endedOffers, ...expired])) {
+    const status = statuses[region];
+    if (!status) continue;
+    statuses[region] = {...status, offer: expiredRoute(status.offer),
+      game: expired.has(region) ? expiredRoute(status.game) : status.game};
   }
   if (!expired.size) return {...item, best_offer_comparison: null, best_offers: offers};
   for (const region of expired) {
@@ -965,7 +980,7 @@ function scheduleClaimExpiry(rows, redraw) {
   const now = Date.now();
   let next = Infinity;
   for (const item of rows) {
-    for (const deadlines of [item.claim_deadlines, item.price_deadlines, item.offer_deadlines]) {
+    for (const deadlines of [item.claim_deadlines, item.price_deadlines, item.offer_deadlines, item.play_deadlines]) {
       if (!deadlines) continue;
       for (const end of Object.values(deadlines)) {
         if (Number.isSafeInteger(end) && end * 1000 > now) next = Math.min(next, end * 1000);
@@ -1001,7 +1016,8 @@ function offerGroup(item, home, regions) {
     const displayed = region === home ? c?.home_price.amount : converted?.amount_in_home;
     defaults[region] = price ? {kind: "game", id: item.app_id, name: item.name, price, source: price.source,
       amount_in_home: displayed ?? price.amount_in_home ?? localAmount(price.amount), status: "available"} : null;
-    const candidate = raw?.status === "available" && ["bundle", "package"].includes(raw.kind)
+    const free = item.storefront_status?.[region]?.game.pricing === "free_listing";
+    const candidate = !free && raw?.status === "available" && ["bundle", "package"].includes(raw.kind)
       && Number.isSafeInteger(raw.id) && raw.id > 0 && Number.isFinite(raw.price?.amount) && raw.price.amount >= 0
       && raw.price.currency === storefronts[region].currency && (!price || raw.price.amount < price.amount);
     if (candidate) {
@@ -1074,6 +1090,12 @@ function offerPriceBlock(offer, converted, currency, originalPrice, rateToHome, 
   return block;
 }
 const cheapestAlternativeLabel = "Cheapest alternative storefront:";
+function listingLabel(item, region) {
+  const game = item.storefront_status?.[region]?.game;
+  if (game?.pricing === "free_listing") return listingText.free;
+  if (game?.availability === "restricted") return listingText.restricted;
+  return claimText.unpriced;
+}
 function appendBestOffers(tr, item, home, regions) {
   if (!showBestOffers || item.pending || item.catalogFree) return;
   const raw = item.originalItem || item;
@@ -1086,13 +1108,14 @@ function appendBestOffers(tr, item, home, regions) {
   const secondary = primaryBest ? group.defaults : group.best;
   const showSecondary = group.hasPair || !primaryBest;
   const blockFor = (region, primary) => {
-    if (raw.recheck_regions?.includes(region)) {
+    const offer = (primary ? group.primary : secondary)[region];
+    const ended = raw.recheck_regions?.includes(region);
+    if (ended || (!offer && item.catalogMixedFree)) {
       const block = node("div", undefined, primary ? "primary-offer" : "best-offer");
       if (primary) block.append(node("small", primaryBest ? "Primary · best offer" : "Primary · game", "offer-label"),
-        node("span", claimText.ended, "claim-ended"));
+        node("span", ended ? claimText.ended : listingLabel(item, region), ended ? "claim-ended" : "skip-reason listing-status"));
       return block;
     }
-    const offer = (primary ? group.primary : secondary)[region];
     const converted = Number.isFinite(offer?.amount_in_home);
     const block = offerPriceBlock(offer, offer?.amount_in_home ?? offer?.price?.amount,
       converted ? currency : storefronts[region].currency, region !== home && converted ? offer?.price : null,
@@ -1127,7 +1150,7 @@ function appendBestOffers(tr, item, home, regions) {
     } else block.append(node("small", "Not all storefront offers could be compared", "offer-value offer-unavailable"));
     return block;
   };
-  if (raw.recheck_regions?.length) {
+  if (raw.recheck_regions?.length || item.catalogMixedFree) {
     tr.children[3].textContent = claimText.uncompared;
     return;
   }
@@ -1193,7 +1216,7 @@ function preparePriceCard(row, item, home, regions) {
   }
   const primary = baselineCell.querySelector(".primary-offer");
   if (primary) title.append(node("small", primary.querySelector(".offer-label").textContent, "card-basis"));
-  if (!item.comparison && !primary && !item.recheck_regions?.length) {
+  if (!item.comparison && !primary && !item.recheck_regions?.length && !item.catalogMixedFree) {
     row.classList.add("uncompared-card");
     return;
   }
@@ -1310,12 +1333,12 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     cheapestCaption.append(node("span", `${cheapest.currency} · ${storefronts[cheapest.region]?.name || cheapest.region.toUpperCase()}`, "cheapest-storefront-name"));
     difference.append(cheapestCaption);
     tr.append(difference);
-  } else if (item.recheck_regions?.length) {
+  } else if (item.recheck_regions?.length || item.catalogMixedFree) {
     const group = offerGroup(item, resultHome, regions);
     const cell = (region, tag) => {
-      if (item.recheck_regions.includes(region)) return node(tag, claimText.ended, "claim-ended");
+      if (item.recheck_regions?.includes(region)) return node(tag, claimText.ended, "claim-ended");
       const offer = group.defaults[region];
-      if (!offer) return node(tag, claimText.unpriced, "skip-reason");
+      if (!offer) return node(tag, listingLabel(item, region), "skip-reason listing-status");
       const price = offer.price, block = node(tag, undefined, "price");
       if (region === resultHome || !Number.isFinite(offer.amount_in_home)) {
         block.textContent = `${money(price.amount, price.currency)} ${region === resultHome ? unit() : price.currency}`;
@@ -1341,7 +1364,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   return tr;
 }
 function unavailableProduct(item) {
-  return !item.comparison && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
+  return !item.catalogMixedFree && !item.comparison && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
 }
 const priceFilters = ["all", "fair", "expensive", "skipped"];
 const discountFilters = ["any", "same", "discounts"];
