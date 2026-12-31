@@ -17,13 +17,16 @@ from .cache import PriceCacheEntry, SQLiteCache
 from .cache_policy import (
     CONFLICT, CREDITS, Lifetime, listing_policy, matching_sale_end, offer_lifetime, price_conflicts, price_lifetime,
 )
+from .child_discovery import ChildListings, ChildQueryCache, PAGE_SIZE, parse_page, query_url
 from .configuration import RegionConfig
 from .event_log import emit
+from .games import GameSearch
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE
 from .models import GameMetadata, PriceStatus, PurchaseOffer, QuoteEvidence, RegionalPriceResult, SkipCategory, StorePrice
 from .price_service import PriceLookup
 from .product_identity import (
-    RegionalIdentity, confirms_destination, needs_parent, override_candidate, parent_sources, verify_parent,
+    RegionalIdentity, confirms_destination, link_sources, matches_listing, needs_counterpart,
+    override_candidate, verify_counterpart,
 )
 from .storefront_evidence import (
     ListingEvidence, Observation, OfferEvidence, StorefrontEvidence,
@@ -256,6 +259,63 @@ class SteamBatchProvider:
     def attempts(self) -> int:
         return getattr(self.http, 'attempts', self.logical_calls)
 
+    def discover_children(self, ids: Sequence[str], country: str,
+                          recheck: Callable[[Sequence[str]], set[str]]) -> Iterator[tuple[tuple[str, ...], ChildListings] | None]:
+        """Only publish complete batches. Never infer absence from a failed page."""
+        def builder(batch: Sequence[str]) -> str:
+            # Reserve enough space for the largest permitted page offset.
+            return query_url(batch, country, (self.policy.recovery_calls - 1) * PAGE_SIZE)
+
+        eligible = (key for key in ids if len(builder([key])) <= self.policy.url_bytes)
+        resumed = False
+        for batch in plan_batches(eligible, builder, self.policy.metadata_size, self.policy.url_bytes):
+            found: ChildListings = {}
+            total = None
+            before = self.attempts
+            for _ in range(self.policy.recovery_calls):
+                self.check()
+                if self.should_yield(self.attempts - self.turn_start):
+                    yield None
+                    self.check()
+                    self.turn_start = self.attempts
+                    resumed = True
+                if resumed:
+                    known = recheck(batch)
+                    if len(known) == len(batch):
+                        break
+                    # Keep pagination stable once a page has arrived.
+                    if not found:
+                        batch = tuple(key for key in batch if key not in known)
+                budget = self.policy.attempt_budget - (self.attempts - before)
+                if budget <= 0:
+                    break
+                context = self.http.limit_attempts(budget) if hasattr(self.http, 'limit_attempts') else nullcontext()
+                try:
+                    with context:
+                        self.logical_calls += 1
+                        payload = self.http.get_json(query_url(batch, country, len(found)))
+                except HttpClientError as exc:
+                    self.check()
+                    if exc.network_access_denied:
+                        raise request_error(exc, batch[0], country) from exc
+                    if exc.status_code == 429:
+                        return
+                    break
+                self.check()
+                page = parse_page(payload, batch, len(found))
+                if page is None:
+                    break
+                reported, children = page
+                if (total is not None and total != reported) or found.keys() & children.keys():
+                    break
+                total = reported
+                found.update(children)
+                if len(found) == total:
+                    yield batch, found
+                    break
+                if total > PAGE_SIZE * self.policy.recovery_calls:
+                    break
+
     @overload
     def fetch(self, kind: Literal["prices"], ids: Sequence[str], country: str, currency: str,
               recheck: Callable[[str], bool] | None = None) -> Iterator[PriceBatch | None]: ...
@@ -335,7 +395,10 @@ class CachedBatchPriceService:
     """Job-local prepared windows over independently timestamped shared caches."""
     def __init__(self, provider: SteamBatchProvider, cache: SQLiteCache, *,
                  clock: Callable[[], float] = time.time, metadata_ttl: float = CREDITS.fresh,
-                 match_parents: bool = True) -> None:
+                 match_parents: bool = True, game_search: GameSearch | None = None,
+                 child_queries: ChildQueryCache | None = None) -> None:
+        self.child_queries = child_queries or ChildQueryCache()
+        self.game_search = game_search
         self.match_parents = match_parents
         self.identities: dict[CacheKey, RegionalIdentity] = {}
         self.selected_ids: set[str] = set()
@@ -373,7 +436,7 @@ class CachedBatchPriceService:
         yield from self._prepare_raw(ids, (region,))
         if self.match_parents:
             restricted = [app_id for app_id in ids
-                          if needs_parent(self._evidence[app_id, region.region], self.clock())]
+                          if needs_counterpart(self._evidence[app_id, region.region], self.clock())]
             if restricted:
                 for other in alternatives:
                     self.provider.check()
@@ -546,12 +609,14 @@ class CachedBatchPriceService:
                  regions: Sequence[RegionConfig]) -> Iterator[None]:
         country = region.region
         overrides: dict[str, str] = {}
-        parents: dict[str, str] = {}
+        targets: dict[str, str] = {}
+        reverse: list[str] = []
+        selected = self.selected_ids.union(ids)
 
         def sources(app_id: str) -> list[ListingEvidence]:
             observations = [self._evidence[app_id, r.region] for r in regions
                             if (app_id, r.region) in self._evidence]
-            return parent_sources(self._evidence[app_id, country], observations, self.clock())
+            return link_sources(self._evidence[app_id, country], observations, self.clock())
 
         for app_id in ids:
             key = (app_id, country)
@@ -563,17 +628,22 @@ class CachedBatchPriceService:
             original = self._evidence[key]
             if target := override_candidate(original, self.clock()):
                 overrides[app_id] = target
-            elif self.match_parents and needs_parent(original, self.clock()):
+            elif self.match_parents and needs_counterpart(original, self.clock()):
                 candidates = sources(app_id)
-                if candidates:
-                    parent = str(candidates[0].parent_app_id)
-                    # Preserve two explicit selections pending the grouping policy.
-                    if parent not in self.selected_ids and parent not in ids:
-                        parents[app_id] = parent
+                if not candidates:
+                    continue
+                parent_id = candidates[0].parent_app_id
+                if parent_id is None:
+                    reverse.append(app_id)
+                elif str(parent_id) not in selected:
+                    targets[app_id] = str(parent_id)
 
-        # No recursion. A destination needs only a listing, a parent needs its
-        # own country quote and offer. The provider batches and rechecks misses.
-        missing = [target for target in dict.fromkeys(parents.values()) if (target, country) not in self.lookups]
+        if reverse:
+            yield from self._find_children(reverse, country, sources, selected, targets)
+
+        # No recursion. A destination needs only a listing. A counterpart
+        # needs its own country quote and offer. The provider batches and rechecks misses.
+        missing = [target for target in dict.fromkeys(targets.values()) if (target, country) not in self.lookups]
         if missing:
             yield from self._prepare_raw(missing, (region,))
         pages = [target for target in dict.fromkeys(overrides.values()) if (target, country) not in self.lookups]
@@ -584,11 +654,52 @@ class CachedBatchPriceService:
             if (override_candidate(self._evidence[app_id, country], now) == target
                     and confirms_destination(self._evidence[target, country], now)):
                 self.identities[app_id, country] = RegionalIdentity("store_override", target)
-        for app_id, target in parents.items():
-            match = verify_parent(self._evidence[app_id, country], sources(app_id),
-                                  self._evidence[target, country], now)
+        for app_id, target in targets.items():
+            match = verify_counterpart(self._evidence[app_id, country], sources(app_id),
+                                       self._evidence[target, country], now)
             if match:
                 self.identities[app_id, country] = match
+
+    def _find_children(self, parents: Sequence[str], country: str,
+                       sources: Callable[[str], list[ListingEvidence]], selected: set[str],
+                       targets: dict[str, str]) -> Iterator[None]:
+        candidates: dict[str, set[str]] = {parent: set() for parent in parents}
+
+        def consider(listings: ChildListings) -> None:
+            for child, listing in listings.items():
+                parent = str(listing.parent_app_id)
+                if parent in candidates and matches_listing(
+                        self._evidence[parent, country], sources(parent), child, listing):
+                    candidates[parent].add(child)
+
+        def loaded(batch: Sequence[str]) -> set[str]:
+            if self.game_search:
+                consider(self.game_search.child_listings(country))
+            now = self.clock()
+            consider(self.cache.child_listings(set(batch), country, now))
+            known = set()
+            for parent in batch:
+                cached = self.child_queries.get(country, parent, now)
+                if cached is not None:
+                    consider(cached)
+                if cached is not None or candidates[parent]:
+                    known.add(parent)
+            return known
+
+        known = loaded(parents)
+        missing = [key for key in parents if key not in known]
+        for result in self.provider.discover_children(missing, country, loaded):
+            if result is None:
+                yield None
+            else:
+                batch, children = result
+                self.child_queries.remember(country, batch, children, self.clock())
+                consider(children)
+        for parent, matches in candidates.items():
+            if len(matches) == 1:
+                child = next(iter(matches))
+                if child not in selected:
+                    targets[parent] = child
 
     def _apply_price_limits(self, key: CacheKey) -> None:
         """Combine the two sources without renewing the quote or fetching again."""

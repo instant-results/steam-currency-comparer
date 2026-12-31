@@ -13,9 +13,11 @@ from . import results
 from .analysis import AnalysisRunner
 from .batching import BatchPolicy, CachedBatchPriceService, SteamBatchProvider
 from .cache import SQLiteCache
+from .child_discovery import ChildQueryCache
 from .creators import CreatorCatalogService, CreatorSearchService
 from .discovery import DiscoveryFailure, DiscoveryRequest, discover
 from .exchange_rates import CachedExchangeRateProvider, NbpExchangeRateProvider
+from .games import GameSearch
 from .http_client import JsonHttpClient, UrllibJsonHttpClient
 from .models import ExchangeRate, SkipCategory
 from .money import exact
@@ -81,6 +83,8 @@ class ComparisonJobRunner:
     catalogs: CreatorCatalogService
     creator_search: CreatorSearchService
     has_waiters: Callable[[], bool]
+    game_search: GameSearch | None = None
+    child_queries: ChildQueryCache = field(default_factory=ChildQueryCache)
 
     def __call__(self, job: Job) -> Generator[None]:
         request = job.discovery_request()
@@ -119,8 +123,8 @@ class ComparisonJobRunner:
             steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled,
             should_yield=lambda attempts: attempts >= PRICING_REQUESTS_PER_TURN and self.has_waiters(),
         )
-        runner = AnalysisRunner(CachedBatchPriceService(prices, cache), home=job.config.home,
-                                alternatives=job.config.alternatives)
+        service = CachedBatchPriceService(prices, cache, game_search=self.game_search, child_queries=self.child_queries)
+        runner = AnalysisRunner(service, home=job.config.home, alternatives=job.config.alternatives)
         partial = False
         steps = iter(runner.steps(
             selection.items, rates,

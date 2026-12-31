@@ -6,6 +6,7 @@ from typing import TypedDict
 from urllib.parse import urlencode
 
 from .cache_policy import SEARCH_TTL
+from .child_discovery import ChildListings, child_listing
 from .http_client import HttpClientError, JsonHttpClient
 
 
@@ -16,8 +17,17 @@ class GameResults(TypedDict):
 class GameSearch:
     def __init__(self, clock: Callable[[], float]) -> None:
         self.clock = clock
-        self.cache: dict[tuple[str, str], tuple[float, GameResults]] = {}
+        self.cache: dict[tuple[str, str], tuple[float, GameResults, ChildListings]] = {}
         self.lock = threading.Lock()
+
+    def child_listings(self, country: str) -> ChildListings:
+        # Snapshot completed entries without waiting on the HTTP search lock.
+        now = self.clock()
+        children: ChildListings = {}
+        for (_, region), (when, _, listings) in self.cache.copy().items():
+            if region == country and 0 <= now - when < SEARCH_TTL:
+                children.update(listings)
+        return children
 
     def search(self, client: JsonHttpClient, query: object, country: str) -> GameResults:
         if (not isinstance(query, str) or not 2 <= len(query.strip()) <= 100
@@ -51,5 +61,6 @@ class GameSearch:
         result: GameResults = {"games": list(found.values())[:20]}
         if len(self.cache) >= 128:
             self.cache.pop(next(iter(self.cache)))
-        self.cache[key] = (self.clock(), result)
+        children = dict(child for item in items if (child := child_listing(item)))
+        self.cache[key] = (self.clock(), result, children)
         return result

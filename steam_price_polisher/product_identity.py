@@ -10,14 +10,14 @@ from .storefront_evidence import CreatorCredit, ListingEvidence, Observation, St
 
 @dataclass(frozen=True, slots=True)
 class RegionalIdentity:
-    reason: Literal["store_override", "direct_parent", "unpriced_parent"]
+    reason: Literal["store_override", "direct_parent", "unpriced_parent", "reverse_child", "unpriced_child"]
     target_app_id: str
     # Keep the original denial separately when the effective observation changes.
     original: StorefrontEvidence | None = None
 
     @property
     def substitutes(self) -> bool:
-        return self.reason == "direct_parent"
+        return self.reason in ("direct_parent", "reverse_child")
 
 
 def fresh[T](observation: Observation[T], now: float) -> bool:
@@ -72,7 +72,7 @@ def _game(listing: ListingEvidence) -> bool:
                 and not listing.store_override_id and not listing.invalid_override)
 
 
-def needs_parent(facts: StorefrontEvidence, now: float) -> bool:
+def needs_counterpart(facts: StorefrontEvidence, now: float) -> bool:
     restricted, override = triggers(facts, now)
     listing, quote, offer = facts.listing.value, facts.quote.value, facts.offer.value
     return bool(restricted and not override and listing and not listing.invalid_override
@@ -82,11 +82,11 @@ def needs_parent(facts: StorefrontEvidence, now: float) -> bool:
                 and fresh(facts.offer, now) and offer and offer.status in ("missing", "access_denied"))
 
 
-def parent_sources(facts: StorefrontEvidence, observations: Sequence[StorefrontEvidence],
-                   now: float) -> list[ListingEvidence]:
+def link_sources(facts: StorefrontEvidence, observations: Sequence[StorefrontEvidence],
+                 now: float) -> list[ListingEvidence]:
     """Only identity may cross countries. Require consistent fresh source records."""
     local = facts.listing.value
-    if not local or not needs_parent(facts, now):
+    if not local or not needs_counterpart(facts, now):
         return []
     sources = [entry.listing.value for entry in observations
                if entry.app_id == facts.app_id and fresh(entry.listing, now)
@@ -95,7 +95,8 @@ def parent_sources(facts: StorefrontEvidence, observations: Sequence[StorefrontE
     if not sources:
         return []
     parent = sources[0].parent_app_id
-    if (not parent or parent == int(facts.app_id) or local.parent_app_id not in (None, parent)
+    # Only consistent, parentless sources allow a reverse lookup.
+    if (parent == 0 or parent == int(facts.app_id) or local.parent_app_id not in (None, parent)
             or local.name and local.name != sources[0].name):
         return []
     if any(not _game(source) or source.parent_app_id != parent or source.name != sources[0].name
@@ -104,19 +105,32 @@ def parent_sources(facts: StorefrontEvidence, observations: Sequence[StorefrontE
     return sources
 
 
-def verify_parent(original: StorefrontEvidence, sources: Sequence[ListingEvidence],
-                  target: StorefrontEvidence, now: float) -> RegionalIdentity | None:
-    local = target.listing.value
-    if not sources or not local or not confirms_destination(target, now) or not _game(local):
-        return None
-    if any(source.parent_app_id != int(target.app_id) or source.name != local.name for source in sources):
-        return None
+def matches_listing(original: StorefrontEvidence, sources: Sequence[ListingEvidence],
+                    target_id: str, local: ListingEvidence) -> bool:
+    """Apply one commercial identity rule, regardless of which end was selected."""
+    if not sources or not _game(local) or target_id == original.app_id:
+        return False
+    if sources[0].parent_app_id is None:
+        if local.parent_app_id != int(original.app_id):
+            return False
+    elif local.parent_app_id or sources[0].parent_app_id != int(target_id):
+        return False
+    if sources[0].name != local.name:
+        return False
     groups = [source.developer_credits for source in sources]
     selected = original.listing.value
     if selected and selected.developer_credits:
         groups.append(selected.developer_credits)
-    if not developers_agree(local.developer_credits, *groups):
+    return developers_agree(local.developer_credits, *groups)
+
+
+def verify_counterpart(original: StorefrontEvidence, sources: Sequence[ListingEvidence],
+                       target: StorefrontEvidence, now: float) -> RegionalIdentity | None:
+    local = target.listing.value
+    if (original.country != target.country or not fresh(target.listing, now) or not local
+            or not matches_listing(original, sources, target.app_id, local)):
         return None
+    child = sources[0].parent_app_id is None
     quote = target.quote.value
     if (not fresh(target.quote, now) or not quote
             or free_listing(target, now) or not fresh(target.offer, now)
@@ -124,5 +138,5 @@ def verify_parent(original: StorefrontEvidence, sources: Sequence[ListingEvidenc
         return None
     if claim_price(target, now) or (quote.success and quote.currency == target.expected_currency
                                    and quote.final is not None):
-        return RegionalIdentity("direct_parent", target.app_id, original)
-    return RegionalIdentity("unpriced_parent", target.app_id)
+        return RegionalIdentity("reverse_child" if child else "direct_parent", target.app_id, original)
+    return RegionalIdentity("unpriced_child" if child else "unpriced_parent", target.app_id)

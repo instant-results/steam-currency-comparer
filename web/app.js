@@ -1401,7 +1401,7 @@ function appendRegionalGroups(mapping, item, home, regions, text, polish) {
       if (region === home) baselineId = id;
       group("regional", id, region === home ? text.baseline(country) : country);
     }
-    if (identity?.reason === "store_override" || identity?.reason === "unpriced_parent") {
+    if (["store_override", "unpriced_parent", "unpriced_child"].includes(identity?.reason)) {
       group(identity.reason === "store_override" ? "destination" : "unpriced", identity.target_app_id, country);
     }
   }
@@ -1849,7 +1849,7 @@ const priceCsvHeaders = Object.freeze([
   "primary_offer_basis", "primary_offer_kind", "primary_offer_id", "primary_final_price", "primary_final_price_baseline",
   "primary_discount_percent", "primary_discount_is_effective", "primary_difference_baseline", "primary_difference_percent",
   "promotion", "claim_ends_utc", "claim_package_id", "quoted_final_price",
-  "store_target_app_id", "local_app_id", "local_steam_url", "identity_reason", "selected_country_restricted", "matched_parent_app_id"
+  "store_target_app_id", "local_app_id", "local_steam_url", "identity_reason", "selected_country_restricted", "matched_parent_app_id", "matched_child_app_id"
 ]);
 function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new Date().toISOString()) {
   const baseline = () => storefronts[home];
@@ -1935,7 +1935,8 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
       row.push(mapping?.reason === "store_override" ? mapping.target_app_id : null,
         local, local ? regionalAppUrl(local, price.region) : null, mapping?.reason,
         original?.listing?.value?.country_restricted,
-        ["direct_parent", "unpriced_parent"].includes(mapping?.reason) ? mapping.target_app_id : null);
+        ["direct_parent", "unpriced_parent"].includes(mapping?.reason) ? mapping.target_app_id : null,
+        ["reverse_child", "unpriced_child"].includes(mapping?.reason) ? mapping.target_app_id : null);
       rows.push(row);
     }
   }
