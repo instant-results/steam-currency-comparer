@@ -106,3 +106,34 @@ test("a remaining paired offer is selectable without restoring the expired compa
   assert.equal(rows[1].primary_difference_baseline, "");
   assert.equal(rows[0].primary_final_price, "");
 });
+
+for (const matched of [true, false]) test(`sale expiry preserves independent game prices (matched = ${matched})`, () => {
+  const ctx = creatorSetup();
+  const row = claim();
+  delete row.claim_deadlines;
+  row.offer_deadlines = {pl: deadline};
+  if (matched) row.price_deadlines = {pl: deadline};
+  row.best_offers.pl.name = "Sale package";
+  row.best_offers.pl.price.amount = row.best_offers.pl.amount_in_home = matched ? 10 : 8;
+  ctx.run(`Date.now = () => ${deadline * 1000 - 1};
+    items = [${JSON.stringify(row)}];
+    lastRequest = {identifier:"example", home:"pl", regions:["us"], order:"priority"};
+    showBestOffers = true; primaryOfferMode = "best"; render()`);
+  const timer = ctx.run("claimTimers.get(render).timer");
+  const requests = ctx.calls.length;
+  assert.equal(ctx.timerDelays.get(timer), 1);
+  ctx.run(`Date.now = () => ${deadline * 1000}`);
+  const {rows} = parseCsv(ctx.run("buildCsv(false)"));
+  assert.equal(rows[0].best_offer_status, "expired");
+  assert.equal(rows[0].best_offer_final_price, "");
+  assert.equal(rows[0].final_price, matched ? "" : "10");
+  assert.equal(rows[0].primary_final_price, matched ? "" : "10");
+  assert.equal(rows[0].skipped_reason, matched ? ended : "");
+  assert.equal(rows[1].final_price, "5");
+  ctx.timers.get(timer)();
+  const rendered = ctx.get("rows").children[0];
+  assert.doesNotMatch(contentText(rendered), /Sale package/);
+  assert.match(contentText(rendered.children[1]), matched ? /Offer ended/ : /10\.00/);
+  assert.equal(ctx.get("count-skipped").textContent, matched ? 1 : 0);
+  assert.equal(ctx.calls.length, requests);
+});

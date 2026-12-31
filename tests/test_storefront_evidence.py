@@ -231,5 +231,6 @@ class StorefrontEvidenceTests(unittest.TestCase):
         self.assertEqual(latest.quote.observed_at, first.quote.observed_at)
         self.assertEqual(latest.quote.failed_at, self.now)
         self.assertEqual(latest.offer.origin, "stale cache")
-        self.assertEqual(latest.listing.origin, "cache")
+        self.assertEqual(latest.listing.origin, "stale cache")
+        self.assertEqual(service.metadata["1", "pl"]["source"], "cache")
         self.assertTrue(latest.offer.retryable)

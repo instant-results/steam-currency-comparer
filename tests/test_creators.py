@@ -90,6 +90,10 @@ class CatalogTests(unittest.TestCase):
         clock.return_value = CATALOG_CACHE_TTL + 1
         client.get_json.side_effect = HttpClientError("outage", transient=True)
         self.assertEqual(service.get_page(client, "supergiant", "pl", 0)["source"], "stale cache")
+        clock.return_value = 86400
+        with self.assertRaises(HttpClientError):
+            service.get_page(client, "supergiant", "pl", 0)
+        clock.return_value = CATALOG_CACHE_TTL + 1
         client.get_json.side_effect = HttpClientError("denied", network_access_denied=True)
         with self.assertRaises(HttpClientError):
             service.get_page(client, "supergiant", "pl", 0)

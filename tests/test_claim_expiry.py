@@ -99,8 +99,13 @@ class ClaimExpiryTests(unittest.TestCase):
         self.assertEqual(current.quote.observed_at, END - 2000)
         self.assertEqual(current.offer.observed_at, self.now)
         self.now += 901
-        replaced = self.prepare(browse(item())).storefront_evidence("1", "pl")
-        self.assertEqual(replaced.quote.valid_until, END)
+        # The newly discovered promotion shortens the old quote's refresh time.
+        self.assertEqual(current.quote.valid_until, current.quote.observed_at + 900)
+        timeout = HttpClientError("Timeout", transient=True)
+        replaced = self.prepare(timeout, browse(item())).storefront_evidence("1", "pl")
+        self.assertEqual(replaced.quote.observed_at, current.quote.observed_at)
+        self.assertEqual(replaced.quote.claim_ends, END)
+        self.assertEqual(replaced.quote.stale_until, END)
         self.assertIsNone(replaced.offer.claim_ends)
         self.now = END
         service = self.prepare({"1": quote(1100)})
