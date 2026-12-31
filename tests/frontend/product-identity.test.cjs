@@ -47,7 +47,51 @@ test("CSV attributes the game price to its local app while preserving list ident
   assert.equal(us.primary_offer_id, "2");
   assert.equal(us.local_steam_url, "https://store.steampowered.com/app/2/?cc=us");
   assert.equal(us.identity_reason, "direct_parent");
+  assert.equal(us.matched_parent_app_id, "2");
+  assert.equal(us.matched_child_app_id, "");
   assert.equal(us.selected_country_restricted, "true");
+});
+
+test("a regional child supplies the baseline while the parent remains selected", () => {
+  const calls = [];
+  const {run} = setup({}, {fetch: (...args) => calls.push(args)});
+  const item = regionalGame();
+  item.app_id = "2";
+  item.regional_identity = {pl:{...item.regional_identity.us, reason:"reverse_child", target_app_id:"1"}};
+  run(`items = [${JSON.stringify(item)}]`);
+  const before = calls.length;
+  const row = run('comparisonRow(items[0],"pl",false,["us"])');
+  assert.equal(row.querySelector(".game-name").href, "https://store.steampowered.com/app/2/");
+  assert.match(contentText(row.querySelector(".regional-identity")), /2 Selected 1 Poland \(baseline\) 2 United States/);
+  const [pl, us] = parseCsv(run('buildPriceCsv(items,"pl",[])')).rows;
+  assert.equal(pl.game_id, "2");
+  assert.equal(pl.local_app_id, "1");
+  assert.equal(pl.primary_offer_id, "1");
+  assert.equal(pl.local_steam_url, "https://store.steampowered.com/app/1/?cc=pl");
+  assert.equal(pl.matched_child_app_id, "1");
+  assert.equal(pl.matched_parent_app_id, "");
+  assert.equal(pl.identity_reason, "reverse_child");
+  assert.equal(pl.selected_country_restricted, "true");
+  assert.equal(us.local_app_id, "2");
+  assert.equal(us.matched_child_app_id, "");
+  assert.equal(calls.length, before);
+});
+
+test("a verified child without a price is labelled separately and supplies no baseline", () => {
+  const {run} = setup();
+  run('items = [{app_id:"2",name:"Example",default_prices:{},best_offers:{pl:{status:"unavailable"}},' +
+      'regional_identity:{pl:{reason:"unpriced_child",target_app_id:"1"}}}]');
+  for (const [locale, expected] of [["en", /1 Poland · No price/], ["pl", /1 Polska · Brak ceny/]]) {
+    run(`document.documentElement.lang = "${locale}"`);
+    const row = run('comparisonRow(items[0],"pl",false,["us"])');
+    const text = contentText(row.querySelector(".regional-identity"));
+    assert.match(text, expected);
+    assert.doesNotMatch(text, /baseline|region bazowy/);
+  }
+  const [pl] = parseCsv(run('buildPriceCsv(items,"pl",[])')).rows;
+  assert.equal(pl.matched_child_app_id, "1");
+  assert.equal(pl.local_app_id, "");
+  assert.equal(pl.local_steam_url, "");
 });
 
 test("a confirmed page without quotes never becomes the baseline price source", () => {
