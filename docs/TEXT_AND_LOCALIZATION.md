@@ -15,6 +15,34 @@ Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
 22 gry. Check diacritics, wrapping, alignment and touch targets in both
 languages on desktop and narrow screens.
 
+## Regional App IDs
+
+Use the same styled tooltip for every comparison row. For a single ID,
+show the number on the left and **Steam App ID** (**ID aplikacji Steam**)
+on the right. Omit the native browser title. For a separate store destination
+or verified parent, show
+**Steam App IDs** (**Identyfikatory aplikacji Steam**) in a floating tooltip
+on hover, keyboard focus or first tap of the title or artwork. Leave row
+height unchanged. Use plain text and keep the original Steam link on the
+game. Group localized country names by App ID in comparison order. Mark
+the baseline beside its country only when priced. Show the selected ID
+separately when it differs from the baseline or the baseline is missing.
+
+Keep the full numeric ID in the left column, aligned with the first line
+of its label. Wrap only the right column. Both columns share one grid
+across the tooltip, including selections and store destinations.
+
+| App ID | English | Polish |
+| --- | --- | --- |
+| 22490 | Poland (baseline) | Polska (region bazowy) |
+| 22380 | United States, Germany | Stany Zjednoczone, Niemcy |
+| {id} | Selected | Wybrana aplikacja |
+| {id} | Germany · Store page | Niemcy · Strona w sklepie |
+| {id} | Germany · No price | Niemcy · Brak ceny |
+
+Use the document language independently of the baseline. Wrap long
+lists within the viewport and allow scrolling for many countries.
+
 ## Active giveaways
 
 Show **Free to keep** (**Bezpłatnie na zawsze**) in the relevant storefront.

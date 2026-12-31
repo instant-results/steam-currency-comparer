@@ -142,10 +142,14 @@ request pacing, cache freshness, cancellation and result provenance. The
 [existing measurement](STEAM_PRICE_PERFORMANCE.md) explains the baseline and its
 limits; it does not guarantee the same performance for every list or storefront.
 
-## Deferred storefront availability work
+## Storefront availability
 
-- [ ] Preserve availability, explicit country restrictions, free status and
+- [x] Preserve availability, explicit country restrictions, free status and
   missing prices separately for each storefront. Keep request failures distinct.
+- [x] Resolve explicit Steam store destinations and verify direct regional
+  parents. Keep the selected app and each local price source identifiable.
+- [ ] Evaluate reverse discovery of regional children and presentation of
+  two explicitly selected releases.
 - [ ] Track standalone games and purchase offers independently. Check whether
   a cheaper bundle or package actually includes the game in each storefront,
   including cases where only one purchase option is available.

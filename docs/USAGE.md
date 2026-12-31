@@ -970,6 +970,15 @@ products are omitted during a comparison. Catalog exports retain the currency
 choices of their own results; their wishlist-profile values are always blank.
 Job credentials are excluded from every export.
 
+For regional editions, `game_id` and `steam_url` retain the selection.
+The appended `local_app_id` and `local_steam_url` identify the priced
+listing and are blank without a game or offer quote. `primary_offer_id`
+uses the local App ID for game prices and the offer ID for packages or
+bundles. `store_target_app_id` records a confirmed store page override.
+`matched_parent_app_id` records a verified parent even if it lacks a price.
+`identity_reason` explains the relationship and `selected_country_restricted`
+preserves Steam's restriction flag for the original selection when supplied.
+
 CSV includes active giveaways with zero as the final and primary prices.
 The appended `promotion` field reports the regional game promotion, including
 `free_to_keep`. For active claims, `claim_ends_utc` records the known end time,
@@ -1257,6 +1266,53 @@ missing credits are labeled Unavailable. Credits come from Steam StoreBrowse
 metadata and are cached independently of prices. Older saved catalog
 comparisons refresh once to obtain credits.
 
+
+## Regional editions
+
+The web app keeps your selected Steam App ID for list position, catalog
+membership, removal and Undo. Hover over or focus the artwork or title
+to see a floating tooltip with the Steam App ID or regional IDs.
+On touchscreens, tap once to see the IDs and tap the same link again to
+open the selected game on Steam. Tap elsewhere or press Escape to dismiss.
+The tooltip lists App IDs on the left and all corresponding countries
+on the right. It marks the baseline country
+when it has a quote. A separate **Store page** label identifies a confirmed
+Steam destination without implying a price.
+
+For example, selecting Fallout: New Vegas 22490 can use 22490 in Poland
+and 22380 in Germany and the US. Each country needs its own current quote.
+Regional releases can differ in language or content. The comparison cannot
+establish personal purchase or activation eligibility.
+
+The app checks a direct parent only when Steam explicitly restricts the
+selected app and there is no usable or conflicting original price, offer
+or free listing. An accessible listing for the same selection in another
+selected country must identify one parent. Both listings must be visible
+games with identical titles and nonempty developer sets. The sets must
+match or one must include the other. Matching uses creator IDs when both
+sides supply them and exact names otherwise. Conflicting IDs block a match.
+A publisher difference alone does not. Missing evidence, a chain of links
+or a conflicting relationship leaves the selected edition in place.
+
+Selecting a parent does not search for regional children. Selecting both
+IDs explicitly keeps them separate and disables substitution between them.
+A missing price, a bare access denial or a lower alternative price cannot
+start matching. Steam's selected package or bundle stays tied to the local
+app and country. Package contents remain unverified.
+
+The ordinary StoreBrowse response supplies the subtype, credits, parent and
+store destination. An override may require a local listing check. A direct
+parent can require a local listing and price check. These use the existing
+batch limits, request pacing and cache. Price and Discount loading may read
+other selected countries' listings early to resolve the baseline before
+ordering. Display changes and CSV exports use the loaded observations.
+
+The API keeps the selection in `app_id`. Each country's `storefront_evidence`
+identifies the app used there. For differing IDs, `regional_identity` maps
+countries to a `target_app_id` and reason. A `direct_parent` entry retains
+the original restricted observation in `original`. A `store_override` or
+`unpriced_parent` entry leaves the original observation in place. Earlier
+cache entries can lack relationship evidence until their normal refresh.
 
 ## Batched retrieval and Steam best purchase offers
 
