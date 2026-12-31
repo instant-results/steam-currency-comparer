@@ -110,6 +110,9 @@ choices sit above the result filters.
   storefront. Those titles stay out of averages, medians and catalog CSV.
   A title that is free in some stores and priced, restricted or unresolved
   elsewhere stays visible by default and is included in catalog CSV.
+- Confirmed **Free to keep** giveaways count as zero in both web price modes.
+  Known deadlines expire locally. Catalog exports include giveaways, while
+  averages and medians exclude the affected price pairs.
 - Each catalog's summary shows average and median percentage differences for
   each comparison currency, sample sizes, and coverage of loaded products.
   Statistics cover loaded, compared products, including filtered rows.

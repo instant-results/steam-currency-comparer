@@ -443,6 +443,7 @@
       for (const region of creatorRegions) {
         const differences = [];
         for (const item of compared) {
+          if (activeClaim(item, creatorHome) || activeClaim(item, region)) continue;
           const home = item.comparison.home_price;
           const reference = item.comparison.alternatives.find(price => price.region === region)?.amount_in_home;
           const difference = pricesInCurrency.percent(home.amount, reference, home.currency);
@@ -455,7 +456,7 @@
           : sorted[middle - 1] / 2 + sorted[middle] / 2;
         const metric = node("div", undefined, "creator-statistic");
         metric.append(node("span", `Average ${storefronts[creatorHome].currency} vs ${storefronts[region].currency}`, "creator-statistic-label"));
-        metric.title = `Mean of each product's (baseline price − ${storefronts[region].name} price converted to ${storefronts[creatorHome].currency}) / converted price × 100. Each product has equal weight. Zero reference prices are excluded.`;
+        metric.title = `Mean of each product's (baseline price − ${storefronts[region].name} price converted to ${storefronts[creatorHome].currency}) / converted price × 100. Each product has equal weight. Zero reference prices and free-to-keep giveaways are excluded.`;
         const value = node("strong", average == null ? "—" : percentageLabel(average),
           "creator-statistic-value" + (average == null ? "" : average > 0 ? " pricier" : " cheaper"));
         metric.append(value, node("small", `${differences.length} ${differences.length === 1 ? "product" : "products"} compared`));

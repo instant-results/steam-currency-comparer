@@ -970,6 +970,12 @@ products are omitted during a comparison. Catalog exports retain the currency
 choices of their own results; their wishlist-profile values are always blank.
 Job credentials are excluded from every export.
 
+CSV includes active giveaways with zero as the final and primary prices.
+The appended `promotion` field reports the regional game promotion, including
+`free_to_keep`. For active claims, `claim_ends_utc` records the known end time,
+`claim_package_id` identifies the package and `quoted_final_price` retains
+the original numeric game quote in local currency. Missing values stay blank.
+
 The UTF-8 CSV includes original/base/final prices, discounts, prices converted to the baseline currency,
 absolute and percentage differences, and exchange-rate provenance. NBP publication
 date, original successful retrieval time, and the comparison's rate-check time
@@ -1317,8 +1323,22 @@ invalidates the polling validator and restarts incremental results at offset
 zero. The underlying observations remain available as historical evidence.
 Expiry does not extend server retention.
 
-During an active giveaway the default price can still show the regular game
-price when the numeric quote and the selected package disagree.
+During an active giveaway, a fresh regional package explicitly marked free
+to keep with a final amount of zero establishes a zero acquisition price in
+both display modes. The web app shows **Free to keep** even when best offers
+are hidden. The original numeric game quote stays in the evidence. A valid
+regular reference supports the crossed-out price and 100% badge. An ordinary
+zero-price sale, temporary play or a discount percentage alone cannot trigger
+the giveaway label.
+
+A known end time appears in UTC and caps reuse. Without an end time the
+usual freshness rules apply on the next check. A saved snapshot cannot
+predict the end of an undated giveaway. Stale or conflicting evidence cannot
+establish a fresh claim. A zero comparison reference leaves the percentage
+blank, including when both prices are zero.
+
+The catalog comparison counts include giveaways. Each regional mean and
+median excludes pairs involving a giveaway. Other paid pairs remain eligible.
 
 On phones, open **Display options** to find the checkbox. On wider screens,
 the checkbox sits directly above the comparison table in each tab. Wishlist and

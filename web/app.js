@@ -16,6 +16,8 @@ for (const toolbar of document.querySelectorAll("[data-filter-prefix]")) {
   toolbar.append(block);
 }
 const claimText = {
+  active: "Free to keep",
+  deadline: date => "Claim by " + date,
   ended: "Offer ended. Recheck prices.",
   unpriced: "Price unavailable",
   uncompared: "Not compared"
@@ -875,9 +877,9 @@ function sortGames(games, column, direction, home, regions, getItem = game => ga
     if (region || column === "home") {
       value = region ? comparison?.alternatives.find(p => p.region === region)?.amount_in_home : comparison?.home_price.amount;
       // A paired offer can have a displayed price even if another region is missing.
-      if (!comparison && (showBestOffers || item?.recheck_regions?.length) && item?.best_offers && !item.pending && !item.catalogFree) {
+      if (!comparison && (showBestOffers || item?.recheck_regions?.length || hasClaim(item)) && item?.best_offers && !item.pending && !item.catalogFree) {
         const offers = offerGroup(item, home, regions), key = region || home;
-        if (offers.hasAlternative || item.recheck_regions?.length) value = offers.primary[key]?.amount_in_home;
+        if (offers.hasAlternative || item.recheck_regions?.length || hasClaim(item)) value = offers.primary[key]?.amount_in_home;
       }
       if (Number.isFinite(value)) value = pricesInCurrency.convert(value, storefronts[home].currency);
     } else if (comparison) {
@@ -998,6 +1000,30 @@ function checkClaimTimers() {
 document.addEventListener("visibilitychange", checkClaimTimers);
 window.addEventListener?.("pageshow", checkClaimTimers);
 
+function activeClaim(item, region) {
+  return item?.storefront_status?.[region]?.game.promotion === "free_to_keep";
+}
+function hasClaim(item) {
+  return Object.values(item?.storefront_status || {}).some(status => status.game.promotion === "free_to_keep");
+}
+function claimBlock(item, region) {
+  const block = node("div", undefined, "claim-active");
+  block.append(node("strong", claimText.active));
+  const price = item.default_prices?.[region];
+  if (price?.base_amount > 0) {
+    block.append(node("span", "−100%", "sale-badge"),
+      node("s", money(price.base_amount, price.currency) + " " + price.currency, "regular-prices"));
+  }
+  const end = item.claim_deadlines?.[region];
+  if (Number.isSafeInteger(end)) {
+    const date = new Intl.DateTimeFormat(document.documentElement.lang || "en-GB", {
+      year:"numeric", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit",
+      timeZone:"UTC", timeZoneName:"short"
+    }).format(end * 1000);
+    block.append(node("small", claimText.deadline(date)));
+  }
+  return block;
+}
 function offerGroup(item, home, regions) {
   item = currentPrices(item.originalItem || item);
   const defaults = {}, best = {}, factors = {}, chosen = {};
@@ -1109,6 +1135,12 @@ function appendBestOffers(tr, item, home, regions) {
   const showSecondary = group.hasPair || !primaryBest;
   const blockFor = (region, primary) => {
     const offer = (primary ? group.primary : secondary)[region];
+    if (activeClaim(raw, region)) {
+      const block = node("div", undefined, primary ? "primary-offer" : "best-offer");
+      if (primary) block.append(node("small", primaryBest ? "Primary · best offer" : "Primary · game", "offer-label"),
+        claimBlock(raw, region));
+      return block;
+    }
     const ended = raw.recheck_regions?.includes(region);
     if (ended || (!offer && item.catalogMixedFree)) {
       const block = node("div", undefined, primary ? "primary-offer" : "best-offer");
@@ -1216,7 +1248,7 @@ function preparePriceCard(row, item, home, regions) {
   }
   const primary = baselineCell.querySelector(".primary-offer");
   if (primary) title.append(node("small", primary.querySelector(".offer-label").textContent, "card-basis"));
-  if (!item.comparison && !primary && !item.recheck_regions?.length && !item.catalogMixedFree) {
+  if (!item.comparison && !primary && !item.recheck_regions?.length && !item.catalogMixedFree && !hasClaim(item)) {
     row.classList.add("uncompared-card");
     return;
   }
@@ -1303,12 +1335,17 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     const home = node("td", `${money(c.home_price.amount, baseline().currency)} ${unit()}`, "price");
     const homeProvenance = formatProvenance(c.home_price.source);
     if (homeProvenance) home.title = homeProvenance;
-    home.append(saleNote(c.home_price, unit())); tr.append(home);
+    if (activeClaim(item, resultHome)) home.replaceChildren(claimBlock(item, resultHome));
+    else home.append(saleNote(c.home_price, unit()));
+    tr.append(home);
     const td = node("td"), alternatives = node("div", undefined, "foreign");
     for (const region of regions) {
       const p = c.alternatives.find(value => value.region === region);
       if (!p) { alternatives.append(node("span", "Price unavailable")); continue; }
       const price = node("span");
+      if (activeClaim(item, region)) {
+        price.append(claimBlock(item, region)); alternatives.append(price); continue;
+      }
       price.append(regionalPriceLine(p.amount_in_home, unit(), p.original_amount, p.currency));
       const altProvenance = formatProvenance(p.source);
       price.title = `${money(p.original_amount, p.currency)} ${p.currency} × ${p.rate_to_home}${altProvenance ? ` · ${altProvenance}` : ""}`;
@@ -1333,10 +1370,13 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
     cheapestCaption.append(node("span", `${cheapest.currency} · ${storefronts[cheapest.region]?.name || cheapest.region.toUpperCase()}`, "cheapest-storefront-name"));
     difference.append(cheapestCaption);
     tr.append(difference);
-  } else if (item.recheck_regions?.length || item.catalogMixedFree) {
+  } else if (item.recheck_regions?.length || item.catalogMixedFree || hasClaim(item)) {
     const group = offerGroup(item, resultHome, regions);
     const cell = (region, tag) => {
       if (item.recheck_regions?.includes(region)) return node(tag, claimText.ended, "claim-ended");
+      if (activeClaim(item, region)) {
+        const cell = node(tag); cell.append(claimBlock(item, region)); return cell;
+      }
       const offer = group.defaults[region];
       if (!offer) return node(tag, listingLabel(item, region), "skip-reason listing-status");
       const price = offer.price, block = node(tag, undefined, "price");
@@ -1364,7 +1404,7 @@ function comparisonRow(item, resultHome, showWishlistCredits = false, selectedRe
   return tr;
 }
 function unavailableProduct(item) {
-  return !item.catalogMixedFree && !item.comparison && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
+  return !item.catalogMixedFree && !item.comparison && !hasClaim(item) && ["no_regional_price", "app_unavailable"].includes(item.skipped?.category);
 }
 const priceFilters = ["all", "fair", "expensive", "skipped"];
 const discountFilters = ["any", "same", "discounts"];
@@ -1672,7 +1712,8 @@ const priceCsvHeaders = Object.freeze([
   "best_offer_currency", "best_offer_currency_basis", "best_offer_regular_price", "best_offer_discount_percent",
   "best_offer_final_price_baseline", "best_offer_source", "best_offer_difference_baseline", "best_offer_difference_percent", "discount_calculated", "best_offer_discount_calculated", "manually_added",
   "primary_offer_basis", "primary_offer_kind", "primary_offer_id", "primary_final_price", "primary_final_price_baseline",
-  "primary_discount_percent", "primary_discount_is_effective", "primary_difference_baseline", "primary_difference_percent"
+  "primary_discount_percent", "primary_discount_is_effective", "primary_difference_baseline", "primary_difference_percent",
+  "promotion", "claim_ends_utc", "claim_package_id", "quoted_final_price"
 ]);
 function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new Date().toISOString()) {
   const baseline = () => storefronts[home];
@@ -1746,6 +1787,12 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         primary?.price?.discount_percent, Boolean(primary?.price?.effective_discount),
         priceDifference(primaryComparison),
         primaryComparison ? percentageDifference(primaryComparison) : null);
+      const claim = activeClaim(item, price.region);
+      const end = item.claim_deadlines?.[price.region];
+      const rawFinal = item.storefront_evidence?.[price.region]?.quote?.value?.final;
+      row.push(item.storefront_status?.[price.region]?.game.promotion,
+        claim && Number.isSafeInteger(end) ? new Date(end * 1000).toISOString() : null,
+        claim ? offer?.id : null, claim && Number.isFinite(rawFinal) ? rawFinal / 100 : null);
       rows.push(row);
     }
   }

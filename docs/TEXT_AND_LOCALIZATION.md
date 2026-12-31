@@ -15,6 +15,14 @@ Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
 22 gry. Check diacritics, wrapping, alignment and touch targets in both
 languages on desktop and narrow screens.
 
+## Active giveaways
+
+Show **Free to keep** (**Bezpłatnie na zawsze**) in the relevant storefront.
+For known deadlines add **Claim by {date}** (**Odbierz do {date}**) with a
+localized date and time including UTC. Keep the 100% badge visible on narrow
+cards when the regular price is known. The struck-through price is available
+in expanded details. Omit prerequisite text.
+
 ## Expired giveaways and sales
 
 Show **Offer ended. Recheck prices.** when a storefront loses its price.
