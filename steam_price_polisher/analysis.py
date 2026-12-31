@@ -22,6 +22,7 @@ from .models import (
     WishlistItem,
     StorePrice,
 )
+from .product_identity import RegionalIdentity
 from .price_service import CachedPriceService, PriceLookup
 from .steam_access import SteamAccessError
 from .storefront_evidence import StorefrontEvidence
@@ -50,6 +51,7 @@ class AnalysisProgress:
     metadata_source: str | None = None
     default_prices: dict[str, DefaultPrice] | None = None
     storefront_evidence: dict[str, StorefrontEvidence] | None = None
+    regional_identity: dict[str, RegionalIdentity] | None = None
     storefront_status: dict[str, StorefrontStatus] | None = None
     claim_deadlines: dict[str, int] | None = None
     price_deadlines: dict[str, int] | None = None
@@ -196,6 +198,7 @@ class AnalysisRunner:
         regions = (self._home, *self._alternatives)
         prefix_requests = 0
         wishlist = deduplicate_wishlist(wishlist)
+        service.selected_ids = {item.app_id for item in wishlist}
         if order == "name" and not preserve_order:
             started = service.provider.attempts
             yield from service.prepare_metadata([item.app_id for item in wishlist], self._home)
@@ -205,7 +208,7 @@ class AnalysisRunner:
         ordered = wishlist if preserve_order else order_wishlist_items(wishlist, order)
         if order in {"price", "discount"} and not preserve_order:
             started = service.provider.attempts
-            yield from service.prepare_baseline([item.app_id for item in wishlist], self._home)
+            yield from service.prepare_baseline([item.app_id for item in wishlist], self._home, self._alternatives)
             prefix_requests += service.provider.attempts - started
 
             def loading_key(item: WishlistItem) -> tuple[bool, float]:
@@ -216,7 +219,7 @@ class AnalysisRunner:
                     result = None
                 default = result.price.to_fields() if result and result.price else None
                 offer = service.best_offers(item.app_id, (self._home,))[self._home.region]
-                facts = service.storefront_evidence(item.app_id, self._home.region)
+                facts = service.effective_evidence(item.app_id, self._home.region)
                 free_game = default is None and free_listing(facts, service.clock())
                 price = None if free_game else primary_price(default, offer, offer_basis)
                 value = None
@@ -236,7 +239,7 @@ class AnalysisRunner:
             for position, item in enumerate(window):
                 service.provider.check()
                 progress = self._analyze_game(offset + position + 1, len(ordered), item, rates)
-                evidence = {r.region: service.storefront_evidence(item.app_id, r.region) for r in regions}
+                evidence = {r.region: service.effective_evidence(item.app_id, r.region) for r in regions}
                 deadlines = {country: end for country, facts in evidence.items()
                              if (end := facts.claim_deadline) is not None}
                 price_deadlines = {country: end for country, facts in evidence.items()
@@ -282,6 +285,8 @@ class AnalysisRunner:
                                  if (entry := service.metadata.get((item.app_id, r.region))) and entry.get("name")), None)
                 # Attribute shared physical requests once, to the window's first row.
                 yield replace(progress, live_requests=requests if position == 0 else 0,
+                    regional_identity={r.region: identity for r in regions
+                                       if (identity := service.identities.get((item.app_id, r.region)))} or None,
                     storefront_status=statuses, is_free=len(free) == len(regions), play_deadlines=play_deadlines or None,
                     best_offer_comparison=best, best_offers=offers,
                     default_prices=defaults, storefront_evidence=evidence, claim_deadlines=deadlines or None,
