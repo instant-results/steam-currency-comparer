@@ -924,12 +924,16 @@ function selectedOfferBasis() { return showBestOffers ? primaryOfferMode : "game
 // Preserve the original observation and remove expired prices from every derived
 // view, including CSV generated before a suspended tab's timer has fired.
 function currentPrices(item, now = Date.now()) {
-  if (!item?.claim_deadlines) return item;
+  if (!item?.claim_deadlines && !item?.price_deadlines && !item?.offer_deadlines) return item;
   const expired = new Set(item.recheck_regions || []);
-  for (const [region, end] of Object.entries(item.claim_deadlines)) {
-    if (Number.isSafeInteger(end) && end * 1000 <= now) expired.add(region);
+  const ended = end => Number.isSafeInteger(end) && end * 1000 <= now;
+  for (const deadlines of [item.claim_deadlines, item.price_deadlines]) {
+    for (const [region, end] of Object.entries(deadlines || {})) {
+      if (ended(end)) expired.add(region);
+    }
   }
-  if (!expired.size) return item;
+  const endedOffers = Object.keys(item.offer_deadlines || {}).filter(region => ended(item.offer_deadlines[region]));
+  if (!expired.size && !endedOffers.length) return item;
   const defaults = {...item.default_prices}, offers = {...item.best_offers};
   // Keep the already converted figures even if the snapshot stored them
   // only on the comparison that is about to lose its verdict.
@@ -938,6 +942,11 @@ function currentPrices(item, now = Date.now()) {
   for (const price of item.comparison?.alternatives || []) {
     defaults[price.region] = {...price, amount: price.original_amount, ...defaults[price.region]};
   }
+  for (const region of endedOffers) {
+    offers[region] = {status: "expired"};
+    if (!defaults[region]) expired.add(region);
+  }
+  if (!expired.size) return {...item, best_offer_comparison: null, best_offers: offers};
   for (const region of expired) {
     delete defaults[region];
     offers[region] = {status: "expired"};
@@ -956,9 +965,11 @@ function scheduleClaimExpiry(rows, redraw) {
   const now = Date.now();
   let next = Infinity;
   for (const item of rows) {
-    if (!item.claim_deadlines) continue;
-    for (const end of Object.values(item.claim_deadlines)) {
-      if (Number.isSafeInteger(end) && end * 1000 > now) next = Math.min(next, end * 1000);
+    for (const deadlines of [item.claim_deadlines, item.price_deadlines, item.offer_deadlines]) {
+      if (!deadlines) continue;
+      for (const end of Object.values(deadlines)) {
+        if (Number.isSafeInteger(end) && end * 1000 > now) next = Math.min(next, end * 1000);
+      }
     }
   }
   if (Number.isFinite(next)) {

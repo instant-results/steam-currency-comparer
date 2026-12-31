@@ -15,9 +15,10 @@ Use Polish plural rules for counts such as 1 gra, 2 gry, 5 gier, 12 gier and
 22 gry. Check diacritics, wrapping, alignment and touch targets in both
 languages on desktop and narrow screens.
 
-## Expired giveaways
+## Expired giveaways and sales
 
-Show **Offer ended. Recheck prices.** in the affected storefront cell.
+Show **Offer ended. Recheck prices.** when a storefront loses its price.
+If only a separate purchase offer expires, keep the valid game price visible.
 The Polish review wording is **Oferta wygasła. Sprawdź ceny ponownie.**
 Keep the country label on narrow cards and allow the message to wrap.
 Use **Not compared** in the difference column and **Nie porównano** for
