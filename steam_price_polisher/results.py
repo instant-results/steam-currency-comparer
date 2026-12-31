@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Literal, NotRequired, TypedDict, cast
 
 from .analysis import AnalysisProgress, STEAM_WISHLIST_ORDERS
+from .availability import StorefrontStatus
 from .discovery import DiscoveryFailure, DiscoveryRequest
 from .http_client import NETWORK_ACCESS_MESSAGE, is_network_access_denied
 from .models import DefaultPrice, ExchangeRate, PriceFields, PurchaseOffer, SkipCategory
@@ -81,9 +82,11 @@ class ComparisonRow(TypedDict):
     metadata_source: str | None
     default_prices: dict[str, DefaultPrice] | None
     storefront_evidence: dict[str, dict[str, object]] | None
+    storefront_status: dict[str, StorefrontStatus] | None
     claim_deadlines: dict[str, int] | None
     price_deadlines: dict[str, int] | None
     offer_deadlines: dict[str, int] | None
+    play_deadlines: dict[str, int] | None
     recheck_regions: NotRequired[list[str]]
     manually_added: bool
     creator_ids: NotRequired[list[str]]
@@ -169,14 +172,34 @@ def expire_promotions(row: ComparisonRow, now: float) -> ComparisonRow:
             if now >= end and country not in expired:
                 expired.append(country)
     ended = [country for country, end in (row.get("offer_deadlines") or {}).items() if now >= end]
+    trials = [country for country, end in (row.get("play_deadlines") or {}).items() if now >= end]
+    statuses = dict(row.get("storefront_status") or {})
+    if trials:
+        for country in trials:
+            if country in statuses:
+                statuses[country] = {**statuses[country], "play_access": "unknown"}
+        row = {**row, "storefront_status": statuses}
     if not expired and not ended:
         return row
     defaults = dict(row.get("default_prices") or {})
     offers = dict(row.get("best_offers") or {})
     for country in ended:
         offers[country] = {"status": "expired"}
-        if country not in defaults and country not in expired:
+        free = country in statuses and statuses[country]["game"]["pricing"] == "free_listing"
+        if country not in defaults and country not in expired and not free:
             expired.append(country)
+    if statuses:
+        for country in set(expired).union(ended):
+            if country not in statuses:
+                continue
+            status = statuses[country].copy()
+            status["offer"] = {**status["offer"], "availability": "unknown", "reason": "expired",
+                               "pricing": "missing", "promotion": "unknown"}
+            if country in expired:
+                status["game"] = {**status["game"], "availability": "unknown", "reason": "expired",
+                                  "pricing": "missing", "promotion": "unknown"}
+            statuses[country] = status
+        row = {**row, "storefront_status": statuses}
     if not expired:
         return {**row, "best_offer_comparison": None, "best_offers": offers}
     for country in expired:

@@ -12,6 +12,7 @@ from typing import Literal, TypedDict, overload
 from dataclasses import asdict, dataclass, replace
 from urllib.parse import urlencode
 
+from .availability import free_listing
 from .cache import PriceCacheEntry, SQLiteCache
 from .cache_policy import (
     CONFLICT, CREDITS, Lifetime, listing_policy, matching_sale_end, offer_lifetime, price_conflicts, price_lifetime,
@@ -550,8 +551,8 @@ class CachedBatchPriceService:
         # independently report free access, including a trial or a timed claim.
         if meta and meta.get('name'):
             value = replace(value, result=replace(value.result, game_name=meta['name'],
-                is_free=(meta.get('is_free') if not value.result.price and evidence.listing.can_fallback(now)
-                         and not (evidence.listing.value and evidence.listing.value.free_weekend) else False),
+                is_free=(None if 'is_free' not in meta and not value.result.price
+                         else not value.result.price and free_listing(evidence, now)),
                 developers=tuple(meta['developers']), publishers=tuple(meta['publishers'])))
         if value.result.price and value.result.price.base_amount is not None:
             value = replace(value, result=replace(value.result, price=normalize_discount(value.result.price)))

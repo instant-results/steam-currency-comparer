@@ -284,7 +284,8 @@ class Job:
             rows = self.data["items"]
             assert isinstance(rows, list)
             rows.append(item)
-            for deadlines in (item.get("claim_deadlines"), item.get("price_deadlines"), item.get("offer_deadlines")):
+            for deadlines in (item.get("claim_deadlines"), item.get("price_deadlines"),
+                              item.get("offer_deadlines"), item.get("play_deadlines")):
                 for end in (deadlines or {}).values():
                     self._deadlines.setdefault(end, set()).add(item["app_id"])
             noun = "products" if self.creator_request else "games"

@@ -516,9 +516,15 @@ complete. **Load more** expands products whose Steam store pages credit that
 exact name as developer or publisher, depending on the tab. Catalogs include
 paid DLC, soundtracks, and other products. **Show free products** is off by default
 and remembered separately in Developers and Publishers. It reveals loaded
-free titles, including demos, without a new request. They appear as Uncompared
-and stay out of catalog averages, medians and CSV. Search and filters still
-apply. Missing regional prices alone do not imply free.
+titles confirmed free in every selected storefront, including demos, without
+a new request. They appear as Uncompared and stay out of catalog averages,
+medians and CSV. Search and filters still apply.
+
+When only some stores confirm a free listing, the product stays visible by
+default and remains in catalog CSV. Storefront cells keep valid prices and
+distinguish **Free listing**, **Region restricted** and **Price unavailable**.
+A paid extra cannot replace a free listing. A zero quote, a giveaway or a
+free weekend alone cannot establish that a product is normally free.
 
 Steam can return its default 25-entry search page despite the requested 12 entries.
 Pagination advances through every returned slot, including skipped packages and
@@ -953,8 +959,9 @@ profile attribution is optional and off by default: the `wishlist_profile` colum
 is always present, but its values remain blank unless enabled. Access tokens are
 never exported. Source-specific fields are blank where inapplicable.
 
-Developer and publisher tabs export all checked, non-free products in their
-selected catalogs, including uncompared products. Both `developers` and
+Developer and publisher tabs export checked products in their selected
+catalogs, including mixed and uncompared products. They omit titles confirmed
+free in every selected storefront. Both `developers` and
 `publishers` columns are included in every tab, regardless of the display checkbox;
 multiple names are separated by semicolons, and unavailable credits are blank.
 `catalog_role` and `catalog_name` identify membership. A product belonging to
@@ -1268,6 +1275,25 @@ refresh records its own time and retry status. It cannot extend the previous
 quote's lifetime. A currency mismatch retains the rejected quote separately
 from the previous observation.
 
+Each batched result also includes `storefront_status` by country. The `game`
+and `offer` entries describe the default listing and Steam-selected purchase
+option independently. The quote and offer amounts remain in `default_prices`
+and `best_offers`.
+
+| Field | Interpretation |
+|---|---|
+| `availability` and `reason` | A current quote or explicit free listing supports `available`. An explicit country restriction supports `restricted`. Conflicting evidence, bare access denial and missing quotes alone yield `unknown`. `unavailable` is reserved for confirmed absence of a route. |
+| `pricing` | `priced` includes a numeric zero. A `free_listing` needs explicit listing evidence. `missing` supplies no amount. |
+| `promotion` | `sale` includes an ordinary discount to zero. A currently valid zero-cost claim package can report `free_to_keep`. Other states are `none_reported` and `unknown`. |
+| `condition` and `prerequisite_app_ids` | Known DLC parents and conditional free offers retain their App IDs. A generic parent link alone leaves the relationship unresolved. Anonymous checks cannot establish personal eligibility or ownership. |
+
+Each country also carries `unlisted`, `coming_soon` and `play_access`. Temporary
+play can coexist with a paid sale. A price remains usable for an upcoming or
+unlisted game. These flags cannot establish pre-purchase terms. An offer
+status describes the quoted package or bundle. Its contents are unverified.
+The legacy skip category describes the first comparison gap. Consult the
+country entries for acquisition evidence.
+
 An explicit zero-cost free-to-keep package with a known deadline limits reuse
 of the associated quote and offer. At the deadline the affected cell shows
 **Offer ended. Recheck prices.** Other storefront prices remain visible.
@@ -1283,7 +1309,8 @@ amounts both match the game quote. An independent package or bundle can
 expire while the game comparison remains valid. A free weekend affects
 temporary access only. It never makes a paid purchase free.
 
-The API supplies `claim_deadlines`, `price_deadlines` and `offer_deadlines` as
+The API supplies `claim_deadlines`, `price_deadlines`, `offer_deadlines` and
+`play_deadlines` as
 Unix timestamps in seconds, keyed by country, and `recheck_regions` for cells
 that need fresh prices. A deadline crossing
 invalidates the polling validator and restarts incremental results at offset
