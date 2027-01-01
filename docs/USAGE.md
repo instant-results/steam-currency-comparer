@@ -1291,10 +1291,12 @@ the selected app and there is no usable or conflicting original price,
 offer or free listing. The same selection must have an accessible listing
 in another selected country. Steam must link the two editions directly.
 Either the selection identifies its parent or a local child identifies
-the selection as its parent. Both listings must be visible
-games with identical titles and nonempty developer sets. The sets must
-match or one must include the other. Matching uses creator IDs when both
-sides supply them and exact names otherwise. Conflicting IDs block a match.
+the selection as its parent. A linked game can be an upgrade for existing
+owners, so the link alone cannot establish that the editions are equivalent.
+Both listings must be visible games with identical titles and nonempty
+developer sets. The sets must match or one must include the other.
+Matching uses creator IDs when both sides supply them and exact names
+otherwise. Conflicting IDs block a match.
 A publisher difference alone does not. Missing evidence, a chain of links
 or a conflicting relationship leaves the selected edition in place.
 
