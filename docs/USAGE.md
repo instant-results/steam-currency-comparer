@@ -1298,8 +1298,9 @@ sides supply them and exact names otherwise. Conflicting IDs block a match.
 A publisher difference alone does not. Missing evidence, a chain of links
 or a conflicting relationship leaves the selected edition in place.
 
-Selecting both IDs explicitly keeps them separate and disables substitution
-between them.
+If the input contains both App IDs, each keeps its own row. The app
+applies the usual statistics and CSV rules to each selection independently
+and disables substitution between them.
 A missing price, a bare access denial or a lower alternative price cannot
 start matching. Steam's selected package or bundle stays tied to the local
 app and country. Package contents remain unverified.

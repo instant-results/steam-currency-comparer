@@ -150,7 +150,7 @@ limits; it does not guarantee the same performance for every list or storefront.
   parents. Keep the selected app and each local price source identifiable.
 - [x] Discover regional children in batches and verify each local release
   under the same rules as a direct parent.
-- [ ] Decide how to present two explicitly selected releases.
+- [x] Keep distinct selected App IDs separate in the table, statistics and CSV.
 - [ ] Track standalone games and purchase offers independently. Check whether
   a cheaper bundle or package actually includes the game in each storefront,
   including cases where only one purchase option is available.
