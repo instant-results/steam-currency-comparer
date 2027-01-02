@@ -17,6 +17,27 @@ languages on desktop and narrow screens.
 
 ## Regional App IDs
 
+The comparison row uses the storefront title when coverage is complete.
+For gaps that remain after matching, use the selected app's Steam Library
+title if available. Preserve Steam's wording and suffixes. Keep the existing
+restriction messages and tooltip layout.
+
+The **How we compare** disclosure under **Why do Steam App IDs differ?**
+describes the inference and how to inspect the actual IDs. The Polish
+draft follows.
+
+**Dlaczego identyfikatory aplikacji Steam się różnią?**
+
+Gdy Steam ogranicza dostępność gry w danym kraju, możemy użyć lokalnej
+ceny wydania bezpośrednio powiązanego z tą grą. Na podstawie tytułu
+w sklepie i danych o twórcach oceniamy, czy to wydania tej samej gry.
+Mogą się one różnić zawartością, językami i zasadami aktywacji.
+
+Aby sprawdzić, którego identyfikatora aplikacji dotyczy każda cena,
+najedź na tytuł lub grafikę, zaznacz je klawiaturą albo ich dotknij.
+Jeśli w którymś sklepie nadal brakuje ceny, nazwa gry z biblioteki Steam
+może pomóc rozpoznać wydanie.
+
 Use the same styled tooltip for every comparison row. For a single ID,
 show the number on the left and **Steam App ID** (**ID aplikacji Steam**)
 on the right. Omit the native browser title. For a separate store destination

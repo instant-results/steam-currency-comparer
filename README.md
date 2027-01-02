@@ -51,6 +51,8 @@ choices sit above the result filters.
   linked in either direction can supply its own local price.
   Hover over, focus or tap the artwork or title
   to see which countries share a Steam App ID and which is the baseline.
+  If a price gap remains, the row may show the Steam Library name
+  to help identify the edition. Complete comparisons keep the store title.
   Removing the game still acts on the ID you selected.
   See [regional editions](docs/USAGE.md#regional-editions).
 - Keeps currency selection above the full-width comparison. The selectors collapse

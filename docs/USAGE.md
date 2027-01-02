@@ -1270,6 +1270,19 @@ comparisons refresh once to obtain credits.
 
 ## Regional editions
 
+When all selected storefronts are covered, the row keeps its storefront
+title, including when a linked edition supplies a price. If a storefront
+still lacks both a game price and a purchase offer, the web app can show
+the selected App ID's Steam Library name, such as **Dishonored RHCP**.
+Free listings count as covered. A request failure alone cannot trigger
+this lookup. The displayed title also appears in CSV. Initial alphabetical
+loading and edition matching continue to use storefront metadata.
+
+The web app batches eligible IDs across countries within each pricing
+window in an anonymous Steam Community GetApps request. It reuses English
+names in memory for up to seven days. Missing or invalid names leave the
+usual title in place. No access to a user's Library is needed.
+
 The web app keeps your selected Steam App ID for list position, catalog
 membership, removal and Undo. Hover over or focus the artwork or title
 to see a floating tooltip with the Steam App ID or regional IDs.

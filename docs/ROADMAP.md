@@ -151,6 +151,8 @@ limits; it does not guarantee the same performance for every list or storefront.
 - [x] Discover regional children in batches and verify each local release
   under the same rules as a direct parent.
 - [x] Keep distinct selected App IDs separate in the table, statistics and CSV.
+- [x] Use the selected game's Library name for unresolved storefront gaps
+  when available. Keep storefront titles for complete comparisons.
 - [ ] Track standalone games and purchase offers independently. Check whether
   a cheaper bundle or package actually includes the game in each storefront,
   including cases where only one purchase option is available.
