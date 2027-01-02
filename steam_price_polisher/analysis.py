@@ -283,6 +283,7 @@ class AnalysisRunner:
                     best = compare_game(item.app_id, progress.name, prices[0], prices[1:], rates)
                 metadata = next((entry for r in regions
                                  if (entry := service.metadata.get((item.app_id, r.region))) and entry.get("name")), None)
+                name = service.display_names.get(item.app_id) or (metadata.get("name") if metadata else None) or progress.name
                 # Attribute shared physical requests once, to the window's first row.
                 yield replace(progress, live_requests=requests if position == 0 else 0,
                     regional_identity={r.region: identity for r in regions
@@ -292,7 +293,7 @@ class AnalysisRunner:
                     default_prices=defaults, storefront_evidence=evidence, claim_deadlines=deadlines or None,
                     price_deadlines=price_deadlines or None, offer_deadlines=offer_deadlines or None,
                     metadata_source=metadata.get("source") if metadata else None,
-                    name=(metadata.get("name") if metadata else None) or progress.name,
+                    name=name, skipped=replace(progress.skipped, name=name) if progress.skipped else None,
                     developers=tuple(metadata["developers"]) if metadata else progress.developers,
                     publishers=tuple(metadata["publishers"]) if metadata else progress.publishers)
 

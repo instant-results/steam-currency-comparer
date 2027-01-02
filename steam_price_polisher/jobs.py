@@ -544,7 +544,7 @@ class JobManager:
         self.runner = runner if runner is not None else ComparisonJobRunner(
             data_directory=Path(data_directory), api_key=api_key, max_games=max_games,
             batch_policy=batch_policy, gate=self.gate, catalogs=self.catalogs,
-            creator_search=self.creator_search, has_waiters=lambda: not self.queue.empty(),
+            creator_search=self.creator_search, game_search=self.game_search, has_waiters=lambda: not self.queue.empty(),
         )
         self.thread: threading.Thread | None = None
         if start_worker:

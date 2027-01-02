@@ -148,8 +148,11 @@ limits; it does not guarantee the same performance for every list or storefront.
   missing prices separately for each storefront. Keep request failures distinct.
 - [x] Resolve explicit Steam store destinations and verify direct regional
   parents. Keep the selected app and each local price source identifiable.
-- [ ] Evaluate reverse discovery of regional children and presentation of
-  two explicitly selected releases.
+- [x] Discover regional children in batches and verify each local release
+  under the same rules as a direct parent.
+- [x] Keep distinct selected App IDs separate in the table, statistics and CSV.
+- [x] Use the selected game's Library name for unresolved storefront gaps
+  when available. Keep storefront titles for complete comparisons.
 - [ ] Track standalone games and purchase offers independently. Check whether
   a cheaper bundle or package actually includes the game in each storefront,
   including cases where only one purchase option is available.

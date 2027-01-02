@@ -28,7 +28,7 @@ def game(app, **fields):
     return item(app, **(defaults | fields))
 
 
-class IdentityTests(unittest.TestCase):
+class IdentityFixture(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -52,6 +52,8 @@ class IdentityTests(unittest.TestCase):
         if "input_json" in query:
             body = json.loads(query["input_json"][0])
             country = body["context"]["country_code"].lower()
+            if "query" in body:
+                return self.child_query(body)
             return browse(*(self.games[country, str(entry["appid"])] for entry in body["ids"]))
         country = query["cc"][0]
         if getattr(self, "fail_target", False) and country == "de" and query["appids"] == ["2"]:
@@ -59,11 +61,16 @@ class IdentityTests(unittest.TestCase):
         return {key: self.prices.get((country, key), {"success": False})
                 for key in query["appids"][0].split(",")}
 
+    def child_query(self, body):
+        return {"response": {"metadata": {"start": 0, "count": 0, "total_matching_records": 0}}}
+
     def service(self, enabled=True):
         self.cache = SQLiteCache(self.path, clock=lambda: self.now)
         return CachedBatchPriceService(SteamBatchProvider(self), self.cache, clock=lambda: self.now,
                                        match_parents=enabled)
 
+
+class IdentityTests(IdentityFixture):
     def test_direct_parent_each_country_uses_own_prices_and_offers_and_reopens(self):
         for home, others in [(DE, (US, PL)), (PL, (DE, US)), (US, (PL, DE))]:
             runner = AnalysisRunner(self.service(), home=home, alternatives=others)
@@ -104,11 +111,16 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(service.effective_id("1", "de"), "1")
         self.assertTrue(service.effective_evidence("1", "de").listing.value.country_restricted)
 
-    def test_disabled_no_reverse_or_two_explicit_selections(self):
-        for enabled, ids in [(False, ["1"]), (True, ["2"]), (True, ["1", "2"])]:
-            service = self.service(enabled)
-            service.prepare(ids, [PL, DE])
-            self.assertFalse(service.identities)
+    def test_disabled_matching_and_explicit_selections_stay_separate(self):
+        disabled = self.service(False)
+        disabled.prepare(["1"], [PL, DE])
+        self.assertFalse(disabled.identities)
+        cached = self.service()
+        cached.prepare(["2"], [PL, DE])
+        self.assertEqual(cached.effective_id("2", "pl"), "1")
+        both = self.service()
+        both.prepare(["1", "2"], [PL, DE])
+        self.assertFalse(both.identities)
         self.assertEqual(len(self.calls), 8)
 
     def test_fresh_override_with_or_without_restriction_never_borrows_a_quote(self):

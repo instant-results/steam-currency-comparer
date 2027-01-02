@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import local
 from typing import Iterator, Literal, NamedTuple, overload
 
-from .cache_policy import Lifetime, price_lifetime
+from .cache_policy import Lifetime, listing_policy, price_lifetime
 from .models import (
     DiscountEvidence, ExchangeRate, GameMetadata, PurchaseOffer, PriceStatus, QuoteEvidence,
     RegionalPriceResult, StorePrice,
@@ -173,6 +173,11 @@ class SQLiteCache:
             for name in ("sale_ends", "conflict"):
                 if name not in price_columns:
                     connection.execute(f"ALTER TABLE regional_prices ADD COLUMN {name} INTEGER")
+            # Index the existing observation rather than copying a relationship
+            # with a separate lifetime. Invalid legacy JSON has no usable link.
+            connection.execute("""CREATE INDEX IF NOT EXISTS listing_parents ON batch_observations
+                (region, json_extract(evidence, '$.parent_app_id'))
+                WHERE kind='metadata' AND json_valid(evidence)""")
             connection.execute("PRAGMA user_version = 11")
 
     @staticmethod
@@ -400,6 +405,32 @@ class SQLiteCache:
                 INSERT INTO exchange_rate_tables (table_name, fetched_at) VALUES (?, ?)
                 ON CONFLICT(table_name) DO UPDATE SET fetched_at = excluded.fetched_at
                 """, (table, fetched_at))
+
+    def child_listings(self, parents: set[str], country: str, now: float) -> dict[str, ListingEvidence]:
+        """Fresh StoreBrowse links only, including observations from other jobs."""
+        children: dict[str, ListingEvidence] = {}
+        # Baseline ordering can prepare the whole selection before windowing.
+        ids = sorted(map(int, parents))
+        with self._connection() as connection:
+            for start in range(0, len(ids), 500):
+                batch = ids[start:start + 500]
+                placeholders = ",".join("?" for _ in batch)
+                rows = connection.execute(f"""
+                    SELECT app_id, evidence, fetched_at, claim_ends FROM batch_observations
+                    WHERE kind='metadata' AND json_valid(evidence) AND region=?
+                    AND json_extract(evidence, '$.parent_app_id') IN ({placeholders})
+                """, (country, *batch))
+                for row in rows:
+                    app_id, fetched = row["app_id"], row["fetched_at"]
+                    listing = _decode(row["evidence"], ListingEvidence)
+                    if (not listing or not 1 <= len(app_id) <= 10 or not app_id.isascii()
+                            or not app_id.isdigit() or not 0 < int(app_id) < 2**32):
+                        continue
+                    policy, end = listing_policy(listing, app_id, fetched)
+                    if (policy.reusable(fetched, now) and (end is None or now < end)
+                            and (row["claim_ends"] is None or now < row["claim_ends"])):
+                        children[app_id] = listing
+        return children
 
     @overload
     def get_observation(self, kind: Literal["metadata"], app_id: str, region: str) -> BrowseCacheEntry[GameMetadata, ListingEvidence] | None: ...

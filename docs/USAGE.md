@@ -975,7 +975,8 @@ The appended `local_app_id` and `local_steam_url` identify the priced
 listing and are blank without a game or offer quote. `primary_offer_id`
 uses the local App ID for game prices and the offer ID for packages or
 bundles. `store_target_app_id` records a confirmed store page override.
-`matched_parent_app_id` records a verified parent even if it lacks a price.
+`matched_parent_app_id` or `matched_child_app_id` records a verified
+regional edition even if it lacks a price.
 `identity_reason` explains the relationship and `selected_country_restricted`
 preserves Steam's restriction flag for the original selection when supplied.
 
@@ -1269,6 +1270,19 @@ comparisons refresh once to obtain credits.
 
 ## Regional editions
 
+When all selected storefronts are covered, the row keeps its storefront
+title, including when a linked edition supplies a price. If a storefront
+still lacks both a game price and a purchase offer, the web app can show
+the selected App ID's Steam Library name, such as **Dishonored RHCP**.
+Free listings count as covered. A request failure alone cannot trigger
+this lookup. The displayed title also appears in CSV. Initial alphabetical
+loading and edition matching continue to use storefront metadata.
+
+The web app batches eligible IDs across countries within each pricing
+window in an anonymous Steam Community GetApps request. It reuses English
+names in memory for up to seven days. Missing or invalid names leave the
+usual title in place. No access to a user's Library is needed.
+
 The web app keeps your selected Steam App ID for list position, catalog
 membership, removal and Undo. Hover over or focus the artwork or title
 to see a floating tooltip with the Steam App ID or regional IDs.
@@ -1279,40 +1293,56 @@ on the right. It marks the baseline country
 when it has a quote. A separate **Store page** label identifies a confirmed
 Steam destination without implying a price.
 
-For example, selecting Fallout: New Vegas 22490 can use 22490 in Poland
-and 22380 in Germany and the US. Each country needs its own current quote.
+For example, selecting either Fallout: New Vegas 22490 or 22380 can use
+22490 in Poland and 22380 in Germany and the US. Each country needs its
+own current quote.
 Regional releases can differ in language or content. The comparison cannot
 establish personal purchase or activation eligibility.
 
-The app checks a direct parent only when Steam explicitly restricts the
-selected app and there is no usable or conflicting original price, offer
-or free listing. An accessible listing for the same selection in another
-selected country must identify one parent. Both listings must be visible
-games with identical titles and nonempty developer sets. The sets must
-match or one must include the other. Matching uses creator IDs when both
-sides supply them and exact names otherwise. Conflicting IDs block a match.
+The app checks for a regional edition only when Steam explicitly restricts
+the selected app and there is no usable or conflicting original price,
+offer or free listing. The same selection must have an accessible listing
+in another selected country. Steam must link the two editions directly.
+Either the selection identifies its parent or a local child identifies
+the selection as its parent. A linked game can be an upgrade for existing
+owners, so the link alone cannot establish that the editions are equivalent.
+Both listings must be visible games with identical titles and nonempty
+developer sets. The sets must match or one must include the other.
+Matching uses creator IDs when both sides supply them and exact names
+otherwise. Conflicting IDs block a match.
 A publisher difference alone does not. Missing evidence, a chain of links
 or a conflicting relationship leaves the selected edition in place.
 
-Selecting a parent does not search for regional children. Selecting both
-IDs explicitly keeps them separate and disables substitution between them.
+If the input contains both App IDs, each keeps its own row. The app
+applies the usual statistics and CSV rules to each selection independently
+and disables substitution between them.
 A missing price, a bare access denial or a lower alternative price cannot
 start matching. Steam's selected package or bundle stays tied to the local
 app and country. Package contents remain unverified.
 
 The ordinary StoreBrowse response supplies the subtype, credits, parent and
-store destination. An override may require a local listing check. A direct
-parent can require a local listing and price check. These use the existing
-batch limits, request pacing and cache. Price and Discount loading may read
+store destination. An override may require a local listing check. If the
+selection has no parent, the app looks for a child in fresh local listings
+and recent game search results. For unresolved selections it queries Steam
+in batches by country and parent App ID. Discovery never searches by title.
+The app can reuse complete query results in memory for up to ten minutes,
+including empty results. An empty result cannot establish unavailability.
+Failed or incomplete queries are discarded. Multiple plausible children
+leave the selection unchanged.
+
+The app checks a candidate's own local StoreBrowse listing and quote before
+using its price. These checks use the existing batch limits, request pacing
+and cache. Price and Discount loading may read
 other selected countries' listings early to resolve the baseline before
 ordering. Display changes and CSV exports use the loaded observations.
 
 The API keeps the selection in `app_id`. Each country's `storefront_evidence`
 identifies the app used there. For differing IDs, `regional_identity` maps
-countries to a `target_app_id` and reason. A `direct_parent` entry retains
-the original restricted observation in `original`. A `store_override` or
-`unpriced_parent` entry leaves the original observation in place. Earlier
-cache entries can lack relationship evidence until their normal refresh.
+countries to a `target_app_id` and reason. Both `direct_parent` and
+`reverse_child` retain the original restricted observation in `original`.
+A `store_override`, `unpriced_parent` or `unpriced_child` entry leaves
+the original observation in place. Earlier cache entries can lack
+relationship evidence until their normal refresh.
 
 ## Batched retrieval and Steam best purchase offers
 

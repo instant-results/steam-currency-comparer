@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Compare directly linked regional editions in either direction when Steam
+  restricts a game and the local release passes the [matching checks](docs/USAGE.md#regional-editions).
+  Inspect each price's Steam App ID on the title or artwork and in CSV.
+- Show the selected game's Steam Library name when available for unresolved
+  storefront gaps. Complete comparisons keep the storefront title.
+
 ## 0.15.0 — 2026-12-31
 
 - Show confirmed **Free to keep** giveaways at zero in both web price modes,
