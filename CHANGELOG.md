@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.0 — 2027-01-02
+
 - Compare directly linked regional editions in either direction when Steam
   restricts a game and the local release passes the [matching checks](docs/USAGE.md#regional-editions).
   Inspect each price's Steam App ID on the title or artwork and in CSV.

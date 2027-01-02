@@ -12,6 +12,14 @@ uniformity filters, an interactive price summary and responsive results.
 Catalog searches can now jump directly to an added organization. See the
 [usage guide](USAGE.md#developer-and-publisher-catalogs) for the current behavior.
 
+## Completed in 0.16.0
+
+- Compare verified [regional editions](USAGE.md#regional-editions) in
+  either direction. Show the local App ID for each price in the tooltip
+  and CSV while keeping the original selection.
+- Use Steam Library names when available for unresolved storefront gaps.
+  Keep storefront titles for complete comparisons.
+
 ## Completed in 0.15.0
 
 - Preserve regional quotes, listing flags and package terms independently.
