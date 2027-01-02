@@ -289,16 +289,16 @@ test('first addition submits immediately and later additions only batch while ex
     : {ok:true,json:()=>new Promise(resolve=>finish=resolve)}});
   ctx.run('window.gameAdditions.add("10", "First addition")');
   assert.equal(ctx.calls.length,1); // No timeout/debounce before the POST.
-  assert.deepEqual(ctx.calls[0].body.app_ids,['20','10']);
+  assert.deepEqual(ctx.calls[0].body.app_ids,['10']);
   ctx.run('window.gameAdditions.add("11"); window.gameAdditions.add("12"); window.gameAdditions.add("11")');
   await settleAdditions();
   assert.equal(ctx.calls.filter(call=>call.url==='/api/jobs').length,1);
-  finish({state:'complete',message:'Complete',items:[game('20','Existing'),{...game('10','New'),manually_added:true}],rates:[],total:2});
+  finish({state:'complete',message:'Complete',items:[{...game('10','New'),manually_added:true}],rates:[],total:1});
   await settleAdditions();
   const posts=ctx.calls.filter(call=>call.url==='/api/jobs');
   assert.equal(posts.length,2);
-  assert.deepEqual(posts[1].body.app_ids,['20','10','11','12']);
-  assert.deepEqual(posts[1].body.added_app_ids,['10','11','12']);
+  assert.deepEqual(posts[1].body.app_ids,['11','12']);
+  assert.deepEqual(posts[1].body.added_app_ids,['11','12']);
 });
 
 test('additions use displayed currencies and preserve the old snapshot after a failed submission', async () => {
@@ -511,7 +511,7 @@ test('re-adding a game clears its exclusion only when the replacement delivers i
   assert.equal(ctx.run('wishlistRemovals.has("10")'),false);
   assert.equal(ctx.run('items[1].name'),"New");
   const submission = ctx.calls.find(call => call.url === "/api/jobs");
-  assert.deepEqual(submission.body.app_ids,['20','10']);
+  assert.deepEqual(submission.body.app_ids,['10']);
   assert.equal(submission.body.excluded_app_ids,undefined);
 });
 
@@ -608,7 +608,7 @@ test("a failed re-add preserves the exclusion across retry until delivery", asyn
 test("an addition cannot undo a later removal of a visible title", async () => {
   const ctx = await searchWithQueue();
   ctx.run('removeWishlistTitle("20"); window.gameAdditions.add("20"); removeWishlistTitle("20"); removalNotices.commitOwner("wishlist")');
-  await ctx.finish("complete", [game("20","Existing")]);
+  assert.equal(ctx.calls.some(call => call.url === "/api/jobs"), false);
   assert.equal(ctx.run('wishlistRemovals.has("20")'), true);
   assert.equal(ctx.run("items.length"), 0);
 });

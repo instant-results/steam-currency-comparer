@@ -93,8 +93,7 @@ for (const flow of ["currency update", "game addition"]) {
     test(flow + " keeps displayed rows during progress and handles " + state, async () => {
       const ctx = removalWishlist(2);
       const addition = flow === "game addition";
-      const result = [game("1", "Updated"), game("2", "Second")];
-      if (addition) result.push(game("3", "Added"));
+      const result = addition ? [game("3", "Added")] : [game("1", "Updated"), game("2", "Second")];
       ctx.snapshots.push({state:"running", total:result.length, checked:1, message:"Checking prices"},
         wishlistSnapshot(state, {items:result, total:result.length, home:addition ? "pl" : "gb"}));
       const row = ctx.get("rows").firstElementChild;
@@ -115,8 +114,8 @@ for (const flow of ["currency update", "game addition"]) {
       await settle();
       const success = ["complete", "partial"].includes(state);
       assert.equal(ctx.run("running"), false);
-      assert.equal(ctx.run("items.length"), success ? result.length : 2);
-      assert.equal(ctx.run("items[0].name"), success ? "Updated" : "Title 1");
+      assert.equal(ctx.run("items.length"), success && addition ? 3 : 2);
+      assert.equal(ctx.run("items[0].name"), success && !addition ? "Updated" : "Title 1");
       assert.equal(ctx.run("resultHome"), success && !addition ? "gb" : "pl");
     });
   }
