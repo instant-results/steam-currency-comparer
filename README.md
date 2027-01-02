@@ -1,6 +1,6 @@
 # Steam Currency Comparer
 
-**Version: 0.16.0** · Beta for local use.
+**Version: 0.16.1** · Beta for local use.
 
 Upgrading from 0.12.0 requires Python 3.15 or newer. If your virtual environment
 uses an older Python version, recreate it and reinstall the dependencies.
@@ -39,6 +39,8 @@ choices sit above the result filters.
   wishlist comparison. See [individual games](docs/USAGE.md#add-individual-games).
   Additions start immediately when idle; further selections wait visibly and are
   combined only when already queued. No Steam profile is needed for a manual list.
+  Only new games are checked. Existing prices, exchange rates and row order
+  stay unchanged until you recheck prices or update currencies.
   Manually added games are labeled and retained across reloads and currency updates.
 
 - Compares 37 currencies using one representative Steam storefront per currency.
@@ -224,7 +226,8 @@ Steam's image CDN. An existing wishlist comparison is restored first.
 3. Choose the loading order and click **Compare regional prices**.
 
 Choose **Check live prices** to run a real comparison of the example games.
-Adding a game also starts a live comparison of the combined list.
+Adding a game checks only that game. The example rows keep their illustrative
+prices and rates until you explicitly recheck the combined list or update currencies.
 A numeric profile URL has the form
 `https://steamcommunity.com/profiles/YOUR_STEAMID64/`; replace `YOUR_STEAMID64`
 with your actual ID. The numeric ID `76561198000000000` used in documentation

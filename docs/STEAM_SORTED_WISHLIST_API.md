@@ -18,7 +18,7 @@ Price and Discount use a complete baseline prefetch, based on the selected prima
 game or cheaper Steam offer. Name retains metadata prefetch; Your Rank and Date
 Added retain basic metadata sorting. Currency updates preserve emitted order;
 manual lists/examples keep selection order for Steam-only modes. Manual additions
-append for non-price orders. Changing primary display uses already loaded data.
+append in every mode. Price and Discount order only the incoming batch. Changing primary display uses already loaded data.
 
 A 2026-10-25 live check of all three integrated Steam modes in PL and DE succeeded
 and preserved all 759 basic entries after reconciliation. This is a response and

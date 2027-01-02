@@ -12,6 +12,11 @@ uniformity filters, an interactive price summary and responsive results.
 Catalog searches can now jump directly to an added organization. See the
 [usage guide](USAGE.md#developer-and-publisher-catalogs) for the current behavior.
 
+## Completed in 0.16.1
+
+- [Individual and queued additions](USAGE.md#add-individual-games) check only
+  new games. Retain the previous comparison alongside the new results.
+
 ## Completed in 0.16.0
 
 - Compare verified [regional editions](USAGE.md#regional-editions) in

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.16.1 — 2027-01-02
+
+- Check only newly added wishlist games, including queued additions.
+  Existing rows keep their prices, exchange rates and loading order.
+  CSV retains the rates used for each game.
+
 ## 0.16.0 — 2027-01-02
 
 - Compare directly linked regional editions in either direction when Steam

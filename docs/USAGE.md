@@ -52,8 +52,8 @@ Changing primary offer after starting changes displayed prices, filters and
 statistics immediately without fetching again; it preserves the loading sequence.
 Retry uses the saved order and offer basis, with refreshed observations as needed.
 Currency updates preserve the emitted sequence while the source job exists.
-Manual additions use the same paired-offer retrieval; Price/Discount reorder the
-combined selection, while other orders retain existing positions and append additions.
+Manual additions append in every loading order. Price and Discount order only
+the new batch. Column sorting still applies to the whole table.
 
 For eventual public hosting, see [DEPLOYMENT.md](../DEPLOYMENT.md). The WSGI service
 includes bounded background jobs, input checks, same-origin POST protection,
@@ -118,8 +118,9 @@ Change currencies, filter, sort, remove games or export CSV locally. The browser
 remembers the selection and view in the tab and reloads the shared data on refresh.
 
 **Check live prices** starts a comparison using the displayed currencies and
-the usual Steam and NBP cache rules. Adding a game also starts a comparison
-for the combined selection. Subsequent currency updates use the live job.
+the usual Steam and NBP cache rules. Adding a game checks just that game.
+The original rows keep their illustrative prices and rates. A subsequent
+currency update or explicit price recheck runs a live comparison for the full selection.
 
 The public asset `/welcome.json` contains a version, data kind, preparation date,
 PLN quotes by currency and game prices by storefront. Keep the roster aligned
@@ -263,9 +264,10 @@ private comparison still contains the game until expiry or eviction. A client
 with its job credentials can still retrieve it.
 
 If the price table exceeds browser session storage capacity, the browser tries
-to keep the job reference, exclusions and settings and fetch the results again
-on reload. Recovery requires enough storage for that smaller record and an
-available server job. If session storage is disabled, exclusions can be lost
+to keep job references, exclusions and settings and fetch the results again
+on reload. Recovery requires enough storage for that smaller record and all
+contributing server jobs to be available. If a job expired, explicitly retry
+the saved comparison to recheck the selection. If session storage is disabled, exclusions can be lost
 on reload.
 
 Developers and Publishers still request server cleanup after Undo expires or
@@ -311,9 +313,13 @@ addition and explicitly retry the saved queue later. Name search alone does not
 start a price comparison. Up to 1,000 games, including queued additions, are allowed.
 
 Additions use the displayed currencies, even when the setup panel contains unapplied
-choices. Existing results remain visible until the new complete/partial snapshot is
-ready. The worker compares the retained selection and new IDs together, reusing fresh
-observations and refreshing expired ones, so prices and exchange rates remain consistent.
+choices. Only new IDs enter the comparison job and count toward progress.
+The worker uses the usual cache rules for those games. Existing prices, offers,
+regional editions, conversion rates and timestamps stay unchanged, even if a
+cache entry expired. Known promotion deadlines still take effect locally.
+New games can use a newer exchange rate. The rate panel lists distinct quotes
+and CSV uses each game's own rate and timestamps. Use **Recheck prices** or
+**Update currencies** to compare the combined selection again.
 The original wishlist is not fetched again for an addition. Failed additions leave
 the prior snapshot intact. Reload reconnects active additions or offers retry after
 expiry. Restored queued work waits for any active comparison. Starting another
@@ -329,8 +335,9 @@ load it keeps the game hidden. No action modifies the actual Steam wishlist.
 CSV schema 1 appends `manually_added` (true/false). Manual rows have no wishlist-profile
 attribution, even when profile export is enabled, and are not labeled example data.
 Saved comparisons with explicit selections recreate those IDs after server expiry,
-including manual additions; they do not need to rediscover the wishlist. Refreshing or retrying
-rechecks the retained selection. Submitting a profile again loads its current wishlist.
+including manual additions. Reloading the tab restores the results. Retrying
+an addition checks only the queued games. Retrying the comparison rechecks
+the retained selection. Submitting a profile again loads its current wishlist.
 
 ### Steam game search interactions
 
@@ -1146,8 +1153,9 @@ so clients can use the length of `items` when `checked` is absent.
 
 Keep sending the header on each poll, including retries. Active progress
 responses have their own ETags. An unchanged poll can still return 304.
-When the job ends, the server returns the full snapshot. The browser replaces
-the displayed comparison on `complete` or `partial` and keeps the previous
+When the job ends, the server returns that job's full snapshot. The browser
+appends new games or replaces the table for a currency update on
+`complete` or `partial` and keeps the previous
 results on `failed` or `cancelled`. A nonempty `X-Wishlist-Cursor` takes
 precedence over the progress header.
 
