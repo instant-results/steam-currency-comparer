@@ -234,8 +234,9 @@ keyboard behavior. Keep the library control behind its existing feature flag.
 ## Showing results during wishlist updates
 
 Keep the current comparison visible while updating currencies or adding games.
-Update the progress bar as work advances. Apply the replacement rows and their
-currencies together on completion or partial success. On failure or cancellation,
+Update the progress bar as work advances. Apply new currencies and their
+rows together. For additions, count only the new games and append their rows
+on completion or partial success. Preserve earlier prices and their rates. On failure or cancellation,
 keep the prior comparison available.
 
 **Open question for user testing.** Do people prefer to keep using the current
@@ -253,7 +254,7 @@ discard stale responses, and keep explicit submission for profiles and App IDs.
 Keep the field usable during loading so additional selections can be queued.
 Start immediately while idle; batch only already queued selections. Do not add a
 debounce window to delay price comparisons. Keep prior results visible while the
-new selection is compared, and use its displayed currencies. Mark manual rows
+new games are checked in the displayed currencies. Mark manual rows
 without introducing a new table column. Keep long matches wrapping at narrow widths.
 
 ## Catalog search form

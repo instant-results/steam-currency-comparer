@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {test} = require("node:test");
-const {allAlternatives, storefrontRegistry, parseCsv, wishlistSnapshot} = require("./helpers/fixtures.cjs");
+const {game, allAlternatives, storefrontRegistry, parseCsv, wishlistSnapshot} = require("./helpers/fixtures.cjs");
 const {fullSetup, settle, chooseCurrencies, expireRemoval} = require("./helpers/setup.cjs");
 
 test("all baseline and comparison pairs use the original sample quotes and local precision", async () => {
@@ -73,11 +73,17 @@ test("adding a game starts one live job and preserves example attribution", asyn
   const ctx = fullSetup();
   ctx.run(fs.readFileSync("web/games.js","utf8"));
   ctx.ready(); await settle();
-  ctx.snapshots.push(wishlistSnapshot());
+  ctx.snapshots.push(wishlistSnapshot("complete", {items:[{...game("10","New"), manually_added:true}],
+    rates:[{currency:"USD", rate_to_pln:4, source:"NBP"}]}));
   ctx.run('window.gameAdditions.add("10")'); await settle();
   const posts = ctx.calls.filter(c => c.path === "/api/jobs");
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].body.app_ids.length, 8);
+  assert.deepEqual(posts[0].body.app_ids, ["10"]);
+  assert.equal(ctx.run("items.filter(item => item.illustrative).length"), 7);
+  assert.match(ctx.get("profile-attribution").textContent, /illustrative/);
+  const rows = parseCsv(ctx.run("buildCsv(false)")).rows.filter(row => row.currency === "USD");
+  assert.equal(rows.filter(row => row.rate_source === "Illustrative example").length, 7);
+  assert.equal(rows.find(row => row.game_id === "10").rate_source, "NBP");
   assert.deepEqual(posts[0].body.added_app_ids, ["10"]);
   assert.equal(ctx.run("displayedWishlist.welcome"), undefined);
   assert.equal(ctx.run("demoMode"), true);

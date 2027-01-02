@@ -224,7 +224,7 @@ baseline country. Reconcile against the complete basic wishlist, appending omitt
 entries in basic-response order without a ranking badge. On ordering failure,
 fail explicitly rather than changing sort. Manual selections/examples retain
 selection order for those Steam-only modes; additions append. Price/Discount
-additions reorder the combined selection. Currency updates preserve emitted order
+order only the incoming batch during additions. Currency updates preserve emitted order
 while the source job survives; an expired source is reconstructed normally. Retry
 uses the saved order and offer basis, with fresh ordering/observations as needed.
 Changing the display primary later does not change the original loading sequence.

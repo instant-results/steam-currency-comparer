@@ -174,6 +174,15 @@ the value can be a profile URL or SteamID, and is blank when unchecked.
 
 Use **Example price comparison** (Polish proposal **Przykładowe porównanie cen**).
 On the shared example, format the preparation date in the visitor's locale.
+When manual games join the illustrative example, keep the two sources clear
+in the existing wrapping attribution line. Addition progress counts new games only.
+
+| English | Polish |
+|---|---|
+| Example games use illustrative prices and rates. Manually added games use live comparison data. | Ceny i kursy walut w przykładzie są poglądowe. Dla gier dodanych ręcznie pokazujemy dane z bieżącego porównania. |
+| Could not load all games. Your queue is saved for retry. | Nie udało się wczytać wszystkich gier. Kolejka została zapisana. Możesz spróbować ponownie. |
+| Could not restore the full comparison. Retry comparison to recheck the saved games. | Nie udało się przywrócić całego porównania. Ponów porównanie, aby sprawdzić zapisane gry. |
+
 Keep the illustrative data label visible after changes to the currency selection.
 The introduction attributes NBP rates to live comparisons only. The sample uses
 initials when Steam artwork is unavailable and retains accessible Steam links.
