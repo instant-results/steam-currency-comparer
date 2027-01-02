@@ -183,15 +183,21 @@ class CurrencySwitchingTests(unittest.TestCase):
         self.assertEqual(changed.data["order"], "name")
 
     def test_observations_survive_an_uncompared_original_game(self):
+        self.http.library_names = {20: "Zulu RHCP", 10: "Alpha (ROW)"}
         self.http.price = lambda app, region, currency: (
             RegionalPriceResult.no_regional_price("Unavailable") if region == "pl"
             else self.price(app, region, currency))
         source = self.initial()
         self.assertTrue(all(row["comparison"] is None for row in source.data["items"]))
+        self.assertEqual([row["name"] for row in source.data["items"]], ["Zulu RHCP", "Alpha (ROW)"])
         calls = len(self.http.calls)
         changed = self.execute(self.change(source, home="us", regions=("gb",)))
         self.assertTrue(all(row["comparison"] is not None for row in changed.data["items"]))
+        self.assertEqual([row["name"] for row in changed.data["items"]], ["Zulu", "Alpha"])
         self.assertEqual(set(self.countries(self.http.calls[calls:])), {"gb"})
+        restored = self.execute(self.change(changed, owner="back"))
+        self.assertEqual([row["name"] for row in restored.data["items"]], ["Zulu RHCP", "Alpha (ROW)"])
+        self.assertEqual(sum("/GetApps/" in call for call in self.http.calls), 2)
 
     def test_expired_offers_refresh_without_refreshing_fresh_default_prices(self):
         source = self.initial()

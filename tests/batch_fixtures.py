@@ -14,6 +14,7 @@ class BatchHttpFixture:
     def __init__(self, price):
         self.price = price
         self.values = {}
+        self.library_names = {}
         self.calls = []
 
     def get_json(self, url, headers=None):
@@ -22,6 +23,9 @@ class BatchHttpFixture:
         browse = 'input_json' in query
         if browse:
             request = json.loads(query['input_json'][0])
+            if '/ICommunityService/GetApps/' in url:
+                return {'response': {'apps': [{'appid': key, 'name': self.library_names[key]}
+                                              for key in request['appids'] if key in self.library_names]}}
             ids = [str(item['appid']) for item in request['ids']]
             region = request['context']['country_code'].lower()
         else:
