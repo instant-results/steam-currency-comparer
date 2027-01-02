@@ -1,8 +1,8 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {game, parseCsv, savedCatalogPair} = require("./helpers/fixtures.cjs");
-const {setup, creatorSetup, settle} = require("./helpers/setup.cjs");
-const {contentText} = require("./helpers/dom.cjs");
+const {setup, creatorSetup, removalWishlist, settle} = require("./helpers/setup.cjs");
+const {contentText, findRemovalButton, findCatalogRemoveButton} = require("./helpers/dom.cjs");
 
 function regionalGame() {
   const item = game("1", "Example");
@@ -108,7 +108,54 @@ test("a confirmed page without quotes never becomes the baseline price source", 
   assert.equal(record.local_steam_url, "");
 });
 
+function reverseGame() {
+  const item = regionalGame();
+  item.storefront_evidence = {pl:{app_id:"42"}, us:{app_id:"1"}};
+  item.regional_identity = {pl:{...item.regional_identity.us, reason:"reverse_child", target_app_id:"42"}};
+  return item;
+}
+
+test("manual selection and regional child survive removal and Undo in wishlist order", async () => {
+  const ctx = removalWishlist(2);
+  const manual = {...reverseGame(), manually_added:true};
+  ctx.run(`displayedWishlist.data.items[0] = ${JSON.stringify(manual)};
+    applyWishlistSnapshot(displayedWishlist.data, lastRequest)`);
+  const calls = ctx.calls.length;
+  findRemovalButton(ctx.get("rows").children[0]).listeners.click({detail:1});
+  assert.deepEqual(ctx.get("rows").children.map(row => row.dataset.appId), ["2"]);
+  ctx.get("removal-notices").children[0].children[1].listeners.click();
+  await settle();
+  assert.deepEqual(ctx.get("rows").children.map(row => row.dataset.appId), ["1","2"]);
+  assert.match(contentText(ctx.get("rows").children[0]), /Manually added/);
+  const [pl] = parseCsv(ctx.run("buildCsv(false)")).rows;
+  assert.equal(pl.game_id, "1");
+  assert.equal(pl.matched_child_app_id, "42");
+  assert.equal(ctx.calls.length, calls);
+});
+
 for (const kind of ["developer", "publisher"]) {
+  test(kind + " restores shared regional child prices and Library titles after catalog Undo", async () => {
+    const saved = savedCatalogPair(kind);
+    saved.results[0] = reverseGame();
+    saved.results[1] = {app_id:"2",name:"Exclusive RHCP", skipped:{category:"app_unavailable"}};
+    const ctx = creatorSetup({["polisher-" + kind + "-job"]:JSON.stringify(saved)}, kind);
+    ctx.get("creators-tab").listeners.click();
+    await settle();
+    const calls = ctx.calls.length;
+    findCatalogRemoveButton(ctx.group()).listeners.click({detail:1});
+    assert.match(contentText(ctx.body()), /42 Poland/);
+    ctx.get("removal-notices").children[0].children[1].listeners.click();
+    await settle();
+    ctx.run("downloadCsv = contents => {window.exportContents = contents;}");
+    ctx.get("creators-export").listeners.click();
+    const {rows} = parseCsv(ctx.run("window.exportContents"));
+    const shared = rows.filter(row => row.storefront === "pl" && row.game_id === "1");
+    assert.equal(new Set(shared.map(row => row.catalog_id)).size, 2);
+    assert.ok(shared.every(row => row.local_app_id === "42" && row.matched_child_app_id === "42"));
+    assert.ok(rows.some(row => row.game_id === "2" && row.game === "Exclusive RHCP"));
+    assert.equal(ctx.calls.length, calls);
+  });
+
   test(kind + " restores shared selections with local prices and exports both memberships", async () => {
     const saved = savedCatalogPair(kind);
     saved.results[0] = regionalGame();
