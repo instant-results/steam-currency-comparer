@@ -267,6 +267,11 @@ const comparisonCoordinator = (() => {
 })();
 const wishlistOrders = new Set(["priority", "date_added", "name", "price", "discount", "top_selling", "release_date", "review_score"]);
 let resultHome = "pl", preferredComparisons = null;
+const additionText = {
+  restoreFailed: "Could not restore the full comparison. Retry comparison to recheck the saved games.",
+  incomplete: "Could not load all games. Your queue is saved for retry.",
+  mixed: "Example games use illustrative prices and rates. Manually added games use live comparison data."
+};
 const welcomeText = {
   caption: date => `Illustrative prices and exchange rates · Prepared ${date}`,
   empty: "Ready to compare games.",
@@ -671,6 +676,8 @@ function showProfile(profile) {
   } else if (displayedWishlist?.welcome) {
     const date = new Date(displayedWishlist.welcome.prepared_on).toLocaleDateString(undefined, {dateStyle: "medium", timeZone: "UTC"});
     $("profile-attribution").textContent = welcomeText.caption(date);
+  } else if (profile === "example" && items.some(item => item.illustrative)) {
+    $("profile-attribution").textContent = additionText.mixed;
   } else if (profile === "example") {
     $("profile-attribution").textContent = items.some(item => item.manually_added)
       ? "Curated example wishlist + manually added games" : "Curated sample of games";
@@ -750,6 +757,58 @@ function percentageLabel(value) {
   const rounded = Math.sign(value) * Math.round(Math.abs(value) * 10) / 10;
   return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}${Math.abs(rounded).toFixed(1)}%`;
 }
+// Every job owns its original exchange rates. A later addition may use another
+// publication, or be the first live comparison alongside the static example.
+function appendWishlistBatch(previous, source, addition, next) {
+  const prior = [...previous.items, ...wishlistRemovals.pendingIds().map(id => wishlistRemovals.pending(id).item)];
+  const groups = previous.groups || [{job: source, ids: prior.map(item => item.app_id), rates: previous.rates}];
+  const keep = new Set(prior.map(item => item.app_id));
+  const active = groups.map(group => ({...group, ids: group.ids.filter(id => keep.has(id))}))
+    .filter(group => group.ids.length);
+  const offset = prior.reduce((max, item) => Math.max(max, item.index || 0), prior.length);
+  const added = addition.items.map((row, i) => ({...row, index: offset + i + 1}));
+  active.push({job: next, ids: added.map(item => item.app_id), rates: addition.rates});
+  const rates = new Map();
+  for (const group of active) for (const rate of group.rates) {
+    const key = [rate.currency, rate.rate_to_pln, rate.effective_date, rate.retrieved_at_utc, rate.source].join("|");
+    if (!rates.has(key)) rates.set(key, rate);
+  }
+  const rows = [...previous.items, ...added];
+  return {...addition, items: rows, total: rows.length, groups: active, rates: [...rates.values()],
+    state: previous.state === "partial" ? "partial" : addition.state,
+    warnings: [...new Set([...(previous.warnings || []), ...(addition.warnings || [])])]};
+}
+
+// Session storage can be too small for a price matrix. Recover each contributing
+// snapshot with its bearer token, without submitting any new price checks.
+let wishlistRestore = null;
+async function restoreWishlistGroups(groups) {
+  try {
+    let combined = {items: [], rates: []};
+    for (const {job: source, ids} of groups) {
+      let data;
+      if (source) {
+        if (!/^[A-Za-z0-9_-]{32}$/.test(source.id) || !/^[A-Za-z0-9_-]{43}$/.test(source.token)) throw Error();
+        data = await request("/api/jobs/" + source.id, {headers: {Authorization: "Bearer " + source.token}});
+      } else {
+        const snapshot = readWelcomeSnapshot(await request("/welcome.json"), storefronts);
+        data = welcomeComparison(snapshot, lastRequest, storefronts, pricesInCurrency);
+      }
+      const wanted = new Set(ids);
+      data.items = data.items.filter(item => wanted.delete(item.app_id));
+      if (wanted.size || !["complete", "partial"].includes(data.state)) throw Error();
+      combined = appendWishlistBatch(combined, null, data, source);
+    }
+    displayedWishlist = {request: lastRequest, data: combined};
+    applyWishlistSnapshot(combined, lastRequest);
+    if (pendingCurrency) resumeWishlistCurrencies();
+    else if (!window.gameAdditions?.busy) { setBusy(false); status(combined.state.toUpperCase()); }
+  } catch {
+    if (pendingCurrency) { resumeWishlistCurrencies(); return; }
+    wishlistExpired = true;
+    setBusy(false); status("COMPARISON EXPIRED"); notice(additionText.restoreFailed, true);
+  }
+}
 function saveJob(value) {
   const key = "polisher-job";
   try {
@@ -760,7 +819,10 @@ function saveJob(value) {
     // so a reload can fetch the rows again without restoring hidden titles.
     if (value?.displayed) {
       try {
-        sessionStorage.setItem(key, JSON.stringify({...value, displayed: undefined}));
+        const data = value.displayed.data;
+        const groups = data.groups?.map(({job, ids}) => ({job, ids}))
+          || (window.gameAdditions?.busy ? [{job: {id: value.id, token: value.token}, ids: data.items.map(item => item.app_id)}] : undefined);
+        sessionStorage.setItem(key, JSON.stringify({...value, displayed: undefined, groups}));
         return;
       } catch (_) {}
     }
@@ -804,7 +866,9 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
   $("progress").value = 0; $("progress-label").textContent = `Updating to ${currencyLabel(selection)}… Displayed results remain available.`;
   notice(""); saveWishlist();
   try {
-    if (!wishlistExpired) {
+    // An addition token covers just its batch. Recreate an explicit selection
+    // for a currency change spanning multiple jobs.
+    if (!wishlistExpired && !displayedWishlist.data.groups) {
       try {
         pendingCurrency.job = await request(`/api/jobs/${job.id}/currencies`, {method: "POST", body: JSON.stringify(withWishlistExclusions(selection)), headers: {Authorization: `Bearer ${job.token}`}});
       } catch (error) {
@@ -812,7 +876,7 @@ async function updateWishlistCurrencies(selection = currencySelection()) {
         wishlistExpired = true;
       }
     }
-    if (wishlistExpired) {
+    if (!pendingCurrency.job) {
       const source = pendingCurrency.request.app_ids ? "Recreating the saved selection" : pendingCurrency.request.identifier === "example" ? "Recreating the example" : "Reloading the wishlist";
       $("progress-label").textContent = `${source} with ${currencyLabel(selection)}… Displayed results remain available.`;
       refreshCurrencyAction(); saveWishlist();
@@ -1665,7 +1729,7 @@ function showRates(rates) {
   if (!window.creatorPane?.active && !window.libraryPane?.active) renderRates(rates, $("rates"));
 }
 function renderRates(rates, target) {
-  $("rate-source").hidden = rates.some(rate => rate.cache_status === "example");
+  $("rate-source").hidden = rates.length > 0 && rates.every(rate => rate.cache_status === "example");
   target.replaceChildren();
   for(const rate of rates) {
     const row = node("div", undefined, "rate-line"), label = node("span", `1 ${rate.currency}`);
@@ -1855,8 +1919,9 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
   const baseline = () => storefronts[home];
   const {example = false, includeOwner = false, profile = null, sourceTab = "wishlist", regions = [], order = null} = options;
   const homeIdentity = baseline().currency === "PLN";
-  const homeRate = homeIdentity ? {} : rates.find(value => value.currency === baseline().currency) || {};
-  function convertBase(amount, rate, identity, factor) {
+  const byApp = new Map();
+  for (const group of options.groups || []) for (const id of group.ids) byApp.set(id, group.rates);
+  function convertBase(amount, rate, identity, factor, homeRate) {
     const source = identity ? 1 : rate.rate_to_pln;
     const target = homeIdentity ? 1 : homeRate.rate_to_pln;
     return source && target ? pricesInCurrency.convert(amount, baseline().currency, source, target)
@@ -1866,6 +1931,8 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
   const now = Date.now();
   for (const saved of exportItems) {
     const item = currentPrices(saved, now);
+    const rowRates = byApp.get(item.app_id) || rates;
+    const homeRate = homeIdentity ? {} : rowRates.find(value => value.currency === baseline().currency) || {};
     const c = item.comparison;
     const savedRegions = item.recheck_regions?.length ? [home, ...regions] : [];
     const prices = c ? [{...c.home_price, region:home, currency:baseline().currency, original_amount:item.default_prices?.[home]?.amount ?? c.home_price.amount, amount_in_home:c.home_price.amount}, ...c.alternatives]
@@ -1881,7 +1948,7 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
     const group = offerGroup(item, home, comparisonRegions);
     for (const price of prices) {
       const identity = price.currency === "PLN";
-      const rate = identity ? {} : rates.find(value => value.currency === price.currency) || {};
+      const rate = identity ? {} : rowRates.find(value => value.currency === price.currency) || {};
       const factor = c ? (price.region === home ? 1 : price.rate_to_home) : null;
       const foreign = c && price.region !== home;
       const gap = item.recheck_regions?.length
@@ -1904,7 +1971,7 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
         cheapest?.region, cheapest?.currency, reference, c?.is_fair,
         foreign ? pricesInCurrency.difference(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
         foreign ? pricesInCurrency.percent(c.home_price.amount, price.amount_in_home, baseline().currency) : null,
-        price.base_amount != null && factor != null ? convertBase(price.base_amount, rate, identity, factor) : null,
+        price.base_amount != null && factor != null ? convertBase(price.base_amount, rate, identity, factor, homeRate) : null,
         price.source, homeIdentity ? "Identity conversion" : homeRate.source,
         gap?.reason, gap?.region, gap?.retryable,
         item.cache_hits, item.stale_cache_hits, item.live_requests,
@@ -1944,7 +2011,7 @@ function buildPriceCsv(exportItems, home, rates, options = {}, exportedAt = new 
 }
 function buildCsv(includeOwner, exportedAt = new Date().toISOString()) {
   return buildPriceCsv(items, resultHome, currentRates,
-    {example: demoMode, includeOwner, profile: currentProfile, regions: lastRequest?.regions || [], order: lastRequest?.order || null}, exportedAt);
+    {example: demoMode, groups: displayedWishlist?.data.groups, includeOwner, profile: currentProfile, regions: lastRequest?.regions || [], order: lastRequest?.order || null}, exportedAt);
 }
 function downloadCsv(contents, filename) {
   const url = URL.createObjectURL(new Blob([contents], {type:"text/csv;charset=utf-8"}));
@@ -2268,10 +2335,14 @@ try {
     } else showProfile(null);
     if (hasSnapshot) {
       displayedWishlist = saved.displayed;
-      pricesInCurrency.restore(displayedWishlist.data.items, displayedWishlist.request.home, displayedWishlist.data.rates);
+      // Only legacy single-job snapshots need the conversion precision upgrade.
+      if (!displayedWishlist.data.groups) pricesInCurrency.restore(displayedWishlist.data.items, displayedWishlist.request.home, displayedWishlist.data.rates);
       applyWishlistSnapshot(displayedWishlist.data, displayedWishlist.request);
       if (pendingCurrency) resumeWishlistCurrencies();
       else { setBusy(false); status(displayedWishlist.data.state.toUpperCase()); saveWishlist(); }
+    } else if (Array.isArray(saved.groups) && saved.groups.length && lastRequest) {
+      setBusy(true); status("RECONNECTING", true);
+      wishlistRestore = restoreWishlistGroups(saved.groups);
     } else { setBusy(true); status("RECONNECTING", true); poll(); }
   }
 } catch (_) { saveJob(null); }
