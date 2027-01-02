@@ -22,6 +22,7 @@ from .configuration import RegionConfig
 from .event_log import emit
 from .games import GameSearch
 from .http_client import HttpClientError, JsonHttpClient, NETWORK_ACCESS_MESSAGE
+from .library_names import LibraryNames, has_gap, names_url
 from .models import GameMetadata, PriceStatus, PurchaseOffer, QuoteEvidence, RegionalPriceResult, SkipCategory, StorePrice
 from .price_service import PriceLookup
 from .product_identity import (
@@ -396,7 +397,10 @@ class CachedBatchPriceService:
     def __init__(self, provider: SteamBatchProvider, cache: SQLiteCache, *,
                  clock: Callable[[], float] = time.time, metadata_ttl: float = CREDITS.fresh,
                  match_parents: bool = True, game_search: GameSearch | None = None,
-                 child_queries: ChildQueryCache | None = None) -> None:
+                 child_queries: ChildQueryCache | None = None,
+                 library_names: LibraryNames | None = None) -> None:
+        self.library_names = library_names
+        self.display_names: dict[str, str] = {}
         self.child_queries = child_queries or ChildQueryCache()
         self.game_search = game_search
         self.match_parents = match_parents
@@ -546,7 +550,41 @@ class CachedBatchPriceService:
         # A later country can supply a link stripped from a restricted record.
         for region in regions:
             yield from self._resolve(ids, region, regions)
+        self.display_names.clear()
+        if self.library_names is not None:
+            yield from self._prepare_names(ids, regions, self.library_names)
         self.window_requests = self.provider.attempts - started
+
+    def _prepare_names(self, ids: Sequence[str], regions: Sequence[RegionConfig],
+                       names: LibraryNames) -> Iterator[None]:
+        provider = self.provider
+        now = self.clock()
+        gaps = [key for key in ids if any(has_gap(self.effective_evidence(key, r.region), now)
+                                          for r in regions)]
+        pending = [key for key in gaps if not names.get(key, now)
+                   and len(names_url([key])) <= provider.policy.url_bytes]
+        for batch in plan_batches(pending, names_url, provider.policy.metadata_size, provider.policy.url_bytes):
+            provider.check()
+            if provider.should_yield(provider.attempts - provider.turn_start):
+                yield None
+                provider.check()
+                provider.turn_start = provider.attempts
+            batch = tuple(key for key in batch if not names.get(key, self.clock()))
+            if not batch:
+                continue
+            http = provider.http
+            try:
+                with http.limit_attempts(1) if hasattr(http, "limit_attempts") else nullcontext():
+                    provider.logical_calls += 1
+                    payload = http.get_json(names_url(batch))
+            except HttpClientError:
+                provider.check()
+                break
+            provider.check()
+            names.remember(batch, payload, self.clock())
+        for key in gaps:
+            if name := names.get(key, self.clock()):
+                self.display_names[key] = name
 
     def _prepare_raw(self, ids: Sequence[str], regions: Sequence[RegionConfig]) -> Iterator[None]:
         for region in regions:

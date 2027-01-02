@@ -19,6 +19,7 @@ from .discovery import DiscoveryFailure, DiscoveryRequest, discover
 from .exchange_rates import CachedExchangeRateProvider, NbpExchangeRateProvider
 from .games import GameSearch
 from .http_client import JsonHttpClient, UrllibJsonHttpClient
+from .library_names import LibraryNames
 from .models import ExchangeRate, SkipCategory
 from .money import exact
 from .request_policy import RequestGate, RetryingJsonHttpClient, RetryPolicy
@@ -85,6 +86,7 @@ class ComparisonJobRunner:
     has_waiters: Callable[[], bool]
     game_search: GameSearch | None = None
     child_queries: ChildQueryCache = field(default_factory=ChildQueryCache)
+    library_names: LibraryNames = field(default_factory=LibraryNames)
 
     def __call__(self, job: Job) -> Generator[None]:
         request = job.discovery_request()
@@ -123,7 +125,8 @@ class ComparisonJobRunner:
             steam_http, policy=self.batch_policy, check_cancelled=job.check_cancelled,
             should_yield=lambda attempts: attempts >= PRICING_REQUESTS_PER_TURN and self.has_waiters(),
         )
-        service = CachedBatchPriceService(prices, cache, game_search=self.game_search, child_queries=self.child_queries)
+        service = CachedBatchPriceService(prices, cache, game_search=self.game_search,
+                                          child_queries=self.child_queries, library_names=self.library_names)
         runner = AnalysisRunner(service, home=job.config.home, alternatives=job.config.alternatives)
         partial = False
         steps = iter(runner.steps(
